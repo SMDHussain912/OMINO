@@ -5,19 +5,19 @@ const RIDERS = [
     name: "Ramesh Kumar",
     phone: "+91 98450 11223",
     vehicle: "EV Scooter · KA-01-OM-4021",
-    rating: "4.9 ★",
+    rating: "4.9",
   },
   {
     name: "Karthik N.",
     phone: "+91 99001 44556",
     vehicle: "EV Scooter · KA-03-OM-1189",
-    rating: "4.8 ★",
+    rating: "4.8",
   },
   {
     name: "Suresh Babu",
     phone: "+91 97400 77889",
     vehicle: "EV Scooter · KA-05-OM-7734",
-    rating: "5.0 ★",
+    rating: "5.0",
   },
 ];
 

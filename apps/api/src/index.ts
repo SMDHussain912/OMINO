@@ -11,6 +11,7 @@ import {
   adminBroadcastSchema,
   adminBulkProductsSchema,
   adminBulkRidersSchema,
+  adminCategoryInputSchema,
   adminCouponInputSchema,
   adminLoginSchema,
   adminOrderStatusSchema,
@@ -23,6 +24,7 @@ import {
   customRequestInputSchema,
   otpRequestSchema,
   otpVerifySchema,
+  paymentVerifySchema,
   pincodeSchema,
   placeOrderSchema,
   productReviewInputSchema,
@@ -42,6 +44,7 @@ import {
   adminSessions,
   banners,
   cartItems,
+  categories,
   coupons,
   customRequests,
   inventory,
@@ -69,6 +72,13 @@ import {
 } from "./lib/catalog";
 import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
 import { hashValue, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
+import { dispatchOtp } from "./lib/messaging";
+import {
+  createRazorpayOrder,
+  razorpayCredentials,
+  verifyRazorpaySignature,
+  verifyRazorpayWebhook,
+} from "./lib/payments";
 import { remainingEta, statusFromAge, trackingFromOrder } from "./lib/status";
 
 type Variables = {
@@ -316,12 +326,75 @@ app.post("/auth/otp/request", async (c) => {
     codeHash: hashValue(code),
     expiresAt: new Date(Date.now() + 5 * 60_000),
   });
-  if (process.env.NODE_ENV !== "production") {
-    console.log(`[omino otp] ${body.phone} -> ${code}`);
+  const dispatch = await dispatchOtp(body.phone, code);
+  if (!dispatch.delivered && process.env.NODE_ENV === "production") {
+    return c.json(
+      { error: "SMS and WhatsApp OTP gateways are not configured." },
+      503,
+    );
   }
-  const payload: { ok: boolean; devOtp?: string } = { ok: true };
+  if (process.env.NODE_ENV !== "production") {
+    console.log(`[omino otp:${dispatch.channel}] ${body.phone} -> ${code}`);
+  }
+  const payload: { ok: boolean; channel: string; devOtp?: string } = {
+    ok: true,
+    channel: dispatch.channel,
+  };
   if (process.env.NODE_ENV === "test") payload.devOtp = code;
   return c.json(payload);
+});
+
+app.get("/payments/config", (c) => {
+  const { keyId, configured } = razorpayCredentials();
+  return c.json({ razorpayConfigured: configured, keyId });
+});
+
+app.post("/payments/create-order", async (c) => {
+  const user = requireUser(c.get("user"));
+  const body = (await c.req.json().catch(() => ({}))) as {
+    amountPaise?: number;
+    receipt?: string;
+  };
+  const amountPaise = Math.round(Number(body.amountPaise ?? 0));
+  if (amountPaise < 100) {
+    return c.json({ error: "Invalid payment amount" }, 400);
+  }
+  const order = await createRazorpayOrder(
+    amountPaise,
+    body.receipt ?? `omino_${user.id.slice(0, 8)}_${Date.now()}`,
+  );
+  return c.json(order);
+});
+
+app.post("/payments/verify", async (c) => {
+  const user = requireUser(c.get("user"));
+  const body = paymentVerifySchema.parse(await c.req.json());
+  const verified = verifyRazorpaySignature(
+    body.razorpay_order_id,
+    body.razorpay_payment_id,
+    body.razorpay_signature,
+  );
+  if (!verified) {
+    return c.json({ error: "Payment signature verification failed" }, 400);
+  }
+  if (body.purpose === "wallet" && body.amountPaise && body.amountPaise >= 100) {
+    await db
+      .update(users)
+      .set({
+        walletBalancePaise: sql`${users.walletBalancePaise} + ${body.amountPaise}`,
+      })
+      .where(eq(users.id, user.id));
+  }
+  return c.json({ ok: true, verified: true });
+});
+
+app.post("/payments/webhook", async (c) => {
+  const rawBody = await c.req.text();
+  const signature = c.req.header("x-razorpay-signature");
+  if (!verifyRazorpayWebhook(rawBody, signature)) {
+    return c.json({ error: "Invalid webhook signature" }, 401);
+  }
+  return c.json({ ok: true });
 });
 
 app.post("/auth/otp/verify", async (c) => {
@@ -581,6 +654,26 @@ app.get("/products/:id", async (c) => {
   return c.json({ product });
 });
 
+app.get("/products/:id/image", async (c) => {
+  const [row] = await db
+    .select({ imageDataUrl: products.imageDataUrl })
+    .from(products)
+    .where(eq(products.id, c.req.param("id")))
+    .limit(1);
+  if (!row?.imageDataUrl) return c.json({ error: "Image not found" }, 404);
+  const match = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(
+    row.imageDataUrl,
+  );
+  if (!match) return c.json({ error: "Invalid image" }, 404);
+  const bytes = Buffer.from(match[2], "base64");
+  return new Response(bytes, {
+    headers: {
+      "Content-Type": match[1],
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+});
+
 app.get("/search", async (c) => {
   const query = (c.req.query("q") ?? "").trim();
   if (!query) return c.json({ query, products: [] });
@@ -748,6 +841,21 @@ app.post("/orders", async (c) => {
       };
     }
   }
+  if (body.paymentMethod === "razorpay") {
+    if (
+      !body.gatewayOrderId ||
+      !body.gatewayPaymentId ||
+      !body.gatewaySignature ||
+      !verifyRazorpaySignature(
+        body.gatewayOrderId,
+        body.gatewayPaymentId,
+        body.gatewaySignature,
+      )
+    ) {
+      return c.json({ error: "Online payment verification failed" }, 400);
+    }
+  }
+
   const orderId = await db.transaction(async (tx) => {
     if (body.paymentMethod === "wallet") {
       const deducted = await tx
@@ -786,6 +894,8 @@ app.post("/orders", async (c) => {
         userId: user.id,
         addressId: address.id,
         paymentMethod: body.paymentMethod,
+        paymentGatewayOrderId: body.gatewayOrderId ?? null,
+        paymentGatewayPaymentId: body.gatewayPaymentId ?? null,
         itemTotalPaise: bill.itemTotalPaise,
         deliveryFeePaise: bill.deliveryFeePaise,
         handlingFeePaise: bill.handlingFeePaise,
@@ -1197,6 +1307,27 @@ app.post("/admin/notifications", async (c) => {
   return c.json({ ok: true });
 });
 
+app.post("/admin/categories", async (c) => {
+  await requireAdmin(c);
+  const body = adminCategoryInputSchema.parse(await c.req.json());
+  const slug = `${body.name}-${Date.now().toString(36)}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+  const [created] = await db
+    .insert(categories)
+    .values({
+      slug,
+      name: body.name,
+      emoji: "",
+      tint: body.tint,
+      parentId: body.parentId ?? null,
+      sortOrder: 0,
+    })
+    .returning();
+  return c.json({ category: created });
+});
+
 app.post("/admin/products", async (c) => {
   await requireAdmin(c);
   const body = adminProductInputSchema.parse(await c.req.json());
@@ -1217,6 +1348,7 @@ app.post("/admin/products", async (c) => {
         `${body.brand} ${body.name}, packed for a ${body.unit} kitchen run.`,
       emoji: body.emoji,
       tint: body.tint,
+      imageDataUrl: body.imageDataUrl ?? null,
       pricePaise: body.pricePaise,
       mrpPaise: body.mrpPaise,
       categoryId: body.categoryId,
@@ -1305,6 +1437,9 @@ app.patch("/admin/products/:id", async (c) => {
     productUpdates.isBestseller = body.isBestseller;
   }
   if (body.isDeal !== undefined) productUpdates.isDeal = body.isDeal;
+  if (body.imageDataUrl !== undefined) {
+    productUpdates.imageDataUrl = body.imageDataUrl;
+  }
 
   if (Object.keys(productUpdates).length > 0) {
     await db
@@ -1481,9 +1616,9 @@ app.patch("/rider/orders/:id/status", async (c) => {
     .where(eq(orders.id, row.id));
 
   const titleMap: Record<string, string> = {
-    packing: "Packing your crate 📦",
-    out_for_delivery: "Rider is on the way 🛵",
-    delivered: "Order Delivered ✅",
+    packing: "Packing your crate",
+    out_for_delivery: "Rider is on the way",
+    delivered: "Order Delivered",
   };
   if (titleMap[body.status]) {
     await pushNotification({
@@ -1653,7 +1788,7 @@ app.post("/admin/claims/:id/resolve", async (c) => {
     userId: existing.userId,
     title:
       status === "approved"
-        ? "Refund Credited to Wallet 💰"
+        ? "Refund Credited to Wallet"
         : "Support Claim Update",
     body:
       status === "approved"
@@ -1831,7 +1966,7 @@ app.post("/requests", async (c) => {
   if (user) {
     await pushNotification({
       userId: user.id,
-      title: `Broadcast to ${nearbyRiders.length} Nearby Riders 📡`,
+      title: `Broadcast to ${nearbyRiders.length} Nearby Riders`,
       body: `Your request "${body.description.slice(0, 50)}" was sent to nearby OMINO delivery partners.`,
       type: "order",
     });
@@ -1886,7 +2021,7 @@ app.patch("/rider/requests/:id/accept", async (c) => {
   if (updated.userId) {
     await pushNotification({
       userId: updated.userId,
-      title: "Rider Accepted Your Request 🛵",
+      title: "Rider Accepted Your Request",
       body: `${riderName} is on the way to fulfill your custom request.`,
       type: "order",
     });
@@ -1914,7 +2049,7 @@ app.patch("/rider/requests/:id/complete", async (c) => {
   if (updated.userId) {
     await pushNotification({
       userId: updated.userId,
-      title: "Custom Request Completed ✅",
+      title: "Custom Request Completed",
       body: `Your custom request has been delivered by ${updated.assignedRiderName ?? "your OMINO rider"}.`,
       type: "order",
     });

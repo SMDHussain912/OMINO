@@ -1,0 +1,444 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { CustomRequest, NearbyRiderMatch } from "@omino/shared";
+import { CartDrawer } from "@/components/CartDrawer";
+import { MobileBottomBar } from "@/components/MobileBottomBar";
+import { useOmino } from "@/components/OminoProvider";
+import { OrdersModal } from "@/components/OrdersModal";
+import { PincodeModal } from "@/components/PincodeModal";
+import { WebHeader } from "@/components/WebHeader";
+import { api } from "@/lib/api";
+
+const QUICK_PROMPTS = [
+  "💊 Bring Paracetamol 500mg + ORS from nearest medical store",
+  "🍱 Pick up hot Veg Dum Biryani & cold coffee",
+  "📦 Urgent document / keys pickup nearby",
+  "🛒 Custom handwritten grocery & fruits list",
+];
+
+function compressImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 900;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.onerror = () => reject(new Error("Could not process image"));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error("Could not read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+export default function RequestAnythingPage() {
+  const { pincode, addresses, user } = useOmino();
+  const [description, setDescription] = useState("");
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [addressLine, setAddressLine] = useState(addresses[0]?.line1 ?? "");
+  const [contactPhone, setContactPhone] = useState(user?.phone ?? "");
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
+    null,
+  );
+  const [scanning, setScanning] = useState(false);
+  const [matchedRiders, setMatchedRiders] = useState<NearbyRiderMatch[]>([]);
+  const [requests, setRequests] = useState<CustomRequest[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const [pincodeOpen, setPincodeOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [ordersOpen, setOrdersOpen] = useState(false);
+
+  const loadRequests = useCallback(async () => {
+    try {
+      const res = await api.customRequests();
+      setRequests(res.requests);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRequests();
+    const timer = setInterval(() => void loadRequests(), 8000);
+    return () => clearInterval(timer);
+  }, [loadRequests]);
+
+  useEffect(() => {
+    if (addresses[0]?.line1 && !addressLine) {
+      setAddressLine(addresses[0].line1);
+    }
+  }, [addresses, addressLine]);
+
+  useEffect(() => {
+    if (user?.phone && !contactPhone) {
+      setContactPhone(user.phone);
+    }
+  }, [user, contactPhone]);
+
+  async function handleImagePick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    try {
+      const compressed = await compressImage(file);
+      setImageDataUrl(compressed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load image");
+    }
+  }
+
+  function detectGps() {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      },
+      () => undefined,
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (description.trim().length < 3) {
+      setError("Please describe what you need (at least 3 characters).");
+      return;
+    }
+    setError(null);
+    setSuccessMsg(null);
+    setScanning(true);
+
+    try {
+      const [res] = await Promise.all([
+        api.createCustomRequest({
+          description: description.trim(),
+          imageDataUrl,
+          pincode,
+          addressLine: addressLine.trim() || undefined,
+          contactPhone: contactPhone.trim() || undefined,
+          lat: coords?.lat,
+          lng: coords?.lng,
+        }),
+        new Promise((r) => setTimeout(r, 900)),
+      ]);
+      setMatchedRiders(res.nearbyRiders);
+      setRequests((prev) => [res.request, ...prev]);
+      setDescription("");
+      setImageDataUrl(null);
+      setSuccessMsg(
+        `Scanned & sent to ${res.nearbyRiders.length} nearby OMINO delivery partners in ${pincode}!`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not send custom request",
+      );
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F6F8FA] pb-24 text-[#14181F]">
+      <WebHeader
+        onOpenPincode={() => setPincodeOpen(true)}
+        onOpenCart={() => setCartOpen(true)}
+        onOpenOrders={() => setOrdersOpen(true)}
+      />
+
+      <main className="mx-auto max-w-5xl space-y-6 px-4 py-6">
+        <section className="rounded-2xl bg-gradient-to-r from-[#0C831F] via-[#139427] to-[#23A838] p-6 text-white shadow-md">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="inline-block rounded-full bg-[#F8CB46] px-3 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#14181F]">
+                ⚡ ONE CLICK · MANY SOLUTIONS
+              </span>
+              <h1 className="mt-2 text-2xl font-black sm:text-3xl">
+                Request Anything Near You
+              </h1>
+              <p className="mt-1 text-sm text-white/90">
+                Type what you need or upload a photo/prescription — OMINO scans
+                nearby delivery boys in <strong>{pincode}</strong> and sends
+                your request instantly.
+              </p>
+            </div>
+            <a
+              href="tel:+918045680100"
+              className="rounded-xl bg-[#F8CB46] px-4 py-2.5 text-xs font-black text-[#14181F] shadow-sm hover:brightness-95"
+            >
+              📞 Or Call 1-Click Desk
+            </a>
+          </div>
+        </section>
+
+        <div className="grid gap-6 lg:grid-cols-5">
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-4 rounded-2xl border border-[#E7ECF0] bg-white p-5 shadow-xs lg:col-span-3"
+          >
+            <div>
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-[#525C6A]">
+                What do you need delivered?
+              </label>
+              <textarea
+                required
+                rows={4}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="e.g. Pick up Dolo 650 + thermometer from Apollo Pharmacy, or bring hot biryani & charger cable..."
+                className="mt-1.5 w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+              />
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {QUICK_PROMPTS.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => setDescription(q)}
+                    className="rounded-full border border-zinc-200 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#525C6A] hover:border-[#0C831F] hover:text-[#0C831F]"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-[#525C6A]">
+                Attach Photo / Prescription / List (Optional)
+              </label>
+              <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                <label className="cursor-pointer rounded-xl border border-dashed border-[#0C831F] bg-[#ECFDF3] px-4 py-2.5 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
+                  📷 {imageDataUrl ? "Change Image" : "Upload Image"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImagePick}
+                    className="hidden"
+                  />
+                </label>
+                {imageDataUrl && (
+                  <div className="relative">
+                    <img
+                      src={imageDataUrl}
+                      alt="Attached request"
+                      className="h-16 w-16 rounded-xl border border-zinc-200 object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setImageDataUrl(null)}
+                      className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold text-[#525C6A]">
+                  Delivery Address / Landmark
+                </label>
+                <input
+                  value={addressLine}
+                  onChange={(e) => setAddressLine(e.target.value)}
+                  placeholder="Flat / Street / Landmark"
+                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs focus:border-[#0C831F] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#525C6A]">
+                  Phone for Rider Call
+                </label>
+                <input
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                  placeholder="+91 98XXXXXXXX"
+                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs focus:border-[#0C831F] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-2 text-xs">
+              <span>
+                📍 Scanning radius around <strong>{pincode}</strong>
+                {coords
+                  ? ` (GPS ${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)})`
+                  : ""}
+              </span>
+              <button
+                type="button"
+                onClick={detectGps}
+                className="font-extrabold text-[#0C831F] hover:underline"
+              >
+                Use Exact GPS
+              </button>
+            </div>
+
+            {error && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                {error}
+              </div>
+            )}
+
+            {successMsg && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                ✓ {successMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={scanning}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0C831F] py-3 text-sm font-extrabold text-white shadow-sm hover:bg-[#096B19] disabled:opacity-60"
+            >
+              {scanning
+                ? "📡 Scanning Nearby Delivery Boys..."
+                : "📡 Scan Nearby Riders & Send Request"}
+            </button>
+          </form>
+
+          <section className="space-y-4 lg:col-span-2">
+            <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-[#14181F]">
+                  Nearby OMINO Riders
+                </h2>
+                <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#0C831F]">
+                  <span className="h-2 w-2 animate-ping rounded-full bg-[#0C831F]" />
+                  Live Radar
+                </span>
+              </div>
+
+              {scanning ? (
+                <div className="mt-4 space-y-2 text-center py-6">
+                  <div className="mx-auto h-12 w-12 animate-ping rounded-full bg-[#0C831F]/25" />
+                  <p className="text-xs font-bold text-[#0C831F]">
+                    Scanning EV riders near {pincode}...
+                  </p>
+                </div>
+              ) : matchedRiders.length === 0 ? (
+                <p className="mt-2 text-xs text-[#525C6A]">
+                  Submit a request to scan active delivery boys near{" "}
+                  <strong>{pincode}</strong> and broadcast your task to them.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  {matchedRiders.map((r) => (
+                    <div
+                      key={r.phone}
+                      className="flex items-center justify-between rounded-xl border border-[#BCEAD0] bg-[#F1FBF3] px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-extrabold text-[#14181F]">
+                          🛵 {r.name}
+                        </div>
+                        <div className="text-[11px] text-[#525C6A]">
+                          {r.vehicle}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-black text-[#0C831F]">
+                          {r.distanceKm} km
+                        </div>
+                        <div className="text-[10px] font-bold text-[#525C6A]">
+                          ~{r.etaMinutes} min away
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs">
+              <h2 className="text-sm font-extrabold text-[#14181F]">
+                Your Custom Requests ({requests.length})
+              </h2>
+              {requests.length === 0 ? (
+                <p className="mt-2 text-xs text-[#525C6A]">
+                  No requests yet. Create one on the left!
+                </p>
+              ) : (
+                <div className="mt-3 max-h-80 space-y-2.5 overflow-y-auto">
+                  {requests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="space-y-1.5 rounded-xl border border-zinc-200 bg-[#F8FAFC] p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                            req.status === "completed"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : req.status === "accepted"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-sky-100 text-sky-800"
+                          }`}
+                        >
+                          {req.status}
+                        </span>
+                        <span className="text-[10px] text-[#525C6A]">
+                          {req.nearbyRidersCount} riders notified
+                        </span>
+                      </div>
+                      <p className="font-semibold text-[#14181F]">
+                        {req.description}
+                      </p>
+                      {req.imageDataUrl && (
+                        <img
+                          src={req.imageDataUrl}
+                          alt="Request attachment"
+                          className="h-20 w-20 rounded-lg border border-zinc-200 object-cover"
+                        />
+                      )}
+                      {req.assignedRiderName && (
+                        <div className="text-[11px] font-bold text-[#0C831F]">
+                          🛵 Accepted by {req.assignedRiderName} (
+                          {req.assignedRiderPhone})
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <MobileBottomBar onOpenCart={() => setCartOpen(true)} />
+      <PincodeModal open={pincodeOpen} onClose={() => setPincodeOpen(false)} />
+      <CartDrawer
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        onOrderPlaced={() => setOrdersOpen(true)}
+      />
+      <OrdersModal
+        open={ordersOpen}
+        onClose={() => setOrdersOpen(false)}
+        onReorder={() => {
+          setOrdersOpen(false);
+          setCartOpen(true);
+        }}
+      />
+    </div>
+  );
+}

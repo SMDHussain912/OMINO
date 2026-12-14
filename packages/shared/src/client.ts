@@ -59,10 +59,13 @@ export function createApiClient(options: ClientOptions) {
   return {
     health: () => request<{ ok: boolean }>("/health"),
     requestOtp: (phone: string) =>
-      request<{ ok: boolean; devOtp?: string }>("/auth/otp/request", {
-        method: "POST",
-        body: JSON.stringify({ phone }),
-      }),
+      request<{ ok: boolean; channel?: "sms" | "whatsapp" | "test" | "unconfigured"; devOtp?: string }>(
+        "/auth/otp/request",
+        {
+          method: "POST",
+          body: JSON.stringify({ phone }),
+        },
+      ),
     verifyOtp: (phone: string, code: string, cartId?: string) =>
       request<AuthSession>("/auth/otp/verify", {
         method: "POST",
@@ -161,6 +164,29 @@ export function createApiClient(options: ClientOptions) {
           body: JSON.stringify(input),
         },
       ),
+    paymentStatus: () =>
+      request<{ razorpayConfigured: boolean; keyId: string | null }>(
+        "/payments/config",
+      ),
+    createPaymentOrder: (amountPaise: number, receipt?: string) =>
+      request<{ id: string; amount: number; currency: string; keyId: string }>(
+        "/payments/create-order",
+        {
+          method: "POST",
+          body: JSON.stringify({ amountPaise, receipt }),
+        },
+      ),
+    verifyPayment: (payload: {
+      razorpay_order_id: string;
+      razorpay_payment_id: string;
+      razorpay_signature: string;
+      purpose?: "order" | "wallet";
+      amountPaise?: number;
+    }) =>
+      request<{ ok: boolean; verified: boolean }>("/payments/verify", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
   };
 }
 

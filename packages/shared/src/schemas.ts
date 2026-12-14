@@ -32,9 +32,12 @@ export const cartItemInputSchema = z.object({
 
 export const placeOrderSchema = z.object({
   addressId: z.string().uuid(),
-  paymentMethod: z.enum(["upi", "wallet", "card", "cod"]),
+  paymentMethod: z.enum(["upi", "wallet", "card", "cod", "razorpay"]),
   couponCode: z.string().trim().max(24).optional(),
   tipPaise: z.number().int().min(0).max(50000).optional(),
+  gatewayOrderId: z.string().trim().max(80).optional(),
+  gatewayPaymentId: z.string().trim().max(80).optional(),
+  gatewaySignature: z.string().trim().max(200).optional(),
 });
 
 export const walletTopupSchema = z.object({
@@ -52,6 +55,7 @@ export const adminProductInputSchema = z.object({
   description: z.string().trim().max(300).optional(),
   emoji: z.string().trim().min(1).max(8).default("🛒"),
   tint: z.string().trim().min(4).max(16).default("#ECFDF3"),
+  imageDataUrl: z.string().max(1_500_000).nullable().optional(),
   pricePaise: z.number().int().min(100),
   mrpPaise: z.number().int().min(100),
   categoryId: z.string().uuid(),
@@ -66,6 +70,7 @@ export const adminProductPatchSchema = z.object({
   stock: z.number().int().min(0).max(10000).optional(),
   isBestseller: z.boolean().optional(),
   isDeal: z.boolean().optional(),
+  imageDataUrl: z.string().max(1_500_000).nullable().optional(),
 });
 
 export const adminOrderStatusSchema = z.object({
@@ -171,6 +176,20 @@ export const adminBulkRidersSchema = z.object({
 export const adminLoginSchema = z.object({
   email: z.string().trim().email().max(120),
   password: z.string().min(6).max(120),
+});
+
+export const adminCategoryInputSchema = z.object({
+  name: z.string().trim().min(2).max(60),
+  parentId: z.string().uuid().nullable().optional(),
+  tint: z.string().trim().min(4).max(20).default("#ECFDF3"),
+});
+
+export const paymentVerifySchema = z.object({
+  razorpay_order_id: z.string().trim().min(4),
+  razorpay_payment_id: z.string().trim().min(4),
+  razorpay_signature: z.string().trim().min(10),
+  purpose: z.enum(["order", "wallet"]).default("order"),
+  amountPaise: z.number().int().min(100).optional(),
 });
 
 export type CustomRequestInput = z.infer<typeof customRequestInputSchema>;

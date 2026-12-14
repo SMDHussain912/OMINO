@@ -12,6 +12,7 @@ export function toProduct(row: {
   description: string;
   emoji: string;
   tint: string;
+  imageDataUrl?: string | null;
   pricePaise: number;
   mrpPaise: number;
   categoryId: string;
@@ -28,7 +29,7 @@ export function toProduct(row: {
     description: row.description,
     emoji: row.emoji,
     tint: row.tint,
-    imageUrl: `/art/${row.slug}.svg`,
+    imageUrl: row.imageDataUrl ? `/products/${row.id}/image` : `/art/${row.slug}.svg`,
     pricePaise: row.pricePaise,
     mrpPaise: row.mrpPaise,
     stock,
@@ -47,6 +48,7 @@ const productSelect = {
   description: products.description,
   emoji: products.emoji,
   tint: products.tint,
+  imageDataUrl: products.imageDataUrl,
   pricePaise: products.pricePaise,
   mrpPaise: products.mrpPaise,
   categoryId: products.categoryId,

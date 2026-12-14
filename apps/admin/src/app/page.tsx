@@ -82,6 +82,7 @@ export default function AdminPage() {
     mrpRupees: "59",
     stock: "24",
     categoryId: "",
+    imageDataUrl: null as string | null,
   });
 
   const [newBanner, setNewBanner] = useState({
@@ -129,8 +130,36 @@ export default function AdminPage() {
     stock: string;
     isBestseller: boolean;
     isDeal: boolean;
+    imageDataUrl?: string | null;
   } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+
+  function compressProductPhoto(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 700;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(String(reader.result));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.8));
+        };
+        img.onerror = () => reject(new Error("Invalid image file"));
+        img.src = String(reader.result);
+      };
+      reader.onerror = () => reject(new Error("Could not read file"));
+      reader.readAsDataURL(file);
+    });
+  }
 
   const openEditProductModal = (p: Product) => {
     const price = Math.round(p.pricePaise / 100);
@@ -144,6 +173,7 @@ export default function AdminPage() {
       stock: String(p.stock),
       isBestseller: false,
       isDeal: p.mrpPaise > p.pricePaise,
+      imageDataUrl: undefined,
     });
   };
 
@@ -729,7 +759,7 @@ export default function AdminPage() {
                         className="ml-auto rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#14181F]"
                       >
                         <option value="">
-                          🛵 Rider: {order.tracking?.rider.name ?? "Auto"}
+                          Rider: {order.tracking?.rider.name ?? "Auto"}
                         </option>
                         {(data?.riders ?? [])
                           .filter((r) => r.isActive)
@@ -764,7 +794,7 @@ export default function AdminPage() {
                   ⬇ Sample Excel
                 </button>
                 <label className="cursor-pointer rounded-xl border border-[#0C831F] bg-[#ECFDF3] px-3 py-2 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
-                  {bulkBusy ? "Importing..." : "📊 Upload Excel / CSV"}
+                  {bulkBusy ? "Importing..." : "Upload Excel / CSV"}
                   <input
                     type="file"
                     accept=".xlsx,.xls,.csv"
@@ -799,10 +829,11 @@ export default function AdminPage() {
                       mrpPaise: Math.round(Number(newProd.mrpRupees) * 100),
                       stock: Number(newProd.stock),
                       categoryId: newProd.categoryId,
+                      imageDataUrl: newProd.imageDataUrl,
                     }),
                   });
                   setShowNewProd(false);
-                  setNewProd((p) => ({ ...p, name: "" }));
+                  setNewProd((p) => ({ ...p, name: "", imageDataUrl: null }));
                   notify("Product created");
                   loadOverview();
                 }}
@@ -887,6 +918,44 @@ export default function AdminPage() {
                     </option>
                   ))}
                 </select>
+                <div className="flex flex-wrap items-center gap-3 sm:col-span-4">
+                  <label className="cursor-pointer rounded-xl border border-dashed border-[#0C831F] bg-[#ECFDF3] px-3.5 py-2 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
+                    {newProd.imageDataUrl ? "Change Product Photo" : "Upload Product Photo"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await compressProductPhoto(file);
+                          setNewProd((p) => ({ ...p, imageDataUrl: dataUrl }));
+                        } catch {
+                          notify("Could not process photo");
+                        }
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  {newProd.imageDataUrl && (
+                    <div className="flex items-center gap-2">
+                      <img
+                        src={newProd.imageDataUrl}
+                        alt="Preview"
+                        className="h-10 w-10 rounded-lg border border-zinc-200 object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewProd((p) => ({ ...p, imageDataUrl: null }))
+                        }
+                        className="text-xs font-bold text-red-600 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <button
                   type="submit"
                   className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white sm:col-span-4"
@@ -954,7 +1023,7 @@ export default function AdminPage() {
                       onClick={() => openEditProductModal(p)}
                       className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
                     >
-                      ✏️ Edit
+                      Edit
                     </button>
                   </div>
                 </div>
@@ -976,7 +1045,7 @@ export default function AdminPage() {
                   ⬇ Sample Rider Excel
                 </button>
                 <label className="cursor-pointer rounded-xl border border-[#0C831F] bg-[#ECFDF3] px-3 py-1.5 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
-                  {bulkBusy ? "Importing..." : "📊 Bulk Register Riders (Excel)"}
+                  {bulkBusy ? "Importing..." : "Bulk Register Riders (Excel)"}
                   <input
                     type="file"
                     accept=".xlsx,.xls,.csv"
@@ -1067,7 +1136,7 @@ export default function AdminPage() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-extrabold text-[#14181F]">
-                          🛵 {rider.name}
+                          {rider.name}
                         </span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -1167,7 +1236,7 @@ export default function AdminPage() {
                 type="submit"
                 className="rounded-xl bg-[#0C831F] px-5 py-2.5 text-xs font-extrabold text-white"
               >
-                🔔 Send Notification
+                Send Notification
               </button>
             </form>
           </section>
@@ -1644,6 +1713,9 @@ export default function AdminPage() {
                   stock: Math.max(0, Math.round(Number(editModal.stock))),
                   isBestseller: editModal.isBestseller,
                   isDeal: editModal.isDeal,
+                  ...(editModal.imageDataUrl !== undefined
+                    ? { imageDataUrl: editModal.imageDataUrl }
+                    : {}),
                 }),
               });
               notify(`Saved ${editModal.product.name}`);
@@ -1820,7 +1892,7 @@ export default function AdminPage() {
                     )
                   }
                 />
-                ⭐ Bestseller
+                Bestseller
               </label>
               <label className="flex cursor-pointer items-center gap-2">
                 <input
@@ -1832,8 +1904,42 @@ export default function AdminPage() {
                     )
                   }
                 />
-                🔥 Hot Deal / Offer
+                Hot Deal / Offer
               </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5">
+              <label className="cursor-pointer rounded-lg border border-dashed border-[#0C831F] bg-[#ECFDF3] px-3 py-1.5 text-xs font-extrabold text-[#0C831F]">
+                {editModal.imageDataUrl ? "Change Photo" : "Upload / Replace Photo"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const dataUrl = await compressProductPhoto(file);
+                      setEditModal((prev) =>
+                        prev ? { ...prev, imageDataUrl: dataUrl } : prev,
+                      );
+                    } catch {
+                      notify("Could not process photo");
+                    }
+                  }}
+                  className="hidden"
+                />
+              </label>
+              {editModal.imageDataUrl ? (
+                <img
+                  src={editModal.imageDataUrl}
+                  alt="New preview"
+                  className="h-10 w-10 rounded-lg border border-zinc-200 object-cover"
+                />
+              ) : (
+                <span className="text-[11px] text-[#525C6A]">
+                  Optional: replaces default artwork
+                </span>
+              )}
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">
@@ -1855,7 +1961,7 @@ export default function AdminPage() {
                 }}
                 className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-100"
               >
-                🗑️ Delete Item
+                Delete Item
               </button>
               <div className="flex gap-2">
                 <button

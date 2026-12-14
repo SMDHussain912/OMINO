@@ -1,0 +1,867 @@
+import { router } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  AVAILABLE_COUPONS,
+  calculateBill,
+  DELIVERY_FEE_PAISE,
+  FREE_DELIVERY_THRESHOLD_PAISE,
+  formatInr,
+  type PaymentMethod,
+} from "@omino/shared";
+import { useOmino } from "@/context/OminoContext";
+
+export default function CartScreen() {
+  const {
+    home,
+    cart,
+    user,
+    addresses,
+    pincode,
+    serviceability,
+    couponCode,
+    setCouponCode,
+    tipPaise,
+    setTipPaise,
+    topupWallet,
+    setItemQty,
+    clearCart,
+    requestOtp,
+    verifyOtp,
+    saveAddress,
+    removeAddress,
+    placeOrder,
+  } = useOmino();
+
+  const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [addingAddr, setAddingAddr] = useState(false);
+  const [line1, setLine1] = useState("");
+  const [addrPin, setAddrPin] = useState(pincode);
+  const [addrError, setAddrError] = useState<string | null>(null);
+
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("upi");
+  const [deliverySlot, setDeliverySlot] = useState("express");
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setAddrPin(pincode);
+  }, [pincode]);
+
+  useEffect(() => {
+    if (addresses.length > 0 && !selectedAddressId) {
+      setSelectedAddressId(addresses[0].id);
+    }
+  }, [addresses, selectedAddressId]);
+
+  const items = cart?.items ?? [];
+  const rawItemTotal = cart?.bill.itemTotalPaise ?? 0;
+  const bill = useMemo(
+    () =>
+      items.length > 0
+        ? calculateBill(
+            rawItemTotal,
+            couponCode,
+            tipPaise,
+            Boolean(user?.hasOminoPass),
+          )
+        : null,
+    [items.length, rawItemTotal, couponCode, tipPaise, user?.hasOminoPass],
+  );
+  const remaining = Math.max(
+    0,
+    FREE_DELIVERY_THRESHOLD_PAISE - rawItemTotal,
+  );
+  const mrpSavingsPaise = items.reduce(
+    (sum, i) =>
+      sum + Math.max(0, i.product.mrpPaise - i.product.pricePaise) * i.quantity,
+    0,
+  );
+  const totalSavingsPaise = mrpSavingsPaise + (bill?.discountPaise ?? 0);
+
+  async function handleSendOtp() {
+    setAuthError(null);
+    setBusy(true);
+    try {
+      const res = await requestOtp(phone.trim());
+      setOtpSent(true);
+      if (res.devOtp) {
+        setDevOtp(res.devOtp);
+        setOtp(res.devOtp);
+      }
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : "Failed to send OTP");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerifyOtp() {
+    setAuthError(null);
+    setBusy(true);
+    try {
+      await verifyOtp(phone.trim(), otp.trim());
+      setOtpSent(false);
+      setOtp("");
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : "Invalid OTP");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveAddress() {
+    setAddrError(null);
+    setBusy(true);
+    try {
+      const addr = await saveAddress({
+        label: "Home",
+        line1: line1.trim(),
+        line2: "",
+        landmark: "",
+        pincode: addrPin.trim(),
+        city: serviceability?.city ?? "Bengaluru",
+      });
+      setSelectedAddressId(addr.id);
+      setAddingAddr(false);
+      setLine1("");
+    } catch (e) {
+      setAddrError(e instanceof Error ? e.message : "Invalid address");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePlaceOrder() {
+    if (!selectedAddressId) {
+      setOrderError("Select or add a delivery address");
+      return;
+    }
+    setOrderError(null);
+    setBusy(true);
+    try {
+      await placeOrder({
+        addressId: selectedAddressId,
+        paymentMethod,
+        couponCode: bill?.couponCode ?? undefined,
+        tipPaise,
+      });
+      setCouponCode(null);
+      setTipPaise(0);
+      router.push("/orders");
+    } catch (e) {
+      setOrderError(e instanceof Error ? e.message : "Could not place order");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.headerRow}>
+          <Text style={styles.title}>Checkout</Text>
+          {items.length > 0 && (
+            <Pressable onPress={() => clearCart().catch(() => undefined)}>
+              <Text style={styles.clearText}>Clear</Text>
+            </Pressable>
+          )}
+        </View>
+
+        {items.length === 0 ? (
+          <View style={{ gap: 12 }}>
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyEmoji}>🛒</Text>
+              <Text style={styles.emptyTitle}>Your cart is empty</Text>
+              <Text style={styles.emptySub}>
+                Add items from the Home or Browse tab.
+              </Text>
+            </View>
+            {(home?.shelves[0]?.products.length ?? 0) > 0 && (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Popular right now</Text>
+                <View style={styles.payGrid}>
+                  {home!.shelves[0].products
+                    .filter((p) => p.inStock)
+                    .slice(0, 4)
+                    .map((p) => (
+                      <Pressable
+                        key={p.id}
+                        onPress={() => setItemQty(p.id, 1).catch(() => undefined)}
+                        style={styles.quickPickCard}
+                      >
+                        <Text style={{ fontSize: 22 }}>{p.emoji}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text numberOfLines={1} style={styles.itemName}>
+                            {p.name}
+                          </Text>
+                          <Text style={styles.itemMeta}>
+                            {formatInr(p.pricePaise)}
+                          </Text>
+                        </View>
+                        <Text style={styles.linkText}>+</Text>
+                      </Pressable>
+                    ))}
+                </View>
+              </View>
+            )}
+          </View>
+        ) : (
+          <>
+            <View style={styles.etaCard}>
+              <Text style={styles.etaIcon}>⏱️</Text>
+              <View>
+                <Text style={styles.etaTitle}>
+                  {serviceability?.serviceable
+                    ? `Delivery in ${serviceability.etaMinutes} minutes`
+                    : "Delivery in 10 minutes"}
+                </Text>
+                <Text style={styles.etaSub}>
+                  Shipment of {cart?.itemCount ?? 0} item
+                  {cart?.itemCount === 1 ? "" : "s"}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.promoBanner}>
+              <View style={styles.headerRow}>
+                <Text style={[styles.promoText, { flex: 1 }]}>
+                  {remaining > 0
+                    ? `Add ${formatInr(remaining)} more for FREE delivery`
+                    : "🎉 Yay! You get FREE delivery on this order"}
+                </Text>
+                {totalSavingsPaise > 0 && (
+                  <Text style={styles.savingsPill}>
+                    Saving {formatInr(totalSavingsPaise)}
+                  </Text>
+                )}
+              </View>
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((bill?.itemTotalPaise ?? 0) /
+                            FREE_DELIVERY_THRESHOLD_PAISE) *
+                            100,
+                        ),
+                      )}%`,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.card}>
+              {items.map(({ product, quantity, lineTotalPaise }) => (
+                <View key={product.id} style={styles.itemRow}>
+                  <View
+                    style={[
+                      styles.itemIcon,
+                      { backgroundColor: product.tint },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 22 }}>{product.emoji}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.itemName}>{product.name}</Text>
+                    <Text style={styles.itemMeta}>
+                      {product.unit} · {formatInr(product.pricePaise)}
+                    </Text>
+                  </View>
+                  <View style={styles.stepper}>
+                    <Pressable
+                      onPress={() =>
+                        setItemQty(product.id, quantity - 1).catch(
+                          () => undefined,
+                        )
+                      }
+                      style={styles.stepBtn}
+                    >
+                      <Text style={styles.stepText}>−</Text>
+                    </Pressable>
+                    <Text style={styles.qtyText}>{quantity}</Text>
+                    <Pressable
+                      onPress={() =>
+                        setItemQty(product.id, quantity + 1).catch(
+                          () => undefined,
+                        )
+                      }
+                      style={styles.stepBtn}
+                    >
+                      <Text style={styles.stepText}>+</Text>
+                    </Pressable>
+                  </View>
+                  <Text style={styles.lineTotal}>
+                    {formatInr(lineTotalPaise)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            {bill && (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Coupons &amp; Offers</Text>
+                {AVAILABLE_COUPONS.map((c) => {
+                  const eligible = rawItemTotal >= c.minOrderPaise;
+                  const applied = bill.couponCode === c.code;
+                  return (
+                    <Pressable
+                      key={c.code}
+                      disabled={!eligible}
+                      onPress={() => setCouponCode(applied ? null : c.code)}
+                      style={[
+                        styles.addrItem,
+                        applied && styles.addrItemActive,
+                        !eligible && { opacity: 0.5 },
+                      ]}
+                    >
+                      <View style={styles.headerRow}>
+                        <Text style={styles.addrLabel}>
+                          {c.code} · {c.label}
+                        </Text>
+                        <Text style={styles.linkText}>
+                          {applied ? "APPLIED" : eligible ? "APPLY" : "LOCKED"}
+                        </Text>
+                      </View>
+                      <Text style={styles.addrLine}>{c.description}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Delivery slot</Text>
+              <View style={styles.inputRow}>
+                {[
+                  { id: "express", label: "⚡ 10 mins" },
+                  { id: "evening", label: "🕒 6–7 PM" },
+                  { id: "morning", label: "🌅 Tom. 8 AM" },
+                ].map((slot) => (
+                  <Pressable
+                    key={slot.id}
+                    onPress={() => setDeliverySlot(slot.id)}
+                    style={[
+                      styles.payChip,
+                      deliverySlot === slot.id && styles.payChipActive,
+                    ]}
+                  >
+                    <Text style={styles.payText}>{slot.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Tip your delivery partner</Text>
+              <View style={styles.inputRow}>
+                {[1000, 2000, 3000, 5000].map((amt) => (
+                  <Pressable
+                    key={amt}
+                    onPress={() => setTipPaise(tipPaise === amt ? 0 : amt)}
+                    style={[
+                      styles.payChip,
+                      tipPaise === amt && styles.payChipActive,
+                    ]}
+                  >
+                    <Text style={styles.payText}>{formatInr(amt)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            {bill && (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Bill details</Text>
+                <View style={styles.billRow}>
+                  <Text style={styles.billLabel}>Items total</Text>
+                  <Text style={styles.billVal}>
+                    {formatInr(bill.itemTotalPaise)}
+                  </Text>
+                </View>
+                <View style={styles.billRow}>
+                  <Text style={styles.billLabel}>Delivery charge</Text>
+                  <Text style={styles.billVal}>
+                    {bill.deliveryFeePaise === 0 ? (
+                      <Text>
+                        <Text style={styles.strike}>
+                          {formatInr(DELIVERY_FEE_PAISE)}{" "}
+                        </Text>
+                        <Text style={styles.freeTag}>FREE</Text>
+                      </Text>
+                    ) : (
+                      formatInr(bill.deliveryFeePaise)
+                    )}
+                  </Text>
+                </View>
+                <View style={styles.billRow}>
+                  <Text style={styles.billLabel}>Handling charge</Text>
+                  <Text style={styles.billVal}>
+                    {formatInr(bill.handlingFeePaise)}
+                  </Text>
+                </View>
+                {bill.smallCartFeePaise > 0 && (
+                  <View style={styles.billRow}>
+                    <Text style={styles.billLabel}>Small cart charge</Text>
+                    <Text style={styles.billVal}>
+                      {formatInr(bill.smallCartFeePaise)}
+                    </Text>
+                  </View>
+                )}
+                {bill.tipPaise > 0 && (
+                  <View style={styles.billRow}>
+                    <Text style={styles.billLabel}>Rider tip</Text>
+                    <Text style={styles.billVal}>
+                      {formatInr(bill.tipPaise)}
+                    </Text>
+                  </View>
+                )}
+                {bill.discountPaise > 0 && (
+                  <View style={styles.billRow}>
+                    <Text style={[styles.billLabel, { color: "#0C831F" }]}>
+                      Coupon ({bill.couponCode})
+                    </Text>
+                    <Text style={[styles.billVal, { color: "#0C831F" }]}>
+                      −{formatInr(bill.discountPaise)}
+                    </Text>
+                  </View>
+                )}
+                <View style={[styles.billRow, styles.billTotalRow]}>
+                  <Text style={styles.billTotalLabel}>Grand total</Text>
+                  <Text style={styles.billTotalLabel}>
+                    {formatInr(bill.grandTotalPaise)}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {!user ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Login to proceed</Text>
+                {!otpSent ? (
+                  <View style={styles.inputRow}>
+                    <TextInput
+                      value={phone}
+                      onChangeText={(t) => setPhone(t.replace(/\D/g, ""))}
+                      maxLength={10}
+                      keyboardType="number-pad"
+                      placeholder="10-digit mobile number"
+                      style={styles.input}
+                    />
+                    <Pressable
+                      onPress={handleSendOtp}
+                      disabled={busy || phone.length !== 10}
+                      style={styles.primaryBtn}
+                    >
+                      <Text style={styles.primaryBtnText}>Continue</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    {devOtp && (
+                      <Text style={styles.devOtp}>Dev OTP: {devOtp}</Text>
+                    )}
+                    <View style={styles.inputRow}>
+                      <TextInput
+                        value={otp}
+                        onChangeText={(t) => setOtp(t.replace(/\D/g, ""))}
+                        maxLength={6}
+                        keyboardType="number-pad"
+                        placeholder="6-digit OTP"
+                        style={styles.input}
+                      />
+                      <Pressable
+                        onPress={handleVerifyOtp}
+                        disabled={busy || otp.length !== 6}
+                        style={styles.primaryBtn}
+                      >
+                        <Text style={styles.primaryBtnText}>Verify</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+                {authError && <Text style={styles.errText}>{authError}</Text>}
+              </View>
+            ) : (
+              <View style={styles.card}>
+                <View style={styles.headerRow}>
+                  <Text style={styles.cardTitle}>Delivering to</Text>
+                  <Pressable onPress={() => setAddingAddr((v) => !v)}>
+                    <Text style={styles.linkText}>
+                      {addingAddr ? "Cancel" : "+ Add"}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {addingAddr || addresses.length === 0 ? (
+                  <View style={{ gap: 8 }}>
+                    <TextInput
+                      value={line1}
+                      onChangeText={setLine1}
+                      placeholder="Flat / House / Building"
+                      style={styles.input}
+                    />
+                    <TextInput
+                      value={addrPin}
+                      onChangeText={(t) => setAddrPin(t.replace(/\D/g, ""))}
+                      maxLength={6}
+                      keyboardType="number-pad"
+                      placeholder="Pincode (e.g. 560034)"
+                      style={styles.input}
+                    />
+                    {addrError && (
+                      <Text style={styles.errText}>{addrError}</Text>
+                    )}
+                    <Pressable
+                      onPress={handleSaveAddress}
+                      disabled={busy}
+                      style={styles.primaryBtn}
+                    >
+                      <Text style={styles.primaryBtnText}>Save address</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    {addresses.map((addr) => (
+                      <View
+                        key={addr.id}
+                        style={[
+                          styles.addrItem,
+                          selectedAddressId === addr.id &&
+                            styles.addrItemActive,
+                        ]}
+                      >
+                        <View style={styles.headerRow}>
+                          <Pressable
+                            onPress={() => setSelectedAddressId(addr.id)}
+                            style={{ flex: 1 }}
+                          >
+                            <Text style={styles.addrLabel}>
+                              {addr.label} · {addr.pincode}
+                            </Text>
+                            <Text style={styles.addrLine}>{addr.line1}</Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() =>
+                              removeAddress(addr.id).catch((e) =>
+                                setAddrError(
+                                  e instanceof Error
+                                    ? e.message
+                                    : "Cannot delete address",
+                                ),
+                              )
+                            }
+                          >
+                            <Text style={styles.clearText}>Delete</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                <Text style={[styles.cardTitle, { marginTop: 8 }]}>
+                  Pay using (No external gateway)
+                </Text>
+                <View style={styles.payGrid}>
+                  {(
+                    [
+                      { id: "upi", label: "📱 UPI Instant" },
+                      {
+                        id: "wallet",
+                        label: `👛 Wallet (${formatInr(user.walletBalancePaise)})`,
+                      },
+                      { id: "card", label: "💳 Card" },
+                      { id: "cod", label: "💵 Cash" },
+                    ] as const
+                  ).map((m) => (
+                    <Pressable
+                      key={m.id}
+                      onPress={() => setPaymentMethod(m.id)}
+                      style={[
+                        styles.payChipGrid,
+                        paymentMethod === m.id && styles.payChipActive,
+                      ]}
+                    >
+                      <Text style={styles.payText}>{m.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                {paymentMethod === "wallet" && bill && (
+                  <View style={styles.walletBox}>
+                    <Text style={styles.addrLabel}>
+                      Wallet Balance: {formatInr(user.walletBalancePaise)}
+                    </Text>
+                    <Pressable
+                      onPress={() => topupWallet(50000).catch(() => undefined)}
+                      style={styles.topupBtn}
+                    >
+                      <Text style={styles.primaryBtnText}>+ ₹500</Text>
+                    </Pressable>
+                  </View>
+                )}
+
+                {orderError && <Text style={styles.errText}>{orderError}</Text>}
+
+                <Pressable
+                  onPress={handlePlaceOrder}
+                  disabled={busy || !selectedAddressId}
+                  style={styles.checkoutBtn}
+                >
+                  <Text style={styles.checkoutText}>
+                    {busy
+                      ? "Placing Order..."
+                      : `Place Order · ${formatInr(bill?.grandTotalPaise ?? 0)}`}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: "#F5F7FD" },
+  content: { padding: 14, paddingBottom: 110, gap: 12 },
+  headerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  title: { fontSize: 20, fontWeight: "800", color: "#1F1F1F" },
+  clearText: { fontSize: 13, fontWeight: "700", color: "#dc2626" },
+  emptyCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 16,
+    padding: 32,
+    alignItems: "center",
+  },
+  emptyEmoji: { fontSize: 44 },
+  emptyTitle: {
+    marginTop: 10,
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#1F1F1F",
+  },
+  emptySub: { marginTop: 4, fontSize: 13, color: "#666666" },
+  etaCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    padding: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  etaIcon: { fontSize: 24 },
+  etaTitle: { fontSize: 14, fontWeight: "800", color: "#1F1F1F" },
+  etaSub: { fontSize: 12, color: "#666666" },
+  promoBanner: {
+    backgroundColor: "#F1FBF3",
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#C6E9CE",
+    gap: 8,
+  },
+  promoText: { fontSize: 12, fontWeight: "700", color: "#0C831F" },
+  savingsPill: {
+    backgroundColor: "#0C831F",
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "800",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#D1FAE5",
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    backgroundColor: "#0C831F",
+    borderRadius: 3,
+  },
+  card: {
+    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    padding: 14,
+    gap: 10,
+  },
+  cardTitle: { fontSize: 14, fontWeight: "800", color: "#1F1F1F" },
+  itemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  itemIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  itemName: { fontSize: 13, fontWeight: "600", color: "#1F1F1F" },
+  itemMeta: { fontSize: 12, color: "#666666" },
+  stepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#0C831F",
+    borderRadius: 6,
+  },
+  stepBtn: { paddingHorizontal: 8, paddingVertical: 4 },
+  stepText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  qtyText: {
+    color: "#fff",
+    fontWeight: "800",
+    fontSize: 12,
+    minWidth: 16,
+    textAlign: "center",
+  },
+  lineTotal: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1F1F1F",
+    minWidth: 48,
+    textAlign: "right",
+  },
+  billRow: { flexDirection: "row", justifyContent: "space-between" },
+  billLabel: { fontSize: 12, color: "#444444" },
+  billVal: { fontSize: 12, fontWeight: "600", color: "#1F1F1F" },
+  strike: { color: "#888888", textDecorationLine: "line-through" },
+  freeTag: { color: "#2563EB", fontWeight: "800" },
+  billTotalRow: {
+    borderTopWidth: 1,
+    borderTopColor: "#f4f4f5",
+    paddingTop: 8,
+    marginTop: 4,
+  },
+  billTotalLabel: { fontSize: 14, fontWeight: "800", color: "#1F1F1F" },
+  inputRow: { flexDirection: "row", gap: 8 },
+  input: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#d4d4d8",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+  },
+  primaryBtn: {
+    backgroundColor: "#0C831F",
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  primaryBtnText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  devOtp: {
+    backgroundColor: "#fef3c7",
+    color: "#92400e",
+    padding: 8,
+    borderRadius: 8,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  errText: { color: "#dc2626", fontSize: 12, fontWeight: "600" },
+  linkText: { color: "#0C831F", fontSize: 13, fontWeight: "800" },
+  addrItem: {
+    borderWidth: 1,
+    borderColor: "#e4e4e7",
+    borderRadius: 10,
+    padding: 10,
+  },
+  addrItemActive: {
+    borderColor: "#0C831F",
+    backgroundColor: "#F7FFF9",
+  },
+  addrLabel: { fontSize: 13, fontWeight: "700", color: "#1F1F1F" },
+  addrLine: { fontSize: 12, color: "#666666", marginTop: 2 },
+  payChip: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#e4e4e7",
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  payGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  payChipGrid: {
+    width: "48%",
+    borderWidth: 1,
+    borderColor: "#e4e4e7",
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: "center",
+  },
+  walletBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#ECFDF3",
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#BCEAD0",
+  },
+  topupBtn: {
+    backgroundColor: "#0C831F",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  quickPickCard: {
+    width: "48%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#e4e4e7",
+    borderRadius: 10,
+    padding: 8,
+  },
+  payChipActive: {
+    borderColor: "#0C831F",
+    backgroundColor: "#F7FFF9",
+  },
+  payText: { fontSize: 12, fontWeight: "700", color: "#1F1F1F" },
+  checkoutBtn: {
+    marginTop: 6,
+    backgroundColor: "#0C831F",
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  checkoutText: { color: "#ffffff", fontSize: 15, fontWeight: "800" },
+});

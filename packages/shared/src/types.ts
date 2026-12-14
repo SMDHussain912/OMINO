@@ -6,7 +6,7 @@ export type OrderStatus =
   | "out_for_delivery"
   | "delivered"
   | "cancelled";
-export type PaymentMethod = "upi" | "wallet" | "card" | "cod";
+export type PaymentMethod = "upi" | "wallet" | "card" | "cod" | "razorpay";
 
 export type User = {
   id: string;

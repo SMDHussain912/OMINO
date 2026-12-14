@@ -1,0 +1,526 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type {
+  Address,
+  AddressInput,
+  AppNotification,
+  Cart,
+  ComboCrate,
+  HomePayload,
+  Order,
+  PlaceOrderInput,
+  Serviceability,
+  User,
+} from "@omino/shared";
+import { api, storage } from "@/lib/api";
+import { notifyBrowser, playChime } from "@/lib/sound";
+
+type OminoContextValue = {
+  home: HomePayload | null;
+  cart: Cart | null;
+  user: User | null;
+  addresses: Address[];
+  orders: Order[];
+  pincode: string;
+  serviceability: Serviceability | null;
+  loading: boolean;
+  error: string | null;
+  toast: string | null;
+  setToast: (msg: string | null) => void;
+  favorites: string[];
+  toggleFavorite: (productId: string) => void;
+  isFavorite: (productId: string) => boolean;
+  couponCode: string | null;
+  setCouponCode: (code: string | null) => void;
+  tipPaise: number;
+  setTipPaise: (tip: number) => void;
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+  retryInit: () => Promise<void>;
+  checkPincode: (pincode: string) => Promise<Serviceability>;
+  setItemQty: (productId: string, quantity: number) => Promise<void>;
+  clearCart: () => Promise<void>;
+  requestOtp: (
+    phone: string,
+  ) => Promise<{
+    ok: boolean;
+    channel?: "sms" | "whatsapp" | "test" | "unconfigured";
+    devOtp?: string;
+  }>;
+  verifyOtp: (phone: string, code: string) => Promise<void>;
+  logout: () => void;
+  updateProfile: (name: string) => Promise<void>;
+  topupWallet: (amountPaise: number) => Promise<void>;
+  subscribePass: () => Promise<void>;
+  addComboCrate: (crate: ComboCrate) => Promise<void>;
+  saveAddress: (input: AddressInput) => Promise<Address>;
+  editAddress: (id: string, input: AddressInput) => Promise<Address>;
+  removeAddress: (id: string) => Promise<void>;
+  placeOrder: (input: PlaceOrderInput) => Promise<Order>;
+  cancelOrder: (id: string) => Promise<Order>;
+  reorder: (order: Order) => Promise<void>;
+  refreshOrders: () => Promise<void>;
+  refreshOrder: (id: string) => Promise<Order>;
+  notifications: AppNotification[];
+  unreadCount: number;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  getQty: (productId: string) => number;
+};
+
+const OminoContext = createContext<OminoContextValue | null>(null);
+
+export function OminoProvider({ children }: { children: React.ReactNode }) {
+  const [home, setHome] = useState<HomePayload | null>(null);
+  const [cart, setCart] = useState<Cart | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [pincode, setPincode] = useState<string>("560034");
+  const [serviceability, setServiceability] = useState<Serviceability | null>(
+    null,
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [couponCode, setCouponCode] = useState<string | null>(null);
+  const [tipPaise, setTipPaise] = useState<number>(0);
+  const [darkMode, setDarkMode] = useState(false);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const prevUnreadRef = useRef<number | null>(null);
+
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const res = await api.notifications();
+      if (
+        prevUnreadRef.current !== null &&
+        res.unreadCount > prevUnreadRef.current &&
+        res.notifications.length > 0
+      ) {
+        playChime("alert");
+        notifyBrowser(res.notifications[0].title, res.notifications[0].body);
+      }
+      prevUnreadRef.current = res.unreadCount;
+      setNotifications(res.notifications);
+      setUnreadCount(res.unreadCount);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const markNotificationRead = useCallback(async (id: string) => {
+    await api.markNotificationRead(id);
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+    );
+    setUnreadCount((c) => Math.max(0, c - 1));
+  }, []);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    await api.markAllNotificationsRead();
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
+  }, []);
+
+  useEffect(() => {
+    refreshNotifications();
+    const timer = setInterval(refreshNotifications, 10000);
+    return () => clearInterval(timer);
+  }, [refreshNotifications]);
+
+  useEffect(() => {
+    try {
+      const savedTheme = window.localStorage.getItem("omino_theme");
+      const isDark = savedTheme === "dark";
+      setDarkMode(isDark);
+      document.documentElement.classList.toggle("omino-dark", isDark);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("omino_theme", next ? "dark" : "light");
+        document.documentElement.classList.toggle("omino-dark", next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("omino_favorites");
+      if (raw) setFavorites(JSON.parse(raw));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleFavorite = useCallback((productId: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId];
+      try {
+        window.localStorage.setItem("omino_favorites", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const isFavorite = useCallback(
+    (productId: string) => favorites.includes(productId),
+    [favorites],
+  );
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((current) => (current === msg ? null : current));
+    }, 3000);
+  }, []);
+
+  const syncCart = useCallback((nextCart: Cart) => {
+    setCart(nextCart);
+    storage.setCartId(nextCart.id);
+  }, []);
+
+  const loadAuthedData = useCallback(async () => {
+    try {
+      const [meRes, addrRes, ordRes] = await Promise.all([
+        api.me(),
+        api.addresses(),
+        api.orders(),
+      ]);
+      setUser(meRes.user);
+      setAddresses(addrRes.addresses);
+      setOrders(ordRes.orders);
+    } catch {
+      storage.setToken(null);
+      setUser(null);
+      setAddresses([]);
+      setOrders([]);
+    }
+  }, []);
+
+  const checkPincode = useCallback(async (pin: string) => {
+    const [res, homeRes] = await Promise.all([
+      api.serviceability(pin),
+      api.home(pin).catch(() => null),
+    ]);
+    setPincode(pin);
+    storage.setPincode(pin);
+    setServiceability(res);
+    if (homeRes) setHome(homeRes);
+    return res;
+  }, []);
+
+  const loadInitial = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const savedPin = storage.getPincode();
+      setPincode(savedPin);
+
+      const [homeRes, cartRes, svcRes] = await Promise.all([
+        api.home(savedPin),
+        api.getCart(),
+        api.serviceability(savedPin).catch(() => null),
+      ]);
+
+      setHome(homeRes);
+      syncCart(cartRes.cart);
+      if (svcRes) setServiceability(svcRes);
+
+      if (storage.getToken()) {
+        await loadAuthedData();
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to connect to OMINO API",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [loadAuthedData, syncCart]);
+
+  useEffect(() => {
+    loadInitial();
+  }, [loadInitial]);
+
+  const setItemQty = useCallback(
+    async (productId: string, quantity: number) => {
+      try {
+        const res = await api.setCartItem(productId, Math.max(0, quantity));
+        syncCart(res.cart);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Could not update cart");
+      }
+    },
+    [showToast, syncCart],
+  );
+
+  const clearCart = useCallback(async () => {
+    const res = await api.clearCart();
+    syncCart(res.cart);
+  }, [syncCart]);
+
+  const requestOtp = useCallback(async (phone: string) => {
+    return api.requestOtp(phone);
+  }, []);
+
+  const verifyOtp = useCallback(
+    async (phone: string, code: string) => {
+      const session = await api.verifyOtp(
+        phone,
+        code,
+        storage.getCartId() ?? undefined,
+      );
+      storage.setToken(session.token);
+      setUser(session.user);
+      syncCart(session.cart);
+      await loadAuthedData();
+      showToast("Logged in to OMINO");
+    },
+    [loadAuthedData, showToast, syncCart],
+  );
+
+  const logout = useCallback(() => {
+    storage.setToken(null);
+    setUser(null);
+    setAddresses([]);
+    setOrders([]);
+    showToast("Logged out");
+  }, [showToast]);
+
+  const updateProfile = useCallback(
+    async (name: string) => {
+      const res = await api.updateProfile(name);
+      setUser(res.user);
+      showToast("Profile updated");
+    },
+    [showToast],
+  );
+
+  const topupWallet = useCallback(
+    async (amountPaise: number) => {
+      const res = await api.topupWallet(amountPaise);
+      setUser(res.user);
+      showToast("OMINO Wallet topped up!");
+    },
+    [showToast],
+  );
+
+  const subscribePass = useCallback(async () => {
+    const res = await api.subscribePass();
+    setUser(res.user);
+    showToast("OMINO Pass activated!");
+  }, [showToast]);
+
+  const addComboCrate = useCallback(
+    async (crate: ComboCrate) => {
+      for (const item of crate.items) {
+        try {
+          const current =
+            cart?.items.find((i) => i.product.id === item.productId)?.quantity ??
+            0;
+          const res = await api.setCartItem(item.productId, current + 1);
+          syncCart(res.cart);
+        } catch {
+          // skip if out of stock
+        }
+      }
+      showToast(`${crate.title} added to cart`);
+    },
+    [cart?.items, showToast, syncCart],
+  );
+
+  const saveAddress = useCallback(
+    async (input: AddressInput) => {
+      const res = await api.createAddress(input);
+      setAddresses((prev) => [res.address, ...prev]);
+      showToast("Address saved");
+      return res.address;
+    },
+    [showToast],
+  );
+
+  const editAddress = useCallback(
+    async (id: string, input: AddressInput) => {
+      const res = await api.updateAddress(id, input);
+      setAddresses((prev) =>
+        prev.map((a) => (a.id === id ? res.address : a)),
+      );
+      showToast("Address updated");
+      return res.address;
+    },
+    [showToast],
+  );
+
+  const removeAddress = useCallback(
+    async (id: string) => {
+      await api.deleteAddress(id);
+      setAddresses((prev) => prev.filter((a) => a.id !== id));
+      showToast("Address removed");
+    },
+    [showToast],
+  );
+
+  const placeOrder = useCallback(
+    async (input: PlaceOrderInput) => {
+      const res = await api.placeOrder(input);
+      setOrders((prev) => [res.order, ...prev]);
+      const [emptyCart, homeRes, meRes] = await Promise.all([
+        api.getCart(),
+        api.home(),
+        api.me().catch(() => null),
+      ]);
+      syncCart(emptyCart.cart);
+      setHome(homeRes);
+      if (meRes) setUser(meRes.user);
+      showToast("Order placed!");
+      return res.order;
+    },
+    [showToast, syncCart],
+  );
+
+  const cancelOrder = useCallback(
+    async (id: string) => {
+      const res = await api.cancelOrder(id);
+      setOrders((prev) =>
+        prev.map((o) => (o.id === res.order.id ? res.order : o)),
+      );
+      setUser(res.user);
+      const homeRes = await api.home().catch(() => null);
+      if (homeRes) setHome(homeRes);
+      showToast("Order cancelled");
+      return res.order;
+    },
+    [showToast],
+  );
+
+  const reorder = useCallback(
+    async (order: Order) => {
+      let added = 0;
+      for (const item of order.items) {
+        try {
+          const res = await api.setCartItem(item.productId, item.quantity);
+          syncCart(res.cart);
+          added += 1;
+        } catch {
+          // skip items that are now out of stock
+        }
+      }
+      showToast(
+        added > 0
+          ? "Items added to your cart"
+          : "Items from this order are currently out of stock",
+      );
+    },
+    [showToast, syncCart],
+  );
+
+  const refreshOrders = useCallback(async () => {
+    if (!storage.getToken()) return;
+    const res = await api.orders();
+    setOrders(res.orders);
+  }, []);
+
+  const refreshOrder = useCallback(async (id: string) => {
+    const res = await api.order(id);
+    setOrders((prev) =>
+      prev.map((o) => (o.id === res.order.id ? res.order : o)),
+    );
+    return res.order;
+  }, []);
+
+  const qtyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of cart?.items ?? []) {
+      map.set(item.product.id, item.quantity);
+    }
+    return map;
+  }, [cart]);
+
+  const getQty = useCallback(
+    (productId: string) => qtyMap.get(productId) ?? 0,
+    [qtyMap],
+  );
+
+  const value: OminoContextValue = {
+    home,
+    cart,
+    user,
+    addresses,
+    orders,
+    pincode,
+    serviceability,
+    loading,
+    error,
+    toast,
+    setToast,
+    favorites,
+    toggleFavorite,
+    isFavorite,
+    couponCode,
+    setCouponCode,
+    tipPaise,
+    setTipPaise,
+    darkMode,
+    toggleDarkMode,
+    retryInit: loadInitial,
+    checkPincode,
+    setItemQty,
+    clearCart,
+    requestOtp,
+    verifyOtp,
+    logout,
+    updateProfile,
+    topupWallet,
+    subscribePass,
+    addComboCrate,
+    saveAddress,
+    editAddress,
+    removeAddress,
+    placeOrder,
+    cancelOrder,
+    reorder,
+    refreshOrders,
+    refreshOrder,
+    notifications,
+    unreadCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    getQty,
+  };
+
+  return (
+    <OminoContext.Provider value={value}>{children}</OminoContext.Provider>
+  );
+}
+
+export function useOmino() {
+  const ctx = useContext(OminoContext);
+  if (!ctx) throw new Error("useOmino must be used inside OminoProvider");
+  return ctx;
+}

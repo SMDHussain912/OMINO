@@ -76,6 +76,7 @@ export const products = pgTable("products", {
   description: text("description").notNull(),
   emoji: text("emoji").notNull(),
   tint: text("tint").notNull(),
+  imageDataUrl: text("image_data_url"),
   pricePaise: integer("price_paise").notNull(),
   mrpPaise: integer("mrp_paise").notNull(),
   categoryId: uuid("category_id")
@@ -128,6 +129,8 @@ export const orders = pgTable("orders", {
     .notNull()
     .references(() => addresses.id),
   paymentMethod: text("payment_method").notNull(),
+  paymentGatewayOrderId: text("payment_gateway_order_id"),
+  paymentGatewayPaymentId: text("payment_gateway_payment_id"),
   itemTotalPaise: integer("item_total_paise").notNull(),
   deliveryFeePaise: integer("delivery_fee_paise").notNull(),
   handlingFeePaise: integer("handling_fee_paise").notNull(),
