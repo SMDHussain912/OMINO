@@ -1,0 +1,527 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatInr, type AdminOrder, type CustomRequest } from "@omino/shared";
+import { API_URL } from "@/lib/api";
+import {
+  notifyBrowser,
+  playChime,
+  requestNotificationPermission,
+} from "@/lib/sound";
+
+export default function RiderPanelPage() {
+  const [riderKey, setRiderKey] = useState("");
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [online, setOnline] = useState(true);
+  const [gpsActive, setGpsActive] = useState(false);
+  const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [customRequests, setCustomRequests] = useState<CustomRequest[]>([]);
+  const [riderTab, setRiderTab] = useState<"orders" | "requests">("orders");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const prevActiveCountRef = useRef<number | null>(null);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2800);
+  }, []);
+
+  const loadOrders = useCallback(async (keyOverride?: string) => {
+    const key = keyOverride ?? savedKey;
+    if (!key) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [res, reqRes] = await Promise.all([
+        fetch(`${API_URL}/rider/orders`, {
+          headers: { "X-Rider-Key": key },
+        }),
+        fetch(`${API_URL}/rider/requests`, {
+          headers: { "X-Rider-Key": key },
+        }),
+      ]);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Failed to load deliveries");
+      const nextOrders: AdminOrder[] = json.orders ?? [];
+      if (reqRes.ok) {
+        const reqJson = await reqRes.json().catch(() => ({}));
+        setCustomRequests(reqJson.requests ?? []);
+      }
+      const activeCount = nextOrders.filter(
+        (o) => o.status !== "delivered" && o.status !== "cancelled",
+      ).length;
+      if (
+        prevActiveCountRef.current !== null &&
+        activeCount > prevActiveCountRef.current
+      ) {
+        playChime("order");
+        notifyBrowser("New OMINO Delivery!", "A new crate is ready for pickup.");
+      }
+      prevActiveCountRef.current = activeCount;
+      setOrders(nextOrders);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error loading orders");
+    } finally {
+      setLoading(false);
+    }
+  }, [savedKey]);
+
+  useEffect(() => {
+    try {
+      const k = window.sessionStorage.getItem("omino_rider_key");
+      if (k) {
+        setSavedKey(k);
+        setRiderKey(k);
+        loadOrders(k);
+      }
+    } catch {
+      // ignore
+    }
+  }, [loadOrders]);
+
+  useEffect(() => {
+    if (!savedKey || !online) return;
+    const timer = setInterval(() => loadOrders(), 5000);
+    return () => clearInterval(timer);
+  }, [savedKey, online, loadOrders]);
+
+  function handleLogin(key: string) {
+    const clean = key.trim();
+    if (!clean) return;
+    try {
+      window.sessionStorage.setItem("omino_rider_key", clean);
+    } catch {
+      // ignore
+    }
+    void requestNotificationPermission();
+    setSavedKey(clean);
+    loadOrders(clean);
+  }
+
+  const pushGps = useCallback(
+    async (orderId: string, lat: number, lng: number) => {
+      if (!savedKey) return;
+      const res = await fetch(`${API_URL}/rider/orders/${orderId}/location`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Rider-Key": savedKey,
+        },
+        body: JSON.stringify({ lat, lng }),
+      });
+      if (res.ok) {
+        setLastGps({ lat, lng });
+        notify(`📡 GPS broadcast (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+      }
+    },
+    [savedKey, notify],
+  );
+
+  async function updateStatus(orderId: string, status: string) {
+    if (!savedKey) return;
+    const res = await fetch(`${API_URL}/rider/orders/${orderId}/status`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Rider-Key": savedKey,
+      },
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      notify(`Order #${orderId.slice(0, 8)} → ${status.replaceAll("_", " ")}`);
+      loadOrders();
+    }
+  }
+
+  const activeDeliveries = useMemo(
+    () =>
+      orders.filter(
+        (o) => o.status !== "delivered" && o.status !== "cancelled",
+      ),
+    [orders],
+  );
+  const completedCount = orders.filter((o) => o.status === "delivered").length;
+  const earningsPaise = completedCount * 4000;
+
+  useEffect(() => {
+    if (!gpsActive || !savedKey || activeDeliveries.length === 0) return;
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      return;
+    }
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const target = activeDeliveries[0];
+        if (target) {
+          void pushGps(target.id, pos.coords.latitude, pos.coords.longitude);
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [gpsActive, savedKey, activeDeliveries, pushGps]);
+
+  if (!savedKey) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
+        <div className="w-full max-w-md rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-lg">
+          <div className="flex items-center justify-between">
+            <span className="rounded-lg bg-[#0C831F] px-2.5 py-1 text-base font-black text-white">
+              🛵 OMINO RIDER
+            </span>
+            <span className="rounded-full bg-[#ECFDF3] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#0C831F]">
+              Delivery App
+            </span>
+          </div>
+          <h1 className="mt-4 text-xl font-extrabold text-[#14181F]">
+            Delivery Partner Login
+          </h1>
+          <p className="mt-1 text-xs text-[#525C6A]">
+            View active crate pickups, navigate to customers, and mark deliveries complete.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleLogin(riderKey);
+            }}
+            className="mt-4 space-y-3"
+          >
+            <input
+              type="password"
+              value={riderKey}
+              onChange={(e) => setRiderKey(e.target.value)}
+              placeholder="Enter Rider Key"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-[#0C831F] py-2.5 text-sm font-extrabold text-white"
+            >
+              Go Online
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F6F8FA] pb-12 text-[#14181F]">
+      <header className="sticky top-0 z-30 border-b border-[#E7ECF0] bg-white">
+        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="rounded-lg bg-[#0C831F] px-2.5 py-1 text-sm font-black text-white">
+              🛵 OMINO RIDER
+            </span>
+            <button
+              type="button"
+              onClick={() => setOnline((v) => !v)}
+              className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                online
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-zinc-200 text-zinc-600"
+              }`}
+            >
+              {online ? "● Online" : "○ Offline"}
+            </button>
+            {lastGps && (
+              <span className="hidden rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-[#525C6A] sm:inline-block">
+                📡 {lastGps.lat.toFixed(4)}, {lastGps.lng.toFixed(4)}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  window.sessionStorage.removeItem("omino_rider_key");
+                } catch {}
+                setSavedKey(null);
+              }}
+              className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-bold"
+            >
+              Logout
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-3xl space-y-4 px-4 py-5">
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-2xl border border-[#E7ECF0] bg-white p-3.5">
+            <div className="text-[10px] font-bold uppercase text-[#525C6A]">
+              Active Tasks
+            </div>
+            <div className="text-xl font-black text-[#0C831F]">
+              {activeDeliveries.length}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#E7ECF0] bg-white p-3.5">
+            <div className="text-[10px] font-bold uppercase text-[#525C6A]">
+              Completed
+            </div>
+            <div className="text-xl font-black text-[#14181F]">
+              {completedCount}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#E7ECF0] bg-white p-3.5">
+            <div className="text-[10px] font-bold uppercase text-[#525C6A]">
+              Payout
+            </div>
+            <div className="text-xl font-black text-[#14181F]">
+              {formatInr(earningsPaise)}
+            </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-xl bg-red-50 p-3 text-xs font-bold text-red-700">
+            {error}
+          </div>
+        )}
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setRiderTab("orders")}
+            className={`rounded-xl px-4 py-2 text-xs font-extrabold ${
+              riderTab === "orders"
+                ? "bg-[#0C831F] text-white"
+                : "border border-[#E7ECF0] bg-white text-[#525C6A]"
+            }`}
+          >
+            📦 Crate Deliveries ({activeDeliveries.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setRiderTab("requests")}
+            className={`rounded-xl px-4 py-2 text-xs font-extrabold ${
+              riderTab === "requests"
+                ? "bg-[#0C831F] text-white"
+                : "border border-[#E7ECF0] bg-white text-[#525C6A]"
+            }`}
+          >
+            ⚡ Custom Requests (
+            {customRequests.filter((r) => r.status !== "completed").length})
+          </button>
+        </div>
+
+        {riderTab === "requests" ? (
+          customRequests.length === 0 ? (
+            <div className="rounded-2xl border border-[#E7ECF0] bg-white p-10 text-center">
+              <div className="text-4xl">⚡</div>
+              <p className="mt-2 text-sm font-bold text-[#14181F]">
+                No custom requests right now
+              </p>
+              <p className="mt-1 text-xs text-[#525C6A]">
+                When nearby customers submit a custom text/photo request, it will appear here.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {customRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="space-y-2.5 rounded-2xl border border-[#F8CB46] bg-white p-4 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full bg-[#FEF7E0] px-2.5 py-0.5 text-[10px] font-black uppercase text-[#14181F]">
+                      ⚡ {req.status} · Pincode {req.pincode}
+                    </span>
+                    <span className="text-[11px] font-bold text-[#525C6A]">
+                      {new Date(req.createdAt).toLocaleTimeString()}
+                    </span>
+                  </div>
+                  <p className="text-sm font-bold text-[#14181F]">
+                    {req.description}
+                  </p>
+                  {req.imageDataUrl && (
+                    <img
+                      src={req.imageDataUrl}
+                      alt="Customer attachment"
+                      className="max-h-48 rounded-xl border border-zinc-200 object-contain"
+                    />
+                  )}
+                  <div className="text-xs text-[#525C6A]">
+                    {req.addressLine && <span>📍 {req.addressLine} · </span>}
+                    {req.customerPhone && <span>📞 {req.customerPhone}</span>}
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {req.status === "dispatched" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!savedKey) return;
+                          const r = await fetch(
+                            `${API_URL}/rider/requests/${req.id}/accept`,
+                            {
+                              method: "PATCH",
+                              headers: {
+                                "Content-Type": "application/json",
+                                "X-Rider-Key": savedKey,
+                              },
+                              body: JSON.stringify({}),
+                            },
+                          );
+                          if (r.ok) {
+                            notify("Accepted custom request!");
+                            loadOrders();
+                          }
+                        }}
+                        className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F]"
+                      >
+                        ✅ Accept Request
+                      </button>
+                    )}
+                    {req.status !== "completed" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!savedKey) return;
+                          const r = await fetch(
+                            `${API_URL}/rider/requests/${req.id}/complete`,
+                            {
+                              method: "PATCH",
+                              headers: { "X-Rider-Key": savedKey },
+                            },
+                          );
+                          if (r.ok) {
+                            notify("Marked custom request completed!");
+                            loadOrders();
+                          }
+                        }}
+                        className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                      >
+                        🎉 Mark Completed
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        ) : loading && orders.length === 0 ? (
+          <div className="h-48 animate-pulse rounded-2xl bg-zinc-200" />
+        ) : activeDeliveries.length === 0 ? (
+          <div className="rounded-2xl border border-[#E7ECF0] bg-white p-10 text-center">
+            <div className="text-4xl">🛵</div>
+            <p className="mt-2 text-sm font-bold text-[#14181F]">
+              No active deliveries right now
+            </p>
+            <p className="mt-1 text-xs text-[#525C6A]">
+              New orders placed by customers will appear here automatically.
+            </p>
+          </div>
+        ) : (
+          activeDeliveries.map((order) => {
+            const c = order.tracking?.customerCoords;
+            const navUrl = c
+              ? `https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lng}#map=16/${c.lat}/${c.lng}`
+              : "#";
+            return (
+              <div
+                key={order.id}
+                className="space-y-3 rounded-2xl border border-[#BCEAD0] bg-white p-4 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="rounded-full bg-[#ECFDF3] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#0C831F]">
+                      {order.status.replaceAll("_", " ")} ·{" "}
+                      {order.etaMinutes}m ETA
+                    </span>
+                    <h2 className="mt-1.5 text-base font-extrabold text-[#14181F]">
+                      #{order.id.slice(0, 8)} ·{" "}
+                      {order.customerName || `+91 ${order.customerPhone}`}
+                    </h2>
+                    <p className="text-xs text-[#525C6A]">
+                      📍 {order.address.label}: {order.address.line1},{" "}
+                      {order.address.pincode}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm font-black text-[#14181F]">
+                      {formatInr(order.bill.grandTotalPaise)}
+                    </div>
+                    <div className="text-[10px] font-bold uppercase text-[#525C6A]">
+                      {order.paymentMethod} · {order.paymentStatus}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[#F6F8FA] p-2.5 text-xs text-[#525C6A]">
+                  {order.items.map((i) => (
+                    <div key={i.productId}>
+                      {i.emoji} {i.name} ({i.unit}) × {i.quantity}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex gap-2">
+                    <a
+                      href={`tel:+91${order.customerPhone}`}
+                      className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F]"
+                    >
+                      📞 Call
+                    </a>
+                    <a
+                      href={navUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F]"
+                    >
+                      🗺️ Navigate
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setGpsActive((v) => !v)}
+                      className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                        gpsActive
+                          ? "border-[#0C831F] bg-[#ECFDF3] text-[#0C831F]"
+                          : "border-zinc-200 text-[#14181F]"
+                      }`}
+                    >
+                      {gpsActive ? "📡 GPS Live" : "📡 Start GPS"}
+                    </button>
+                  </div>
+
+                  <div className="flex gap-2">
+                    {order.status !== "out_for_delivery" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStatus(order.id, "out_for_delivery")
+                        }
+                        className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-white"
+                      >
+                        📦 Pick Up Crate
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => updateStatus(order.id, "delivered")}
+                      className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                    >
+                      ✅ Mark Delivered
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </main>
+
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#14181F] px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

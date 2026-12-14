@@ -1,0 +1,1887 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as XLSX from "xlsx";
+import {
+  discountPercent,
+  formatInr,
+  type AdminOrder,
+  type AdminServiceArea,
+  type AdminStats,
+  type Banner,
+  type Category,
+  type DynamicCoupon,
+  type OrderStatus,
+  type Product,
+  type RiderProfile,
+  type SupportClaim,
+} from "@omino/shared";
+import { API_URL } from "@/lib/api";
+import {
+  notifyBrowser,
+  playChime,
+  requestNotificationPermission,
+} from "@/lib/sound";
+
+type AdminTab =
+  | "orders"
+  | "products"
+  | "riders"
+  | "coupons"
+  | "claims"
+  | "notifications"
+  | "banners"
+  | "areas";
+
+type OverviewPayload = {
+  stats: AdminStats;
+  products: Product[];
+  orders: AdminOrder[];
+  categories: Category[];
+  banners: Banner[];
+  serviceAreas: AdminServiceArea[];
+  coupons?: DynamicCoupon[];
+  claims?: SupportClaim[];
+  riders?: RiderProfile[];
+};
+
+const ORDER_STATUSES: OrderStatus[] = [
+  "placed",
+  "packing",
+  "out_for_delivery",
+  "delivered",
+  "cancelled",
+];
+
+export default function AdminPage() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminInfo, setAdminInfo] = useState<{
+    email: string;
+    name: string;
+    role: string;
+  } | null>(null);
+  const [tab, setTab] = useState<AdminTab>("orders");
+  const [data, setData] = useState<OverviewPayload | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [prodSearch, setProdSearch] = useState("");
+  const [showNewProd, setShowNewProd] = useState(false);
+  const [newProd, setNewProd] = useState({
+    name: "",
+    brand: "Farmcart",
+    unit: "500 g",
+    emoji: "🥬",
+    tint: "#ECFDF3",
+    priceRupees: "49",
+    mrpRupees: "59",
+    stock: "24",
+    categoryId: "",
+  });
+
+  const [newBanner, setNewBanner] = useState({
+    title: "",
+    subtitle: "",
+    tint: "#1f4d3a",
+    emoji: "🧺",
+  });
+
+  const [newArea, setNewArea] = useState({
+    pincode: "",
+    city: "Bengaluru",
+    storeName: "",
+    etaMinutes: "10",
+  });
+
+  const [broadcast, setBroadcast] = useState({
+    title: "",
+    body: "",
+    userId: "",
+  });
+
+  const [newCoupon, setNewCoupon] = useState({
+    code: "",
+    label: "",
+    description: "",
+    discountType: "flat" as "flat" | "percent" | "free_delivery",
+    discountValueRupees: "40",
+    maxDiscountRupees: "60",
+    minOrderRupees: "199",
+  });
+
+  const [newRider, setNewRider] = useState({
+    name: "",
+    phone: "",
+    vehicle: "EV Scooter · KA-01-EV-1010",
+    pincode: "560034",
+  });
+
+  const [editModal, setEditModal] = useState<{
+    product: Product;
+    priceRupees: string;
+    mrpRupees: string;
+    discountPct: string;
+    stock: string;
+    isBestseller: boolean;
+    isDeal: boolean;
+  } | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const openEditProductModal = (p: Product) => {
+    const price = Math.round(p.pricePaise / 100);
+    const mrp = Math.round(p.mrpPaise / 100);
+    const pct = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+    setEditModal({
+      product: p,
+      priceRupees: String(price),
+      mrpRupees: String(mrp),
+      discountPct: String(pct),
+      stock: String(p.stock),
+      isBestseller: false,
+      isDeal: p.mrpPaise > p.pricePaise,
+    });
+  };
+
+  function downloadSampleProductsXlsx() {
+    const ws = XLSX.utils.json_to_sheet([
+      {
+        name: "Organic Honey",
+        brand: "OMINO Pure",
+        unit: "250 g",
+        emoji: "🍯",
+        tint: "#FFF8E1",
+        priceRupees: 149,
+        mrpRupees: 199,
+        stock: 30,
+        category: "dairy",
+      },
+      {
+        name: "Paracetamol 650mg",
+        brand: "Dolo",
+        unit: "15 tabs",
+        emoji: "💊",
+        tint: "#FCE8EC",
+        priceRupees: 30,
+        mrpRupees: 35,
+        stock: 50,
+        category: "pain-fever",
+      },
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Products");
+    XLSX.writeFile(wb, "omino-products-sample.xlsx");
+  }
+
+  function downloadSampleRidersXlsx() {
+    const ws = XLSX.utils.json_to_sheet([
+      {
+        name: "Rahul V.",
+        phone: "+91 98450 55667",
+        vehicle: "EV Scooter · KA-01-EV-8821",
+        pincode: "560034",
+      },
+      {
+        name: "Manoj K.",
+        phone: "+91 99001 77880",
+        vehicle: "EV Bike · KA-05-EV-3344",
+        pincode: "560038",
+      },
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Riders");
+    XLSX.writeFile(wb, "omino-riders-sample.xlsx");
+  }
+
+  async function handleBulkProductsUpload(
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBulkBusy(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+      const items = rows
+        .map((r) => {
+          const name = String(r.name ?? r.Name ?? "").trim();
+          const priceRupees = Number(
+            r.priceRupees ?? r.price ?? r.Price ?? 0,
+          );
+          const mrpRupees = Number(
+            r.mrpRupees ?? r.mrp ?? r.MRP ?? priceRupees,
+          );
+          return {
+            name,
+            brand: String(r.brand ?? r.Brand ?? "OMINO").trim() || "OMINO",
+            unit: String(r.unit ?? r.Unit ?? "1 pc").trim() || "1 pc",
+            emoji: String(r.emoji ?? r.Emoji ?? "📦").trim() || "📦",
+            tint: String(r.tint ?? r.Tint ?? "#ECFDF3").trim() || "#ECFDF3",
+            pricePaise: Math.max(100, Math.round(priceRupees * 100)),
+            mrpPaise: Math.max(100, Math.round(mrpRupees * 100)),
+            stock: Math.max(0, Math.round(Number(r.stock ?? r.Stock ?? 20))),
+            categoryHint: String(
+              r.category ?? r.Category ?? r.categorySlug ?? "",
+            ).trim(),
+          };
+        })
+        .filter((i) => i.name.length >= 2 && i.pricePaise >= 100);
+
+      if (items.length === 0) {
+        throw new Error("No valid product rows found in Excel/CSV");
+      }
+      const res = await adminFetch<{ createdCount: number }>(
+        "/admin/products/bulk",
+        {
+          method: "POST",
+          body: JSON.stringify({ items }),
+        },
+      );
+      notify(`Imported ${res.createdCount} products from Excel!`);
+      loadOverview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Excel import failed");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkRidersUpload(
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBulkBusy(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+      const ridersList = rows
+        .map((r) => ({
+          name: String(r.name ?? r.Name ?? "").trim(),
+          phone: String(r.phone ?? r.Phone ?? "").trim(),
+          vehicle:
+            String(r.vehicle ?? r.Vehicle ?? "EV Scooter").trim() ||
+            "EV Scooter",
+          pincode: String(r.pincode ?? r.Pincode ?? "560034")
+            .replace(/\D/g, "")
+            .slice(0, 6),
+        }))
+        .filter(
+          (r) =>
+            r.name.length >= 2 &&
+            r.phone.length >= 6 &&
+            r.pincode.length === 6,
+        );
+
+      if (ridersList.length === 0) {
+        throw new Error(
+          "No valid rider rows found (need name, phone, vehicle, 6-digit pincode)",
+        );
+      }
+      const res = await adminFetch<{ createdCount: number }>(
+        "/admin/riders/bulk",
+        {
+          method: "POST",
+          body: JSON.stringify({ riders: ridersList }),
+        },
+      );
+      notify(`Registered ${res.createdCount} riders from Excel!`);
+      loadOverview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Rider Excel import failed");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  const prevOrderCountRef = useRef<number | null>(null);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2800);
+  }, []);
+
+  const adminFetch = useCallback(
+    async <T,>(path: string, init: RequestInit = {}, tokenOverride?: string) => {
+      const token = tokenOverride ?? adminToken;
+      const res = await fetch(`${API_URL}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(init.headers ?? {}),
+        },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401) {
+          try {
+            window.sessionStorage.removeItem("omino_admin_token");
+          } catch {
+            // ignore
+          }
+          setAdminToken(null);
+        }
+        throw new Error(json.error ?? `Request failed (${res.status})`);
+      }
+      return json as T;
+    },
+    [adminToken],
+  );
+
+  const loadOverview = useCallback(
+    async (keyOverride?: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await adminFetch<OverviewPayload>(
+          "/admin/overview",
+          {},
+          keyOverride,
+        );
+        if (
+          prevOrderCountRef.current !== null &&
+          res.orders.length > prevOrderCountRef.current
+        ) {
+          playChime("order");
+          notifyBrowser(
+            "New OMINO Order!",
+            `Order #${res.orders[0]?.id.slice(0, 8) ?? ""} just arrived.`,
+          );
+        }
+        prevOrderCountRef.current = res.orders.length;
+        setData(res);
+        const firstSub = res.categories[0]?.children?.[0]?.id ?? "";
+        setNewProd((prev) =>
+          prev.categoryId ? prev : { ...prev, categoryId: firstSub },
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load admin");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [adminFetch],
+  );
+
+  useEffect(() => {
+    try {
+      const t = window.sessionStorage.getItem("omino_admin_token");
+      if (t) {
+        setAdminToken(t);
+        void adminFetch<{ admin: { email: string; name: string; role: string } | null }>(
+          "/admin/auth/me",
+          {},
+          t,
+        )
+          .then((res) => {
+            if (res.admin) setAdminInfo(res.admin);
+            return loadOverview(t);
+          })
+          .catch(() => {
+            setAdminToken(null);
+          });
+      }
+    } catch {
+      // ignore
+    }
+  }, [adminFetch, loadOverview]);
+
+  useEffect(() => {
+    if (!adminToken) return;
+    const timer = setInterval(() => {
+      void loadOverview();
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [adminToken, loadOverview]);
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const res = await fetch(`${API_URL}/admin/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error ?? "Invalid email or password");
+      }
+      try {
+        window.sessionStorage.setItem("omino_admin_token", json.token);
+      } catch {
+        // ignore
+      }
+      void requestNotificationPermission();
+      setAdminToken(json.token);
+      setAdminInfo(json.admin);
+      setPassword("");
+      await loadOverview(json.token);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Sign in failed");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleLogout() {
+    if (adminToken) {
+      await fetch(`${API_URL}/admin/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }).catch(() => undefined);
+    }
+    try {
+      window.sessionStorage.removeItem("omino_admin_token");
+    } catch {
+      // ignore
+    }
+    setAdminToken(null);
+    setAdminInfo(null);
+    setData(null);
+  }
+
+  const leafCategories = useMemo(() => {
+    const list: { id: string; label: string }[] = [];
+    for (const parent of data?.categories ?? []) {
+      for (const child of parent.children ?? []) {
+        list.push({ id: child.id, label: `${parent.name} → ${child.name}` });
+      }
+    }
+    return list;
+  }, [data?.categories]);
+
+  const filteredProducts = useMemo(() => {
+    const q = prodSearch.trim().toLowerCase();
+    const list = data?.products ?? [];
+    if (!q) return list;
+    return list.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q),
+    );
+  }, [data?.products, prodSearch]);
+
+  if (!adminToken) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
+        <div className="w-full max-w-md rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-lg">
+          <div className="flex items-center justify-between">
+            <span className="rounded-lg bg-[#F8CB46] px-2.5 py-1 text-lg font-black text-[#14181F]">
+              om<span className="text-[#0C831F]">ino</span> ADMIN
+            </span>
+            <span className="rounded-full bg-[#ECFDF3] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#0C831F]">
+              Private Console
+            </span>
+          </div>
+          <h1 className="mt-4 text-xl font-extrabold text-[#14181F]">
+            Admin Sign In
+          </h1>
+          <p className="mt-1 text-xs text-[#525C6A]">
+            Sign in with your administrator email and password.
+          </p>
+
+          <form onSubmit={handleLogin} className="mt-4 space-y-3">
+            <input
+              required
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="admin@omino.app"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+            />
+            <input
+              required
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+            />
+            {authError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                {authError}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="w-full rounded-xl bg-[#0C831F] py-2.5 text-sm font-extrabold text-white hover:bg-[#096B19] disabled:opacity-60"
+            >
+              {authBusy ? "Signing in..." : "Sign In"}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F6F8FA] text-[#14181F]">
+      <header className="sticky top-0 z-30 border-b border-[#E7ECF0] bg-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <span className="rounded-lg bg-[#F8CB46] px-2.5 py-1 text-lg font-black text-[#14181F]">
+              om<span className="text-[#0C831F]">ino</span> ADMIN
+            </span>
+            {adminInfo && (
+              <span className="hidden text-xs font-bold text-[#525C6A] sm:inline-block">
+                {adminInfo.name} ({adminInfo.email})
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => loadOverview()}
+              className="rounded-lg border border-[#0C831F] bg-[#ECFDF3] px-3 py-1.5 text-xs font-extrabold text-[#0C831F]"
+            >
+              ↻ Refresh
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold text-zinc-600 hover:bg-zinc-50"
+            >
+              Lock
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+        {error && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-700">
+            {error}
+          </div>
+        )}
+
+        {data?.stats && (
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              {
+                label: "Revenue",
+                value: formatInr(data.stats.revenuePaise),
+              },
+              { label: "Total Orders", value: data.stats.totalOrders },
+              { label: "Active Orders", value: data.stats.activeOrders },
+              { label: "Products", value: data.stats.totalProducts },
+              { label: "Out of Stock", value: data.stats.outOfStockCount },
+              { label: "Service Hubs", value: data.stats.serviceAreasCount },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                className="rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#525C6A]">
+                  {kpi.label}
+                </div>
+                <div className="tabular-nums mt-1 text-xl font-black text-[#14181F]">
+                  {kpi.value}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: "orders", label: `Orders (${data?.orders.length ?? 0})` },
+              {
+                id: "products",
+                label: `Products (${data?.products.length ?? 0})`,
+              },
+              {
+                id: "riders",
+                label: `Riders (${data?.riders?.length ?? 0})`,
+              },
+              {
+                id: "coupons",
+                label: `Coupons (${data?.coupons?.length ?? 0})`,
+              },
+              {
+                id: "claims",
+                label: `Claims (${data?.claims?.filter((c) => c.status === "open").length ?? 0})`,
+              },
+              {
+                id: "notifications",
+                label: "Broadcasts",
+              },
+              {
+                id: "banners",
+                label: `Banners (${data?.banners.length ?? 0})`,
+              },
+              {
+                id: "areas",
+                label: `Service Hubs (${data?.serviceAreas.length ?? 0})`,
+              },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                tab === t.id
+                  ? "bg-[#0C831F] text-white shadow-xs"
+                  : "border border-[#E7ECF0] bg-white text-[#525C6A] hover:bg-zinc-50"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {loading && !data ? (
+          <div className="h-64 animate-pulse rounded-2xl bg-zinc-200" />
+        ) : tab === "orders" ? (
+          <section className="space-y-3">
+            {(data?.orders ?? []).length === 0 ? (
+              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-10 text-center text-sm text-[#525C6A]">
+                No orders yet.
+              </div>
+            ) : (
+              data?.orders.map((order) => (
+                <div
+                  key={order.id}
+                  className="rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-extrabold text-[#0C831F]">
+                        #{order.id.slice(0, 8)} ·{" "}
+                        {order.status.replaceAll("_", " ").toUpperCase()}
+                      </div>
+                      <div className="mt-0.5 text-sm font-extrabold text-[#14181F]">
+                        {order.address.pincode} · {order.address.city}
+                      </div>
+                      <div className="text-xs text-[#525C6A]">
+                        {order.address.label}: {order.address.line1},{" "}
+                        {order.address.pincode} ·{" "}
+                        {order.paymentMethod.toUpperCase()} (
+                        {order.paymentStatus})
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="tabular-nums text-base font-black text-[#14181F]">
+                        {formatInr(order.bill.grandTotalPaise)}
+                      </div>
+                      <div className="text-[11px] text-[#525C6A]">
+                        {order.items.length} item
+                        {order.items.length === 1 ? "" : "s"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-zinc-100 pt-3">
+                    {ORDER_STATUSES.map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={async () => {
+                          await adminFetch(`/admin/orders/${order.id}/status`, {
+                            method: "PATCH",
+                            body: JSON.stringify({ status: st }),
+                          });
+                          notify(`Order #${order.id.slice(0, 8)} → ${st}`);
+                          loadOverview();
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                          order.status === st
+                            ? "border-[#0C831F] bg-[#0C831F] text-white"
+                            : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100"
+                        }`}
+                      >
+                        {st.replaceAll("_", " ")}
+                      </button>
+                    ))}
+                    {(data?.riders?.length ?? 0) > 0 && (
+                      <select
+                        defaultValue=""
+                        onChange={async (e) => {
+                          const riderId = e.target.value || null;
+                          await adminFetch(
+                            `/admin/orders/${order.id}/assign-rider`,
+                            {
+                              method: "PATCH",
+                              body: JSON.stringify({ riderId }),
+                            },
+                          );
+                          notify(`Updated rider for #${order.id.slice(0, 8)}`);
+                          loadOverview();
+                        }}
+                        className="ml-auto rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#14181F]"
+                      >
+                        <option value="">
+                          🛵 Rider: {order.tracking?.rider.name ?? "Auto"}
+                        </option>
+                        {(data?.riders ?? [])
+                          .filter((r) => r.isActive)
+                          .map((r) => (
+                            <option key={r.id} value={r.id}>
+                              Assign {r.name} ({r.pincode})
+                            </option>
+                          ))}
+                      </select>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+        ) : tab === "products" ? (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <input
+                type="search"
+                value={prodSearch}
+                onChange={(e) => setProdSearch(e.target.value)}
+                placeholder="Search products by name, brand, or category..."
+                className="w-full max-w-md rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm focus:border-[#0C831F] focus:outline-none"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={downloadSampleProductsXlsx}
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-[#14181F] hover:bg-zinc-50"
+                >
+                  ⬇ Sample Excel
+                </button>
+                <label className="cursor-pointer rounded-xl border border-[#0C831F] bg-[#ECFDF3] px-3 py-2 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
+                  {bulkBusy ? "Importing..." : "📊 Upload Excel / CSV"}
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    disabled={bulkBusy}
+                    onChange={handleBulkProductsUpload}
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowNewProd((v) => !v)}
+                  className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                >
+                  {showNewProd ? "Cancel" : "+ Add Product"}
+                </button>
+              </div>
+            </div>
+
+            {showNewProd && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await adminFetch("/admin/products", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      name: newProd.name,
+                      brand: newProd.brand,
+                      unit: newProd.unit,
+                      emoji: newProd.emoji,
+                      tint: newProd.tint,
+                      pricePaise: Math.round(Number(newProd.priceRupees) * 100),
+                      mrpPaise: Math.round(Number(newProd.mrpRupees) * 100),
+                      stock: Number(newProd.stock),
+                      categoryId: newProd.categoryId,
+                    }),
+                  });
+                  setShowNewProd(false);
+                  setNewProd((p) => ({ ...p, name: "" }));
+                  notify("Product created");
+                  loadOverview();
+                }}
+                className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 sm:grid-cols-4"
+              >
+                <input
+                  required
+                  value={newProd.name}
+                  onChange={(e) =>
+                    setNewProd((p) => ({ ...p, name: e.target.value }))
+                  }
+                  placeholder="Product name"
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                />
+                <input
+                  required
+                  value={newProd.brand}
+                  onChange={(e) =>
+                    setNewProd((p) => ({ ...p, brand: e.target.value }))
+                  }
+                  placeholder="Brand"
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                />
+                <input
+                  required
+                  value={newProd.unit}
+                  onChange={(e) =>
+                    setNewProd((p) => ({ ...p, unit: e.target.value }))
+                  }
+                  placeholder="Unit (e.g. 500 g)"
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                />
+                <input
+                  required
+                  value={newProd.emoji}
+                  onChange={(e) =>
+                    setNewProd((p) => ({ ...p, emoji: e.target.value }))
+                  }
+                  placeholder="Emoji"
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                />
+                <input
+                  required
+                  type="number"
+                  value={newProd.priceRupees}
+                  onChange={(e) =>
+                    setNewProd((p) => ({ ...p, priceRupees: e.target.value }))
+                  }
+                  placeholder="Price (₹)"
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                />
+                <input
+                  required
+                  type="number"
+                  value={newProd.mrpRupees}
+                  onChange={(e) =>
+                    setNewProd((p) => ({ ...p, mrpRupees: e.target.value }))
+                  }
+                  placeholder="MRP (₹)"
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                />
+                <input
+                  required
+                  type="number"
+                  value={newProd.stock}
+                  onChange={(e) =>
+                    setNewProd((p) => ({ ...p, stock: e.target.value }))
+                  }
+                  placeholder="Stock"
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                />
+                <select
+                  value={newProd.categoryId}
+                  onChange={(e) =>
+                    setNewProd((p) => ({ ...p, categoryId: e.target.value }))
+                  }
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                >
+                  {leafCategories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white sm:col-span-4"
+                >
+                  Create Product
+                </button>
+              </form>
+            )}
+
+            <div className="space-y-2">
+              {filteredProducts.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-3.5 shadow-xs"
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="flex h-11 w-11 items-center justify-center rounded-xl text-2xl"
+                      style={{ backgroundColor: p.tint }}
+                    >
+                      {p.emoji}
+                    </span>
+                    <div>
+                      <div className="text-sm font-extrabold text-[#14181F]">
+                        {p.name}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#525C6A]">
+                        <span>
+                          {p.brand} · {p.unit} · {p.categoryName} ·
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openEditProductModal(p)}
+                          title="Click to edit price, discount & stock"
+                          className="rounded-md bg-[#ECFDF3] px-1.5 py-0.5 font-extrabold text-[#0C831F] underline decoration-dotted hover:bg-[#ddf7e8]"
+                        >
+                          {formatInr(p.pricePaise)}
+                        </button>
+                        {p.mrpPaise > p.pricePaise && (
+                          <>
+                            <span className="line-through text-zinc-400">
+                              {formatInr(p.mrpPaise)}
+                            </span>
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-[#0C831F]">
+                              {discountPercent(p.pricePaise, p.mrpPaise)}% OFF
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                        p.stock > 0
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-red-50 text-red-600"
+                      }`}
+                    >
+                      Stock: {p.stock}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openEditProductModal(p)}
+                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                    >
+                      ✏️ Edit
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : tab === "riders" ? (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7ECF0] bg-white px-4 py-3 shadow-xs">
+              <div className="text-xs font-bold text-[#525C6A]">
+                Register riders individually or bulk import from Excel/CSV:
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={downloadSampleRidersXlsx}
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-bold text-[#14181F] hover:bg-zinc-50"
+                >
+                  ⬇ Sample Rider Excel
+                </button>
+                <label className="cursor-pointer rounded-xl border border-[#0C831F] bg-[#ECFDF3] px-3 py-1.5 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
+                  {bulkBusy ? "Importing..." : "📊 Bulk Register Riders (Excel)"}
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    disabled={bulkBusy}
+                    onChange={handleBulkRidersUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await adminFetch("/admin/riders", {
+                  method: "POST",
+                  body: JSON.stringify(newRider),
+                });
+                setNewRider({
+                  name: "",
+                  phone: "",
+                  vehicle: "EV Scooter · KA-01-EV-1010",
+                  pincode: "560034",
+                });
+                notify("Added delivery partner");
+                loadOverview();
+              }}
+              className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs sm:grid-cols-5"
+            >
+              <input
+                required
+                value={newRider.name}
+                onChange={(e) =>
+                  setNewRider((r) => ({ ...r, name: e.target.value }))
+                }
+                placeholder="Rider Name"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                value={newRider.phone}
+                onChange={(e) =>
+                  setNewRider((r) => ({ ...r, phone: e.target.value }))
+                }
+                placeholder="Phone (+91 ...)"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                value={newRider.vehicle}
+                onChange={(e) =>
+                  setNewRider((r) => ({ ...r, vehicle: e.target.value }))
+                }
+                placeholder="Vehicle (EV Scooter...)"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                maxLength={6}
+                value={newRider.pincode}
+                onChange={(e) =>
+                  setNewRider((r) => ({
+                    ...r,
+                    pincode: e.target.value.replace(/\D/g, ""),
+                  }))
+                }
+                placeholder="Hub Pincode"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+              >
+                + Add Rider
+              </button>
+            </form>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {(data?.riders ?? []).length === 0 ? (
+                <div className="col-span-full rounded-2xl border border-[#E7ECF0] bg-white p-8 text-center text-xs text-[#525C6A]">
+                  No custom riders added yet. Add a delivery partner above to appear in Order Assignment and Nearby Rider Radar.
+                </div>
+              ) : (
+                (data?.riders ?? []).map((rider) => (
+                  <div
+                    key={rider.id}
+                    className="flex items-start justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-extrabold text-[#14181F]">
+                          🛵 {rider.name}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            rider.isActive
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-zinc-100 text-zinc-500"
+                          }`}
+                        >
+                          {rider.isActive ? "Active" : "Paused"}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs text-[#525C6A]">
+                        {rider.phone} · {rider.pincode}
+                      </div>
+                      <div className="text-[11px] text-[#525C6A]">
+                        {rider.vehicle} · {rider.rating}
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await adminFetch(`/admin/riders/${rider.id}`, {
+                            method: "PATCH",
+                            body: JSON.stringify({ isActive: !rider.isActive }),
+                          });
+                          notify(
+                            `${rider.name} ${rider.isActive ? "paused" : "activated"}`,
+                          );
+                          loadOverview();
+                        }}
+                        className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-bold text-[#14181F]"
+                      >
+                        {rider.isActive ? "Pause" : "Enable"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await adminFetch(`/admin/riders/${rider.id}`, {
+                            method: "DELETE",
+                          });
+                          notify(`Removed ${rider.name}`);
+                          loadOverview();
+                        }}
+                        className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        ) : tab === "notifications" ? (
+          <section className="rounded-2xl border border-[#E7ECF0] bg-white p-5 shadow-xs">
+            <h2 className="text-base font-extrabold text-[#14181F]">
+              Send Push / In-App Notification
+            </h2>
+            <p className="mt-1 text-xs text-[#525C6A]">
+              Broadcast live announcements &amp; offers to all OMINO users.
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await adminFetch("/admin/notifications", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    title: broadcast.title,
+                    body: broadcast.body,
+                  }),
+                });
+                setBroadcast({ title: "", body: "", userId: "" });
+                notify("Notification sent!");
+              }}
+              className="mt-4 space-y-3"
+            >
+              <input
+                required
+                value={broadcast.title}
+                onChange={(e) =>
+                  setBroadcast((b) => ({ ...b, title: e.target.value }))
+                }
+                placeholder="Notification title (e.g. ⚡ Flash Sale: 20% OFF)"
+                className="w-full rounded-xl border border-zinc-200 px-3.5 py-2 text-sm"
+              />
+              <input
+                required
+                value={broadcast.body}
+                onChange={(e) =>
+                  setBroadcast((b) => ({ ...b, body: e.target.value }))
+                }
+                placeholder="Message body (e.g. Use code OMINO50 on orders ₹299+)"
+                className="w-full rounded-xl border border-zinc-200 px-3.5 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#0C831F] px-5 py-2.5 text-xs font-extrabold text-white"
+              >
+                🔔 Send Notification
+              </button>
+            </form>
+          </section>
+        ) : tab === "banners" ? (
+          <section className="space-y-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await adminFetch("/admin/banners", {
+                  method: "POST",
+                  body: JSON.stringify(newBanner),
+                });
+                setNewBanner({
+                  title: "",
+                  subtitle: "",
+                  tint: "#1f4d3a",
+                  emoji: "🧺",
+                });
+                notify("Banner added");
+                loadOverview();
+              }}
+              className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 sm:grid-cols-5"
+            >
+              <input
+                required
+                value={newBanner.title}
+                onChange={(e) =>
+                  setNewBanner((b) => ({ ...b, title: e.target.value }))
+                }
+                placeholder="Banner title"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                value={newBanner.subtitle}
+                onChange={(e) =>
+                  setNewBanner((b) => ({ ...b, subtitle: e.target.value }))
+                }
+                placeholder="Subtitle"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                value={newBanner.tint}
+                onChange={(e) =>
+                  setNewBanner((b) => ({ ...b, tint: e.target.value }))
+                }
+                placeholder="Hex color"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                value={newBanner.emoji}
+                onChange={(e) =>
+                  setNewBanner((b) => ({ ...b, emoji: e.target.value }))
+                }
+                placeholder="Emoji"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+              >
+                + Add Banner
+              </button>
+            </form>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              {data?.banners.map((b) => (
+                <div
+                  key={b.id}
+                  className="flex items-center justify-between rounded-2xl p-4 text-white"
+                  style={{ backgroundColor: b.tint }}
+                >
+                  <div>
+                    <div className="text-sm font-extrabold">{b.title}</div>
+                    <div className="text-xs text-white/80">{b.subtitle}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl">{b.emoji}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await adminFetch(`/admin/banners/${b.id}`, {
+                          method: "DELETE",
+                        });
+                        notify("Banner deleted");
+                        loadOverview();
+                      }}
+                      className="rounded-lg bg-black/30 px-2 py-1 text-xs font-bold"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <section className="space-y-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await adminFetch("/admin/service-areas", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    pincode: newArea.pincode.trim(),
+                    city: newArea.city.trim(),
+                    storeName: newArea.storeName.trim(),
+                    etaMinutes: Number(newArea.etaMinutes),
+                  }),
+                });
+                setNewArea({
+                  pincode: "",
+                  city: "Bengaluru",
+                  storeName: "",
+                  etaMinutes: "10",
+                });
+                notify("Service hub saved");
+                loadOverview();
+              }}
+              className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 sm:grid-cols-5"
+            >
+              <input
+                required
+                maxLength={6}
+                value={newArea.pincode}
+                onChange={(e) =>
+                  setNewArea((a) => ({
+                    ...a,
+                    pincode: e.target.value.replace(/\D/g, ""),
+                  }))
+                }
+                placeholder="Pincode (560076)"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                value={newArea.city}
+                onChange={(e) =>
+                  setNewArea((a) => ({ ...a, city: e.target.value }))
+                }
+                placeholder="City"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                value={newArea.storeName}
+                onChange={(e) =>
+                  setNewArea((a) => ({ ...a, storeName: e.target.value }))
+                }
+                placeholder="Dark Store Name"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                type="number"
+                value={newArea.etaMinutes}
+                onChange={(e) =>
+                  setNewArea((a) => ({ ...a, etaMinutes: e.target.value }))
+                }
+                placeholder="ETA (mins)"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+              >
+                + Save Hub
+              </button>
+            </form>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {data?.serviceAreas.map((area) => (
+                <div
+                  key={area.id}
+                  className="flex items-center justify-between rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                >
+                  <div>
+                    <div className="text-sm font-extrabold text-[#14181F]">
+                      {area.pincode} · {area.city}
+                    </div>
+                    <div className="text-xs text-[#525C6A]">
+                      {area.storeName} · {area.etaMinutes} mins ETA
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await adminFetch(`/admin/service-areas/${area.id}`, {
+                        method: "DELETE",
+                      });
+                      notify(`Removed ${area.pincode}`);
+                      loadOverview();
+                    }}
+                    className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-bold text-red-600"
+                  >
+                    Delete
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {tab === "coupons" && (
+          <section className="space-y-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await adminFetch("/admin/coupons", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    code: newCoupon.code.trim().toUpperCase(),
+                    label: newCoupon.label.trim(),
+                    description: newCoupon.description.trim(),
+                    discountType: newCoupon.discountType,
+                    discountValue:
+                      newCoupon.discountType === "percent"
+                        ? Number(newCoupon.discountValueRupees)
+                        : Number(newCoupon.discountValueRupees) * 100,
+                    maxDiscountPaise: Number(newCoupon.maxDiscountRupees) * 100,
+                    minOrderPaise: Number(newCoupon.minOrderRupees) * 100,
+                  }),
+                });
+                setNewCoupon({
+                  code: "",
+                  label: "",
+                  description: "",
+                  discountType: "flat",
+                  discountValueRupees: "40",
+                  maxDiscountRupees: "60",
+                  minOrderRupees: "199",
+                });
+                notify("Promo coupon created");
+                loadOverview();
+              }}
+              className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs sm:grid-cols-3 lg:grid-cols-7"
+            >
+              <input
+                required
+                value={newCoupon.code}
+                onChange={(e) =>
+                  setNewCoupon((c) => ({ ...c, code: e.target.value.toUpperCase() }))
+                }
+                placeholder="Code (e.g. SAVE40)"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs uppercase"
+              />
+              <input
+                required
+                value={newCoupon.label}
+                onChange={(e) =>
+                  setNewCoupon((c) => ({ ...c, label: e.target.value }))
+                }
+                placeholder="Label (Flat ₹40 OFF)"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                value={newCoupon.description}
+                onChange={(e) =>
+                  setNewCoupon((c) => ({ ...c, description: e.target.value }))
+                }
+                placeholder="Description"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <select
+                value={newCoupon.discountType}
+                onChange={(e) =>
+                  setNewCoupon((c) => ({
+                    ...c,
+                    discountType: e.target.value as "flat" | "percent" | "free_delivery",
+                  }))
+                }
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              >
+                <option value="flat">Flat ₹ Off</option>
+                <option value="percent">% Off</option>
+                <option value="free_delivery">Free Delivery</option>
+              </select>
+              <input
+                required
+                type="number"
+                value={newCoupon.discountValueRupees}
+                onChange={(e) =>
+                  setNewCoupon((c) => ({
+                    ...c,
+                    discountValueRupees: e.target.value,
+                  }))
+                }
+                placeholder={
+                  newCoupon.discountType === "percent" ? "% Value" : "₹ Off"
+                }
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                type="number"
+                value={newCoupon.minOrderRupees}
+                onChange={(e) =>
+                  setNewCoupon((c) => ({ ...c, minOrderRupees: e.target.value }))
+                }
+                placeholder="Min Order (₹)"
+                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+              >
+                + Add Coupon
+              </button>
+            </form>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {(data?.coupons ?? []).map((coupon) => (
+                <div
+                  key={coupon.id}
+                  className="flex items-start justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-lg bg-[#ECFDF3] px-2 py-0.5 text-xs font-black text-[#0C831F]">
+                        {coupon.code}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          coupon.isActive
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-zinc-100 text-zinc-500"
+                        }`}
+                      >
+                        {coupon.isActive ? "Active" : "Paused"}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-sm font-extrabold text-[#14181F]">
+                      {coupon.label}
+                    </div>
+                    <div className="text-xs text-[#525C6A]">
+                      {coupon.description} · Min {formatInr(coupon.minOrderPaise)}
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await adminFetch(`/admin/coupons/${coupon.id}`, {
+                          method: "PATCH",
+                          body: JSON.stringify({ isActive: !coupon.isActive }),
+                        });
+                        notify(
+                          `${coupon.code} ${coupon.isActive ? "paused" : "activated"}`,
+                        );
+                        loadOverview();
+                      }}
+                      className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-bold text-[#14181F]"
+                    >
+                      {coupon.isActive ? "Pause" : "Enable"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await adminFetch(`/admin/coupons/${coupon.id}`, {
+                          method: "DELETE",
+                        });
+                        notify(`Deleted ${coupon.code}`);
+                        loadOverview();
+                      }}
+                      className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {tab === "claims" && (
+          <section className="space-y-3">
+            {(data?.claims ?? []).length === 0 ? (
+              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-8 text-center text-sm text-[#525C6A]">
+                No support claims filed yet.
+              </div>
+            ) : (
+              (data?.claims ?? []).map((claim) => (
+                <div
+                  key={claim.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-extrabold text-[#14181F]">
+                        Order #{claim.orderId.slice(0, 8)}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                          claim.status === "approved"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : claim.status === "rejected"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {claim.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#525C6A]">
+                      Reason: {claim.reason}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-black text-[#14181F]">
+                      {formatInr(claim.amountPaise)}
+                    </span>
+                    {claim.status === "open" && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await adminFetch(`/admin/claims/${claim.id}/resolve`, {
+                              method: "POST",
+                              body: JSON.stringify({ status: "approved" }),
+                            });
+                            notify("Claim approved & wallet refunded");
+                            loadOverview();
+                          }}
+                          className="rounded-xl bg-[#0C831F] px-3 py-1.5 text-xs font-extrabold text-white"
+                        >
+                          Approve & Refund
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await adminFetch(`/admin/claims/${claim.id}/resolve`, {
+                              method: "POST",
+                              body: JSON.stringify({ status: "rejected" }),
+                            });
+                            notify("Claim rejected");
+                            loadOverview();
+                          }}
+                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600"
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+        )}
+      </main>
+
+      {editModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setEditModal(null)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await adminFetch(`/admin/products/${editModal.product.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({
+                  pricePaise: Math.max(
+                    100,
+                    Math.round(Number(editModal.priceRupees) * 100),
+                  ),
+                  mrpPaise: Math.max(
+                    100,
+                    Math.round(Number(editModal.mrpRupees) * 100),
+                  ),
+                  stock: Math.max(0, Math.round(Number(editModal.stock))),
+                  isBestseller: editModal.isBestseller,
+                  isDeal: editModal.isDeal,
+                }),
+              });
+              notify(`Saved ${editModal.product.name}`);
+              setEditModal(null);
+              loadOverview();
+            }}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span
+                  className="flex h-12 w-12 items-center justify-center rounded-xl text-2xl"
+                  style={{ backgroundColor: editModal.product.tint }}
+                >
+                  {editModal.product.emoji}
+                </span>
+                <div>
+                  <h2 className="text-base font-black text-[#14181F]">
+                    {editModal.product.name}
+                  </h2>
+                  <p className="text-xs text-[#525C6A]">
+                    {editModal.product.brand} · {editModal.product.unit}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditModal(null)}
+                className="rounded-lg px-2 py-1 text-sm font-bold text-zinc-500 hover:bg-zinc-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-extrabold uppercase text-[#525C6A]">
+                  MRP (₹)
+                </label>
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  value={editModal.mrpRupees}
+                  onChange={(e) => {
+                    const mrp = Number(e.target.value) || 0;
+                    const price = Number(editModal.priceRupees) || 0;
+                    const pct =
+                      mrp > price && mrp > 0
+                        ? Math.round(((mrp - price) / mrp) * 100)
+                        : 0;
+                    setEditModal((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            mrpRupees: e.target.value,
+                            discountPct: String(pct),
+                          }
+                        : prev,
+                    );
+                  }}
+                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold uppercase text-[#525C6A]">
+                  Price (₹)
+                </label>
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  value={editModal.priceRupees}
+                  onChange={(e) => {
+                    const price = Number(e.target.value) || 0;
+                    const mrp = Number(editModal.mrpRupees) || 0;
+                    const pct =
+                      mrp > price && mrp > 0
+                        ? Math.round(((mrp - price) / mrp) * 100)
+                        : 0;
+                    setEditModal((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            priceRupees: e.target.value,
+                            discountPct: String(pct),
+                          }
+                        : prev,
+                    );
+                  }}
+                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-[#0C831F]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold uppercase text-[#525C6A]">
+                  Discount (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={95}
+                  value={editModal.discountPct}
+                  onChange={(e) => {
+                    const pct = Math.max(
+                      0,
+                      Math.min(95, Number(e.target.value) || 0),
+                    );
+                    const mrp = Number(editModal.mrpRupees) || 0;
+                    const newPrice = Math.max(
+                      1,
+                      Math.round(mrp * (1 - pct / 100)),
+                    );
+                    setEditModal((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            discountPct: e.target.value,
+                            priceRupees: String(newPrice),
+                          }
+                        : prev,
+                    );
+                  }}
+                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-amber-700"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase text-[#525C6A]">
+                Stock / Stack Quantity
+              </label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  required
+                  type="number"
+                  min={0}
+                  value={editModal.stock}
+                  onChange={(e) =>
+                    setEditModal((prev) =>
+                      prev ? { ...prev, stock: e.target.value } : prev,
+                    )
+                  }
+                  className="w-28 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold"
+                />
+                {[0, 10, 25, 50].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() =>
+                      setEditModal((prev) =>
+                        prev ? { ...prev, stock: String(q) } : prev,
+                      )
+                    }
+                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-bold hover:bg-zinc-100"
+                  >
+                    {q === 0 ? "Out (0)" : `Set ${q}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 rounded-xl bg-[#F8FAFC] px-3 py-2.5 text-xs font-bold text-[#14181F]">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={editModal.isBestseller}
+                  onChange={(e) =>
+                    setEditModal((prev) =>
+                      prev
+                        ? { ...prev, isBestseller: e.target.checked }
+                        : prev,
+                    )
+                  }
+                />
+                ⭐ Bestseller
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={editModal.isDeal}
+                  onChange={(e) =>
+                    setEditModal((prev) =>
+                      prev ? { ...prev, isDeal: e.target.checked } : prev,
+                    )
+                  }
+                />
+                🔥 Hot Deal / Offer
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await adminFetch(`/admin/products/${editModal.product.id}`, {
+                      method: "DELETE",
+                    });
+                    notify(`Deleted ${editModal.product.name}`);
+                    setEditModal(null);
+                    loadOverview();
+                  } catch (err) {
+                    notify(
+                      err instanceof Error ? err.message : "Cannot delete",
+                    );
+                  }
+                }}
+                className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-100"
+              >
+                🗑️ Delete Item
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditModal(null)}
+                  className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-bold text-zinc-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#0C831F] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#096B19]"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#14181F] px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,21 @@
+{
+  "name": "omino",
+  "private": true,
+  "packageManager": "pnpm@10.15.0",
+  "scripts": {
+    "dev": "turbo dev",
+    "dev:db": "bash scripts/dev-db.sh",
+    "dev:api": "pnpm --filter @omino/api dev",
+    "dev:web": "pnpm --filter @omino/web dev",
+    "dev:mobile": "pnpm --filter @omino/mobile dev",
+    "db:push": "pnpm --filter @omino/api db:push",
+    "db:seed": "pnpm --filter @omino/api db:seed",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "typecheck": "turbo typecheck"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.8",
+    "typescript": "^5.9.2"
+  }
+}

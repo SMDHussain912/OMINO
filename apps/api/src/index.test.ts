@@ -1,0 +1,652 @@
+import assert from "node:assert/strict";
+import { after, describe, it } from "node:test";
+import { eq } from "drizzle-orm";
+import { calculateBill } from "@omino/shared";
+import { db, sql } from "./db/client";
+import {
+  addresses,
+  adminAccounts,
+  adminSessions,
+  cartItems,
+  carts,
+  customRequests,
+  inventory,
+  notifications,
+  orderItems,
+  orders,
+  otpChallenges,
+  productReviews,
+  products,
+  riders,
+  sessions,
+  supportClaims,
+  users,
+} from "./db/schema";
+import app from "./index";
+import { hashPassword } from "./lib/crypto";
+import { statusFromAge } from "./lib/status";
+
+after(async () => {
+  const [testUser] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.phone, "9876543211"))
+    .limit(1);
+  if (testUser) {
+    const userOrders = await db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(eq(orders.userId, testUser.id));
+    for (const o of userOrders) {
+      await db.delete(supportClaims).where(eq(supportClaims.orderId, o.id));
+      await db.delete(orderItems).where(eq(orderItems.orderId, o.id));
+    }
+    await db.delete(orders).where(eq(orders.userId, testUser.id));
+    await db.delete(productReviews).where(eq(productReviews.userId, testUser.id));
+    await db.delete(customRequests).where(eq(customRequests.userId, testUser.id));
+    await db.delete(notifications).where(eq(notifications.userId, testUser.id));
+    const userCarts = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.userId, testUser.id));
+    for (const c of userCarts) {
+      await db.delete(cartItems).where(eq(cartItems.cartId, c.id));
+    }
+    await db.delete(carts).where(eq(carts.userId, testUser.id));
+    await db.delete(addresses).where(eq(addresses.userId, testUser.id));
+    await db.delete(sessions).where(eq(sessions.userId, testUser.id));
+    await db.delete(users).where(eq(users.id, testUser.id));
+  }
+  await db.delete(otpChallenges).where(eq(otpChallenges.phone, "9876543211"));
+  await db.delete(notifications).where(eq(notifications.title, "Test Broadcast"));
+  await db.delete(riders).where(eq(riders.name, "Bulk Rider 1"));
+  const bulkProds = await db
+    .select({ id: products.id })
+    .from(products)
+    .where(eq(products.name, "Bulk Test Apple"));
+  for (const p of bulkProds) {
+    await db.delete(inventory).where(eq(inventory.productId, p.id));
+    await db.delete(products).where(eq(products.id, p.id));
+  }
+  await sql.end();
+});
+
+describe("pricing & status helpers", () => {
+  it("calculates empty, small-cart, standard, and free-delivery bills", () => {
+    assert.equal(calculateBill(0).grandTotalPaise, 0);
+
+    const small = calculateBill(5000);
+    assert.equal(small.smallCartFeePaise, 2000);
+    assert.equal(small.deliveryFeePaise, 2500);
+    assert.equal(small.handlingFeePaise, 600);
+    assert.equal(small.grandTotalPaise, 10100);
+
+    const mid = calculateBill(15000);
+    assert.equal(mid.smallCartFeePaise, 0);
+    assert.equal(mid.deliveryFeePaise, 2500);
+    assert.equal(mid.grandTotalPaise, 18100);
+
+    const free = calculateBill(20000);
+    assert.equal(free.deliveryFeePaise, 0);
+    assert.equal(free.grandTotalPaise, 20600);
+
+    const passBill = calculateBill(20000, null, 0, true);
+    assert.equal(passBill.deliveryFeePaise, 0);
+    assert.equal(passBill.handlingFeePaise, 0);
+    assert.equal(passBill.cashbackPaise, 1000);
+    assert.equal(passBill.grandTotalPaise, 20000);
+  });
+
+  it("derives order status from elapsed time", () => {
+    const now = new Date();
+    assert.equal(statusFromAge(now, now), "placed");
+    assert.equal(statusFromAge(new Date(now.getTime() - 25_000), now), "packing");
+    assert.equal(
+      statusFromAge(new Date(now.getTime() - 55_000), now),
+      "out_for_delivery",
+    );
+    assert.equal(statusFromAge(new Date(now.getTime() - 95_000), now), "delivered");
+  });
+});
+
+describe("OMINO API endpoints", () => {
+  it("serves health, serviceability, and home catalog", async () => {
+    const healthRes = await app.request("/health");
+    assert.equal(healthRes.status, 200);
+    assert.deepEqual(await healthRes.json(), { ok: true });
+
+    const okSvc = await (
+      await app.request("/serviceability?pincode=560034")
+    ).json();
+    assert.equal(okSvc.serviceable, true);
+
+    const badSvc = await (
+      await app.request("/serviceability?pincode=110001")
+    ).json();
+    assert.equal(badSvc.serviceable, false);
+
+    const home = await (await app.request("/home?pincode=560034")).json();
+    assert.ok(home.categories.length >= 8);
+    assert.ok(home.shelves.length >= 2);
+    assert.ok(Array.isArray(home.combos));
+    assert.ok(home.storeName);
+
+    const firstProd = home.shelves[0].products[0];
+    const artRes = await app.request(firstProd.imageUrl);
+    assert.equal(artRes.status, 200);
+    assert.match(artRes.headers.get("content-type") ?? "", /image\/svg\+xml/);
+  });
+
+  it("supports OTP auth, profile update, address CRUD, and order lifecycle", async () => {
+    const otpReq = await app.request("/auth/otp/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876543211" }),
+    });
+    assert.equal(otpReq.status, 200);
+    const { devOtp } = (await otpReq.json()) as { devOtp: string };
+    assert.match(devOtp, /^\d{6}$/);
+
+    const verifyRes = await app.request("/auth/otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876543211", code: devOtp }),
+    });
+    assert.equal(verifyRes.status, 200);
+    const session = (await verifyRes.json()) as {
+      token: string;
+      cart: { id: string };
+    };
+
+    const mePatch = await app.request("/me", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({ name: "Aarav" }),
+    });
+    assert.equal(mePatch.status, 200);
+    const meData = (await mePatch.json()) as { user: { name: string } };
+    assert.equal(meData.user.name, "Aarav");
+
+    const addrCreate = await app.request("/addresses", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({
+        label: "Home",
+        line1: "123 4th Cross",
+        pincode: "560034",
+      }),
+    });
+    assert.equal(addrCreate.status, 200);
+    const { address } = (await addrCreate.json()) as {
+      address: { id: string };
+    };
+
+    const addrPatch = await app.request(`/addresses/${address.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({
+        label: "Work",
+        line1: "456 8th Main",
+        pincode: "560038",
+      }),
+    });
+    assert.equal(addrPatch.status, 200);
+    const updatedAddr = (await addrPatch.json()) as {
+      address: { label: string; pincode: string };
+    };
+    assert.equal(updatedAddr.address.label, "Work");
+    assert.equal(updatedAddr.address.pincode, "560038");
+
+    const unusedAddrRes = await app.request("/addresses", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({
+        label: "Temp",
+        line1: "99 1st Cross",
+        pincode: "560034",
+      }),
+    });
+    assert.equal(unusedAddrRes.status, 200);
+    const { address: tempAddr } = (await unusedAddrRes.json()) as {
+      address: { id: string };
+    };
+    const delAddrRes = await app.request(`/addresses/${tempAddr.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(delAddrRes.status, 200);
+
+    const home = await (await app.request("/home")).json();
+    const product = home.shelves[0].products[0];
+    const cartRes = await app.request("/cart", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+        "X-Cart-Id": session.cart.id,
+      },
+      body: JSON.stringify({ productId: product.id, quantity: 1 }),
+    });
+    assert.equal(cartRes.status, 200);
+
+    const topupRes = await app.request("/wallet/topup", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({ amountPaise: 25000 }),
+    });
+    assert.equal(topupRes.status, 200);
+    const toppedUp = (await topupRes.json()) as {
+      user: { walletBalancePaise: number };
+    };
+    assert.ok(toppedUp.user.walletBalancePaise >= 25000);
+
+    const orderRes = await app.request("/orders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+        "X-Cart-Id": session.cart.id,
+      },
+      body: JSON.stringify({ addressId: address.id, paymentMethod: "wallet" }),
+    });
+    assert.equal(orderRes.status, 200);
+    const { order } = (await orderRes.json()) as {
+      order: {
+        id: string;
+        paymentStatus: string;
+        tracking?: {
+          progressPercent: number;
+          rider: { name: string };
+          riderCoords: { lat: number; lng: number };
+        };
+      };
+    };
+    assert.ok(order.id);
+    assert.equal(order.paymentStatus, "paid");
+    assert.ok(order.tracking);
+    assert.ok(order.tracking.progressPercent >= 14);
+    assert.ok(order.tracking.rider.name.length > 0);
+    assert.ok(typeof order.tracking.riderCoords.lat === "number");
+
+    const gpsRes = await app.request(`/rider/orders/${order.id}/location`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Rider-Key": "omino-rider-2026",
+      },
+      body: JSON.stringify({ lat: 12.9501, lng: 77.6402 }),
+    });
+    assert.equal(gpsRes.status, 200);
+    const gpsBody = (await gpsRes.json()) as {
+      order: { tracking?: { riderCoords: { lat: number; lng: number } } };
+    };
+    assert.equal(gpsBody.order.tracking?.riderCoords.lat, 12.9501);
+    assert.equal(gpsBody.order.tracking?.riderCoords.lng, 77.6402);
+
+    const cancelRes = await app.request(`/orders/${order.id}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(cancelRes.status, 200);
+    const cancelled = (await cancelRes.json()) as {
+      order: { status: string; paymentStatus: string };
+    };
+    assert.equal(cancelled.order.status, "cancelled");
+    assert.equal(cancelled.order.paymentStatus, "refunded");
+
+    const adminUnauth = await app.request("/admin/overview");
+    assert.equal(adminUnauth.status, 401);
+
+    const adminOk = await app.request("/admin/overview", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(adminOk.status, 200);
+    const overview = (await adminOk.json()) as {
+      stats: { totalProducts: number };
+    };
+    assert.ok(overview.stats.totalProducts >= 80);
+
+    const stockPatch = await app.request(`/admin/products/${product.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({ stock: 15 }),
+    });
+    assert.equal(stockPatch.status, 200);
+    const patchedProd = (await stockPatch.json()) as {
+      product: { stock: number };
+    };
+    assert.equal(patchedProd.product.stock, 15);
+
+    const riderUnauth = await app.request("/rider/orders");
+    assert.equal(riderUnauth.status, 401);
+
+    const riderOk = await app.request("/rider/orders", {
+      headers: { "X-Rider-Key": "omino-rider-2026" },
+    });
+    assert.equal(riderOk.status, 200);
+
+    const broadcastRes = await app.request("/admin/notifications", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        title: "Test Broadcast",
+        body: "Save ₹50 today",
+      }),
+    });
+    assert.equal(broadcastRes.status, 200);
+
+    const notifRes = await app.request("/notifications", {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(notifRes.status, 200);
+    const notifs = (await notifRes.json()) as {
+      notifications: { title: string }[];
+      unreadCount: number;
+    };
+    assert.ok(notifs.notifications.length >= 1);
+
+    const dynCode = `TEST${Date.now().toString().slice(-5)}`;
+    const createCouponRes = await app.request("/admin/coupons", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        code: dynCode,
+        label: "Test ₹30 OFF",
+        description: "Test dynamic coupon",
+        discountType: "flat",
+        discountValue: 3000,
+        maxDiscountPaise: 3000,
+        minOrderPaise: 0,
+      }),
+    });
+    assert.equal(createCouponRes.status, 200);
+    const createdCoupon = (await createCouponRes.json()) as {
+      coupon: { id: string; code: string };
+    };
+    assert.equal(createdCoupon.coupon.code, dynCode);
+
+    const publicCouponsRes = await app.request("/coupons");
+    assert.equal(publicCouponsRes.status, 200);
+    const publicCoupons = (await publicCouponsRes.json()) as {
+      coupons: { code: string }[];
+    };
+    assert.ok(publicCoupons.coupons.some((c) => c.code === dynCode));
+
+    const delCouponRes = await app.request(
+      `/admin/coupons/${createdCoupon.coupon.id}`,
+      {
+        method: "DELETE",
+        headers: { "X-Admin-Key": "omino-admin-2026" },
+      },
+    );
+    assert.equal(delCouponRes.status, 200);
+
+    const claimRes = await app.request(`/orders/${order.id}/claim`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({ reason: "Missing item", amountPaise: 1000 }),
+    });
+    assert.equal(claimRes.status, 200);
+    const { claim } = (await claimRes.json()) as {
+      claim: { id: string; status: string };
+    };
+    assert.equal(claim.status, "open");
+
+    const resolveClaimRes = await app.request(
+      `/admin/claims/${claim.id}/resolve`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ status: "approved" }),
+      },
+    );
+    assert.equal(resolveClaimRes.status, 200);
+    const resolvedClaim = (await resolveClaimRes.json()) as {
+      claim: { status: string };
+    };
+    assert.equal(resolvedClaim.claim.status, "approved");
+
+    const postReviewRes = await app.request(`/products/${product.id}/reviews`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({ rating: 5, comment: "Super fresh!" }),
+    });
+    assert.equal(postReviewRes.status, 200);
+
+    const getReviewsRes = await app.request(`/products/${product.id}/reviews`);
+    assert.equal(getReviewsRes.status, 200);
+    const reviewsBody = (await getReviewsRes.json()) as {
+      reviews: { comment: string; rating: number }[];
+      averageRating: number;
+    };
+    assert.ok(reviewsBody.reviews.length >= 1);
+    assert.ok(reviewsBody.averageRating >= 1);
+    assert.ok(
+      reviewsBody.reviews.some(
+        (r) => r.rating === 5 && r.comment === "Super fresh!",
+      ),
+    );
+
+    const customReqRes = await app.request("/requests", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({
+        description: "Need Dolo 650 and 1L milk from nearby shop",
+        imageDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+        pincode: "560034",
+        addressLine: "12th Main Indiranagar",
+      }),
+    });
+    assert.equal(customReqRes.status, 200);
+    const customReqBody = (await customReqRes.json()) as {
+      request: { id: string; status: string; nearbyRidersCount: number };
+      nearbyRiders: { name: string; distanceKm: number }[];
+    };
+    assert.equal(customReqBody.request.status, "dispatched");
+    assert.ok(customReqBody.nearbyRiders.length >= 3);
+
+    const riderReqsRes = await app.request("/rider/requests", {
+      headers: { "X-Rider-Key": "omino-rider-2026" },
+    });
+    assert.equal(riderReqsRes.status, 200);
+    const riderReqs = (await riderReqsRes.json()) as {
+      requests: { id: string }[];
+    };
+    assert.ok(
+      riderReqs.requests.some((r) => r.id === customReqBody.request.id),
+    );
+
+    const acceptCustomRes = await app.request(
+      `/rider/requests/${customReqBody.request.id}/accept`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Rider-Key": "omino-rider-2026",
+        },
+        body: JSON.stringify({ riderName: "Arjun K." }),
+      },
+    );
+    assert.equal(acceptCustomRes.status, 200);
+    const acceptedBody = (await acceptCustomRes.json()) as {
+      request: { status: string; assignedRiderName: string | null };
+    };
+    assert.equal(acceptedBody.request.status, "accepted");
+    assert.equal(acceptedBody.request.assignedRiderName, "Arjun K.");
+
+    const completeCustomRes = await app.request(
+      `/rider/requests/${customReqBody.request.id}/complete`,
+      {
+        method: "PATCH",
+        headers: { "X-Rider-Key": "omino-rider-2026" },
+      },
+    );
+    assert.equal(completeCustomRes.status, 200);
+    const completedBody = (await completeCustomRes.json()) as {
+      request: { status: string };
+    };
+    assert.equal(completedBody.request.status, "completed");
+
+    const addRiderRes = await app.request("/admin/riders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        name: "Suresh P.",
+        phone: "+91 98111 22334",
+        vehicle: "EV Scooter · KA-02-EV-5555",
+        pincode: "560034",
+      }),
+    });
+    assert.equal(addRiderRes.status, 200);
+    const { rider: createdRider } = (await addRiderRes.json()) as {
+      rider: { id: string; name: string; isActive: boolean };
+    };
+    assert.equal(createdRider.name, "Suresh P.");
+    assert.equal(createdRider.isActive, true);
+
+    const assignRes = await app.request(
+      `/admin/orders/${order.id}/assign-rider`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ riderId: createdRider.id }),
+      },
+    );
+    assert.equal(assignRes.status, 200);
+    const assignedOrder = (await assignRes.json()) as {
+      order: { tracking?: { rider: { name: string } } };
+    };
+    assert.equal(assignedOrder.order.tracking?.rider.name, "Suresh P.");
+
+    const delRiderRes = await app.request(`/admin/riders/${createdRider.id}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(delRiderRes.status, 200);
+
+    const bulkProdRes = await app.request("/admin/products/bulk", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            name: "Bulk Test Apple",
+            brand: "Farmcart",
+            unit: "500 g",
+            emoji: "🍎",
+            tint: "#ECFDF3",
+            pricePaise: 9900,
+            mrpPaise: 12000,
+            stock: 25,
+            categoryHint: "fruits",
+          },
+        ],
+      }),
+    });
+    assert.equal(bulkProdRes.status, 200);
+    const bulkProdBody = (await bulkProdRes.json()) as { createdCount: number };
+    assert.equal(bulkProdBody.createdCount, 1);
+
+    const bulkRiderRes = await app.request("/admin/riders/bulk", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        riders: [
+          {
+            name: "Bulk Rider 1",
+            phone: "+91 98000 11223",
+            vehicle: "EV Bike · KA-01-EV-9999",
+            pincode: "560034",
+          },
+        ],
+      }),
+    });
+    assert.equal(bulkRiderRes.status, 200);
+    const bulkRiderBody = (await bulkRiderRes.json()) as { createdCount: number };
+    assert.equal(bulkRiderBody.createdCount, 1);
+
+    const adminEmail = `testadmin-${Date.now()}@omino.app`;
+    const [createdAdmin] = await db
+      .insert(adminAccounts)
+      .values({
+        email: adminEmail,
+        name: "Test Admin",
+        passwordHash: hashPassword("Secret123!"),
+        role: "superadmin",
+        isActive: true,
+      })
+      .returning();
+
+    const adminLoginRes = await app.request("/admin/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: adminEmail, password: "Secret123!" }),
+    });
+    assert.equal(adminLoginRes.status, 200);
+    const loginBody = (await adminLoginRes.json()) as {
+      token: string;
+      admin: { email: string };
+    };
+    assert.equal(loginBody.admin.email, adminEmail);
+
+    const bearerOverview = await app.request("/admin/overview", {
+      headers: { Authorization: `Bearer ${loginBody.token}` },
+    });
+    assert.equal(bearerOverview.status, 200);
+
+    await app.request("/admin/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${loginBody.token}` },
+    });
+    await db.delete(adminSessions).where(eq(adminSessions.adminId, createdAdmin.id));
+    await db.delete(adminAccounts).where(eq(adminAccounts.id, createdAdmin.id));
+  });
+});

@@ -1,0 +1,167 @@
+import type {
+  AddressInput,
+  CustomRequestInput,
+  PlaceOrderInput,
+} from "./schemas";
+import type {
+  Address,
+  AppNotification,
+  AuthSession,
+  Cart,
+  Category,
+  CustomRequest,
+  DynamicCoupon,
+  HomePayload,
+  NearbyRiderMatch,
+  Order,
+  Product,
+  ProductReview,
+  Serviceability,
+  SupportClaim,
+  User,
+} from "./types";
+
+export type ClientOptions = {
+  baseUrl: string;
+  getToken?: () => string | null | Promise<string | null>;
+  getCartId?: () => string | null | Promise<string | null>;
+};
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function createApiClient(options: ClientOptions) {
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set("Content-Type", "application/json");
+    const token = options.getToken ? await options.getToken() : null;
+    const cartId = options.getCartId ? await options.getCartId() : null;
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    if (cartId) headers.set("X-Cart-Id", cartId);
+
+    const response = await fetch(`${options.baseUrl}${path}`, {
+      ...init,
+      headers,
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new ApiError(response.status, data.error ?? "Request failed");
+    }
+    return data as T;
+  }
+
+  return {
+    health: () => request<{ ok: boolean }>("/health"),
+    requestOtp: (phone: string) =>
+      request<{ ok: boolean; devOtp?: string }>("/auth/otp/request", {
+        method: "POST",
+        body: JSON.stringify({ phone }),
+      }),
+    verifyOtp: (phone: string, code: string, cartId?: string) =>
+      request<AuthSession>("/auth/otp/verify", {
+        method: "POST",
+        body: JSON.stringify({ phone, code, cartId }),
+      }),
+    me: () => request<{ user: User }>("/me"),
+    updateProfile: (name: string) =>
+      request<{ user: User }>("/me", {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      }),
+    topupWallet: (amountPaise: number) =>
+      request<{ user: User }>("/wallet/topup", {
+        method: "POST",
+        body: JSON.stringify({ amountPaise }),
+      }),
+    subscribePass: () =>
+      request<{ user: User }>("/pass/subscribe", { method: "POST" }),
+    serviceability: (pincode: string) =>
+      request<Serviceability>(`/serviceability?pincode=${pincode}`),
+    home: (pincode?: string) =>
+      request<HomePayload>(pincode ? `/home?pincode=${pincode}` : "/home"),
+    categories: () => request<{ categories: Category[] }>("/categories"),
+    categoryProducts: (id: string) =>
+      request<{ category: Category; products: Product[] }>(
+        `/categories/${id}/products`,
+      ),
+    product: (id: string) => request<{ product: Product }>(`/products/${id}`),
+    search: (q: string) =>
+      request<{ query: string; products: Product[] }>(
+        `/search?q=${encodeURIComponent(q)}`,
+      ),
+    getCart: () => request<{ cart: Cart }>("/cart"),
+    setCartItem: (productId: string, quantity: number) =>
+      request<{ cart: Cart }>("/cart", {
+        method: "POST",
+        body: JSON.stringify({ productId, quantity }),
+      }),
+    clearCart: () => request<{ cart: Cart }>("/cart", { method: "DELETE" }),
+    addresses: () => request<{ addresses: Address[] }>("/addresses"),
+    createAddress: (input: AddressInput) =>
+      request<{ address: Address }>("/addresses", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    updateAddress: (id: string, input: AddressInput) =>
+      request<{ address: Address }>(`/addresses/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    deleteAddress: (id: string) =>
+      request<{ ok: boolean }>(`/addresses/${id}`, {
+        method: "DELETE",
+      }),
+    placeOrder: (input: PlaceOrderInput) =>
+      request<{ order: Order }>("/orders", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    orders: () => request<{ orders: Order[] }>("/orders"),
+    order: (id: string) => request<{ order: Order }>(`/orders/${id}`),
+    cancelOrder: (id: string) =>
+      request<{ order: Order; user: User }>(`/orders/${id}/cancel`, {
+        method: "POST",
+      }),
+    notifications: () =>
+      request<{ notifications: AppNotification[]; unreadCount: number }>(
+        "/notifications",
+      ),
+    markNotificationRead: (id: string) =>
+      request<{ ok: boolean }>(`/notifications/${id}/read`, { method: "POST" }),
+    markAllNotificationsRead: () =>
+      request<{ ok: boolean }>("/notifications/read-all", { method: "POST" }),
+    coupons: () => request<{ coupons: DynamicCoupon[] }>("/coupons"),
+    submitClaim: (orderId: string, reason: string, amountPaise: number) =>
+      request<{ claim: SupportClaim }>(`/orders/${orderId}/claim`, {
+        method: "POST",
+        body: JSON.stringify({ reason, amountPaise }),
+      }),
+    productReviews: (productId: string) =>
+      request<{ reviews: ProductReview[]; averageRating: number }>(
+        `/products/${productId}/reviews`,
+      ),
+    submitReview: (productId: string, rating: number, comment: string) =>
+      request<{ review: ProductReview }>(`/products/${productId}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({ rating, comment }),
+      }),
+    customRequests: () =>
+      request<{ requests: CustomRequest[] }>("/requests"),
+    createCustomRequest: (input: CustomRequestInput) =>
+      request<{ request: CustomRequest; nearbyRiders: NearbyRiderMatch[] }>(
+        "/requests",
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      ),
+  };
+}
+
+export type ApiClient = ReturnType<typeof createApiClient>;
