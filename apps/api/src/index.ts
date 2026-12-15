@@ -545,6 +545,8 @@ app.get("/admin/payments/refunds", async (c) => {
     .innerJoin(users, eq(paymentIntents.userId, users.id))
     .where(or(
       eq(paymentIntents.status, "wallet_credited"),
+      eq(paymentIntents.status, "paid"),
+      eq(paymentIntents.status, "refund_requested"),
       isNotNull(paymentIntents.gatewayRefundId),
     ))
     .orderBy(desc(paymentIntents.createdAt))
