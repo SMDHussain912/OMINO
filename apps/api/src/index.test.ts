@@ -25,7 +25,7 @@ import {
   users,
 } from "./db/schema";
 import app from "./index";
-import { hashPassword } from "./lib/crypto";
+import { hashPassword, hashValue } from "./lib/crypto";
 import { statusFromAge } from "./lib/status";
 
 after(async () => {
@@ -662,14 +662,38 @@ describe("OMINO API endpoints", () => {
     const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
     assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === order.id));
 
+    await db.update(riderSessions)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(riderSessions.riderId, createdRider.id));
+
+    const expiredRiderOrders = await app.request("/rider/orders", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(expiredRiderOrders.status, 401);
+
+    const renewedRiderOtp = await app.request("/rider/auth/request-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9811122334" }),
+    });
+    assert.equal(renewedRiderOtp.status, 200);
+    const renewedRiderOtpBody = await renewedRiderOtp.json() as { devOtp: string };
+    const renewedRiderVerify = await app.request("/rider/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9811122334", code: renewedRiderOtpBody.devOtp }),
+    });
+    assert.equal(renewedRiderVerify.status, 200);
+    const renewedRiderSession = await renewedRiderVerify.json() as { token: string };
+
     const riderLogout = await app.request("/rider/auth/logout", {
       method: "POST",
-      headers: { Authorization: `Bearer ${riderSession.token}` },
+      headers: { Authorization: `Bearer ${renewedRiderSession.token}` },
     });
     assert.equal(riderLogout.status, 200);
 
     const revokedRiderOrders = await app.request("/rider/orders", {
-      headers: { Authorization: `Bearer ${riderSession.token}` },
+      headers: { Authorization: `Bearer ${renewedRiderSession.token}` },
     });
     assert.equal(revokedRiderOrders.status, 401);
 
@@ -788,13 +812,37 @@ describe("OMINO API endpoints", () => {
 
     await db.delete(adminSessions).where(eq(adminSessions.adminId, createdAdmin.id));
     await db.delete(adminAccounts).where(eq(adminAccounts.id, createdAdmin.id));
+    await db.update(sessions)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(sessions.tokenHash, hashValue(session.token)));
+
+    const expiredCustomerProfile = await app.request("/me", {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(expiredCustomerProfile.status, 401);
+
+    const renewedCustomerOtp = await app.request("/auth/otp/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876543211" }),
+    });
+    assert.equal(renewedCustomerOtp.status, 200);
+    const renewedCustomerOtpBody = await renewedCustomerOtp.json() as { devOtp: string };
+    const renewedCustomerVerify = await app.request("/auth/otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876543211", code: renewedCustomerOtpBody.devOtp }),
+    });
+    assert.equal(renewedCustomerVerify.status, 200);
+    const renewedCustomerSession = await renewedCustomerVerify.json() as { token: string };
+
     const logoutResponse = await app.request("/auth/logout", {
       method: "POST",
-      headers: { Authorization: `Bearer ${session.token}` },
+      headers: { Authorization: `Bearer ${renewedCustomerSession.token}` },
     });
     assert.equal(logoutResponse.status, 200);
     const revokedResponse = await app.request("/me", {
-      headers: { Authorization: `Bearer ${session.token}` },
+      headers: { Authorization: `Bearer ${renewedCustomerSession.token}` },
     });
     assert.equal(revokedResponse.status, 401);
 
