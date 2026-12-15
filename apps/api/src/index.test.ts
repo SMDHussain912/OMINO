@@ -488,6 +488,33 @@ describe("OMINO API endpoints", () => {
       headers: { "X-Admin-Key": "omino-admin-2026" },
     });
     assert.equal(invalidAnalyticsRange.status, 400);
+    const forecastResponse = await app.request("/admin/inventory/forecast", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(forecastResponse.status, 200);
+    const forecastPayload = await forecastResponse.json() as {
+      lookbackDays: number;
+      targetCoverDays: number;
+      products: {
+        productId: string;
+        name: string;
+        stock: number;
+        soldLast30Days: number;
+        averageDailySales: number;
+        recommendedReorder: number;
+      }[];
+      summary: { recommendedUnits: number };
+    };
+    assert.equal(forecastPayload.lookbackDays, 30);
+    assert.equal(forecastPayload.targetCoverDays, 14);
+    const forecastProduct = forecastPayload.products.find((item) => item.productId === product.id);
+    assert.ok(forecastProduct);
+    assert.equal(forecastProduct.stock, targetStock);
+    assert.ok(forecastProduct.soldLast30Days >= 1);
+    assert.ok(forecastProduct.averageDailySales > 0);
+    assert.ok(forecastProduct.recommendedReorder >= 0);
+    assert.ok(forecastPayload.summary.recommendedUnits >= forecastProduct.recommendedReorder);
+
 
     await assert.rejects(
       db.update(inventory)
