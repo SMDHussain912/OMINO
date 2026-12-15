@@ -153,3 +153,12 @@ html.omino-dark .text-\[\#666666\],
 html.omino-dark .text-\[\#525C6A\] {
   color: #94a3b8 !important;
 }
+
+
+/* Consistent responsive interaction polish across OMINO web surfaces. */
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button { transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease, border-color 160ms ease; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid rgba(12,131,31,.28); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { button:not(:disabled):hover { transform: translateY(-1px); } }
+@media (max-width: 640px) { input, select, textarea { max-width: 100%; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }
