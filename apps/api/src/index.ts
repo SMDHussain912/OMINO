@@ -1705,6 +1705,67 @@ app.get("/admin/inventory/movements", async (c) => {
   });
 });
 
+app.get("/admin/inventory/analytics", async (c) => {
+  await requireAdmin(c);
+  const fromValue = c.req.query("from");
+  const toValue = c.req.query("to");
+  const conditions = [];
+  if (fromValue) {
+    const from = new Date(`${fromValue}T00:00:00.000Z`);
+    if (Number.isNaN(from.getTime())) return c.json({ error: "Invalid from date" }, 400);
+    conditions.push(gte(inventoryMovements.createdAt, from));
+  }
+  if (toValue) {
+    const to = new Date(`${toValue}T23:59:59.999Z`);
+    if (Number.isNaN(to.getTime())) return c.json({ error: "Invalid to date" }, 400);
+    conditions.push(lte(inventoryMovements.createdAt, to));
+  }
+  const where = conditions.length ? and(...conditions) : undefined;
+
+  const [totalsRows, dailyRows, sellingRows, restockRows] = await Promise.all([
+    db.select({
+      movementCount: sql<number>`count(*)::int`,
+      sold: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'sale' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
+      restocked: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'restock' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
+      returned: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'return' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
+      adjustmentCount: sql<number>`count(*) filter (where ${inventoryMovements.movementType} = 'adjustment')::int`,
+      adjustmentUnits: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'adjustment' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
+    }).from(inventoryMovements).where(where),
+    db.select({
+      date: sql<string>`to_char(date_trunc('day', ${inventoryMovements.createdAt}), 'YYYY-MM-DD')`,
+      sold: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'sale' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
+      restocked: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'restock' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
+    }).from(inventoryMovements).where(where)
+      .groupBy(sql`date_trunc('day', ${inventoryMovements.createdAt})`)
+      .orderBy(sql`date_trunc('day', ${inventoryMovements.createdAt})`),
+    db.select({
+      name: products.name,
+      quantity: sql<number>`sum(abs(${inventoryMovements.quantityDelta}))::int`,
+    }).from(inventoryMovements)
+      .innerJoin(products, eq(inventoryMovements.productId, products.id))
+      .where(where ? and(where, eq(inventoryMovements.movementType, "sale")) : eq(inventoryMovements.movementType, "sale"))
+      .groupBy(products.id, products.name)
+      .orderBy(sql`sum(abs(${inventoryMovements.quantityDelta})) desc`)
+      .limit(5),
+    db.select({
+      name: products.name,
+      quantity: sql<number>`sum(greatest(${inventoryMovements.quantityDelta}, 0))::int`,
+    }).from(inventoryMovements)
+      .innerJoin(products, eq(inventoryMovements.productId, products.id))
+      .where(where ? and(where, eq(inventoryMovements.movementType, "restock")) : eq(inventoryMovements.movementType, "restock"))
+      .groupBy(products.id, products.name)
+      .orderBy(sql`sum(greatest(${inventoryMovements.quantityDelta}, 0)) desc`)
+      .limit(5),
+  ]);
+
+  return c.json({
+    ...totalsRows[0],
+    daily: dailyRows,
+    topSelling: sellingRows,
+    topRestocked: restockRows,
+  });
+});
+
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
   const [allProducts, orderRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
