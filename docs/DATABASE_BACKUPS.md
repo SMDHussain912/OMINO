@@ -48,7 +48,7 @@ The decrypt script authenticates the AES-256-GCM tag before writing plaintext an
 pg_restore --dbname="$DATABASE_URL" --no-owner --no-privileges omino-restore.dump
 ```
 
-A restore should first be tested against a separate staging database. Keep the encryption key and database credentials out of shell history and logs.
+A restore should first be tested against a separate staging database. Keep the encryption key and database credentials out of shell history and logs. CI also runs `scripts/backup-restore-drill.mjs`: it creates isolated temporary PostgreSQL databases, writes sample rows, dumps and encrypts the source database, decrypts the backup with the production decryption script, restores it into the separate target database, and verifies the restored rows. The drill uses a generated test key and never connects to the production database.
 
 ## Security and current limits
 
@@ -57,4 +57,4 @@ A restore should first be tested against a separate staging database. Keep the e
 - Transport: HTTPS to Google OAuth and Drive APIs; use a PostgreSQL provider connection URL with TLS enabled.
 - The backup includes PostgreSQL data and schema in PostgreSQL custom dump format. It does not include Google Drive product-image objects themselves; those remain separate Drive assets referenced by database IDs.
 - This workflow does not configure Supabase. The currently deployed Render API was previously connected to Neon, not an OMINO Supabase project. Do not point it at another project's database.
-- Automatic Drive retention/deletion and automated restore drills are not enabled yet. Keep the Drive folder private and maintain an independent copy of the encryption key.
+- Automatic Drive retention/deletion is not enabled. The CI restore drill validates the dump/encryption/decryption/restore path against temporary test databases; it does not validate live Google Drive credentials or restore production data. Keep the Drive folder private and maintain an independent copy of the encryption key.
