@@ -123,6 +123,13 @@ export default function AdminPage() {
   const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
   const [movementSearch, setMovementSearch] = useState("");
   const [movementTypeFilter, setMovementTypeFilter] = useState("all");
+  const [movementFrom, setMovementFrom] = useState("");
+  const [movementTo, setMovementTo] = useState("");
+  const [movementPage, setMovementPage] = useState(0);
+  const [inventoryHistory, setInventoryHistory] = useState<InventoryMovement[]>([]);
+  const [inventoryHistoryTotal, setInventoryHistoryTotal] = useState(0);
+  const [inventoryHistoryLoading, setInventoryHistoryLoading] = useState(false);
+  const [inventoryHistoryError, setInventoryHistoryError] = useState<string | null>(null);
   const [showNewProd, setShowNewProd] = useState(false);
   const [newProd, setNewProd] = useState({
     name: "",
@@ -229,34 +236,46 @@ export default function AdminPage() {
     });
   };
 
-  function downloadInventoryMovementsCsv() {
-    const rows = [
-      ["Movement ID", "Product ID", "Product", "Action", "Quantity change", "Quantity before", "Quantity after", "Reason", "Actor", "Created at"],
-      ...filteredInventoryMovements.map((movement) => [
-        movement.id,
-        movement.productId,
-        movement.productName,
-        movement.movementType,
-        movement.quantityDelta,
-        movement.quantityBefore,
-        movement.quantityAfter,
-        movement.reason,
-        movement.actorLabel,
-        movement.createdAt,
-      ]),
-    ];
-    const escapeCsv = (value: string | number) =>
-      `"${String(value).replaceAll('"', '""')}"`;
-    const csv = "\uFEFF" + rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `omino-inventory-activity-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+  async function downloadInventoryMovementsCsv() {
+    try {
+      const params = new URLSearchParams({
+        type: movementTypeFilter, search: movementSearch.trim(), from: movementFrom,
+        to: movementTo, limit: "500", offset: "0",
+      });
+      const first = await adminFetch<{ movements: InventoryMovement[]; total: number }>(
+        `/admin/inventory/movements?${params.toString()}`,
+      );
+      const allRows = [...first.movements];
+      for (let offset = allRows.length; offset < first.total; offset += 500) {
+        params.set("offset", String(offset));
+        const page = await adminFetch<{ movements: InventoryMovement[] }>(
+          `/admin/inventory/movements?${params.toString()}`,
+        );
+        allRows.push(...page.movements);
+      }
+      const rows = [
+        ["Movement ID", "Product ID", "Product", "Action", "Quantity change", "Quantity before", "Quantity after", "Reason", "Actor", "Created at"],
+        ...allRows.map((movement) => [
+          movement.id, movement.productId, movement.productName, movement.movementType,
+          movement.quantityDelta, movement.quantityBefore, movement.quantityAfter,
+          movement.reason, movement.actorLabel, movement.createdAt,
+        ]),
+      ];
+      const escapeCsv = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
+      const csv = "\uFEFF" + rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `omino-inventory-activity-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      notify(`Exported ${allRows.length} inventory records`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not export inventory history");
+    }
   }
 
   function downloadSampleProductsXlsx() {
@@ -452,6 +471,31 @@ export default function AdminPage() {
     },
     [adminToken],
   );
+
+  const loadInventoryHistory = useCallback(async () => {
+    setInventoryHistoryLoading(true);
+    setInventoryHistoryError(null);
+    try {
+      const params = new URLSearchParams({
+        type: movementTypeFilter, search: movementSearch.trim(),
+        from: movementFrom, to: movementTo, limit: "100",
+        offset: String(movementPage * 100),
+      });
+      const result = await adminFetch<{ movements: InventoryMovement[]; total: number }>(
+        `/admin/inventory/movements?${params.toString()}`,
+      );
+      setInventoryHistory(result.movements);
+      setInventoryHistoryTotal(result.total);
+    } catch (err) {
+      setInventoryHistoryError(err instanceof Error ? err.message : "Could not load inventory history");
+    } finally {
+      setInventoryHistoryLoading(false);
+    }
+  }, [adminFetch, movementFrom, movementPage, movementSearch, movementTo, movementTypeFilter]);
+
+  useEffect(() => {
+    if (adminToken && tab === "products") void loadInventoryHistory();
+  }, [adminToken, tab, loadInventoryHistory]);
 
   const loadRefunds = useCallback(async () => {
     setRefundsLoading(true);
@@ -1214,15 +1258,15 @@ export default function AdminPage() {
             <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-extrabold text-[#14181F]">Recent inventory activity</h3>
-                  <p className="mt-1 text-[11px] text-[#7A8491]">Latest 100 stock changes across sales and admin adjustments.</p>
+                  <h3 className="text-sm font-extrabold text-[#14181F]">Inventory history</h3>
+                  <p className="mt-1 text-[11px] text-[#7A8491]">Search and export the complete stock movement history.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{filteredInventoryMovements.length} of {data?.inventoryMovements?.length ?? 0} records</span>
+                  <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{inventoryHistoryTotal.toLocaleString()} matching records</span>
                   <button
                     type="button"
                     onClick={downloadInventoryMovementsCsv}
-                    disabled={filteredInventoryMovements.length === 0}
+                    disabled={inventoryHistoryTotal === 0}
                     className="rounded-xl bg-[#0C831F] px-3 py-2 text-xs font-bold text-white hover:bg-[#096B19] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Export CSV
@@ -1232,14 +1276,14 @@ export default function AdminPage() {
               <div className="flex flex-wrap gap-2">
                 <input
                   value={movementSearch}
-                  onChange={(event) => setMovementSearch(event.target.value)}
+                  onChange={(event) => { setMovementSearch(event.target.value); setMovementPage(0); }}
                   placeholder="Search product, reason, or actor..."
                   aria-label="Search inventory activity"
                   className="min-w-[220px] flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-[#0C831F] focus:outline-none"
                 />
                 <select
                   value={movementTypeFilter}
-                  onChange={(event) => setMovementTypeFilter(event.target.value)}
+                  onChange={(event) => { setMovementTypeFilter(event.target.value); setMovementPage(0); }}
                   aria-label="Filter inventory activity by action"
                   className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold"
                 >
@@ -1249,21 +1293,25 @@ export default function AdminPage() {
                   <option value="sale">Sales</option>
                   <option value="return">Returns</option>
                 </select>
+                <input type="date" aria-label="Inventory history from date" value={movementFrom} onChange={(event) => { setMovementFrom(event.target.value); setMovementPage(0); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
+                <input type="date" aria-label="Inventory history to date" value={movementTo} min={movementFrom || undefined} onChange={(event) => { setMovementTo(event.target.value); setMovementPage(0); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
                 {(movementSearch || movementTypeFilter !== "all") && (
                   <button
                     type="button"
-                    onClick={() => { setMovementSearch(""); setMovementTypeFilter("all"); }}
+                    onClick={() => { setMovementSearch(""); setMovementTypeFilter("all"); setMovementFrom(""); setMovementTo(""); setMovementPage(0); }}
                     className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#525C6A] hover:bg-zinc-50"
                   >
                     Clear filters
                   </button>
                 )}
               </div>
-              {filteredInventoryMovements.length === 0 ? (
+              {inventoryHistoryLoading ? (
+                <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#7A8491]">Loading inventory history…</p>
+              ) : inventoryHistoryError ? (
+                <p className="rounded-xl bg-red-50 p-4 text-xs text-red-700">{inventoryHistoryError}</p>
+              ) : inventoryHistory.length === 0 ? (
                 <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#7A8491]">
-                  {(data?.inventoryMovements ?? []).length === 0
-                    ? "No inventory activity recorded yet."
-                    : "No inventory activity matches these filters."}
+                  {inventoryHistoryTotal === 0 ? "No inventory activity matches these filters." : "No records on this page."}
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1272,7 +1320,7 @@ export default function AdminPage() {
                       <tr><th className="pb-2">Product</th><th className="pb-2">Action</th><th className="pb-2">Change</th><th className="pb-2">Stock</th><th className="pb-2">Reason / actor</th><th className="pb-2">When</th></tr>
                     </thead>
                     <tbody>
-                      {filteredInventoryMovements.map((movement) => (
+                      {inventoryHistory.map((movement) => (
                         <tr key={movement.id} className="border-t border-[#F0F2F4]">
                           <td className="py-2.5 pr-3 font-bold text-[#14181F]">{movement.productName}</td>
                           <td className="py-2.5 pr-3 capitalize">{movement.movementType.replaceAll("_", " ")}</td>
@@ -1286,6 +1334,13 @@ export default function AdminPage() {
                   </table>
                 </div>
               )}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F2F4] pt-3">
+                <span className="text-[11px] text-[#7A8491]">{inventoryHistoryTotal === 0 ? "0 records" : `Showing ${movementPage * 100 + 1}–${Math.min((movementPage + 1) * 100, inventoryHistoryTotal)} of ${inventoryHistoryTotal}`}</span>
+                <div className="flex gap-2">
+                  <button type="button" disabled={movementPage === 0 || inventoryHistoryLoading} onClick={() => setMovementPage((page) => Math.max(0, page - 1))} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold disabled:opacity-40">Previous</button>
+                  <button type="button" disabled={(movementPage + 1) * 100 >= inventoryHistoryTotal || inventoryHistoryLoading} onClick={() => setMovementPage((page) => page + 1)} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold disabled:opacity-40">Next</button>
+                </div>
+              </div>
             </section>
             <div className="space-y-2">
               {filteredProducts.map((p) => (
