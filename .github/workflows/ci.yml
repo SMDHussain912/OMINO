@@ -37,6 +37,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate backup scripts
+        run: |
+          node --check scripts/backup-db-to-drive.mjs
+          node --check scripts/decrypt-db-backup.mjs
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
