@@ -101,6 +101,18 @@ export const inventory = pgTable(
   (table) => [check("inventory_quantity_nonnegative", sql`${table.quantity} >= 0`)],
 );
 
+export const inventoryMovements = pgTable("inventory_movements", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  productId: uuid("product_id").notNull().references(() => products.id),
+  movementType: text("movement_type").notNull(),
+  quantityDelta: integer("quantity_delta").notNull(),
+  quantityBefore: integer("quantity_before").notNull(),
+  quantityAfter: integer("quantity_after").notNull(),
+  reason: text("reason").notNull(),
+  actorLabel: text("actor_label").notNull().default("System"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const banners = pgTable("banners", {
   id: uuid("id").defaultRandom().primaryKey(),
   title: text("title").notNull(),
