@@ -31,7 +31,6 @@ export default function CartScreen() {
     setCouponCode,
     tipPaise,
     setTipPaise,
-    topupWallet,
     setItemQty,
     clearCart,
     requestOtp,
@@ -53,7 +52,7 @@ export default function CartScreen() {
   const [addrPin, setAddrPin] = useState(pincode);
   const [addrError, setAddrError] = useState<string | null>(null);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("upi");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [deliverySlot, setDeliverySlot] = useState("express");
   const [orderError, setOrderError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -579,17 +578,15 @@ export default function CartScreen() {
                 )}
 
                 <Text style={[styles.cardTitle, { marginTop: 8 }]}>
-                  Pay using (No external gateway)
+                  Pay using
                 </Text>
                 <View style={styles.payGrid}>
                   {(
                     [
-                      { id: "upi", label: "📱 UPI Instant" },
                       {
                         id: "wallet",
                         label: `👛 Wallet (${formatInr(user.walletBalancePaise)})`,
                       },
-                      { id: "card", label: "💳 Card" },
                       { id: "cod", label: "💵 Cash" },
                     ] as const
                   ).map((m) => (
@@ -611,12 +608,6 @@ export default function CartScreen() {
                     <Text style={styles.addrLabel}>
                       Wallet Balance: {formatInr(user.walletBalancePaise)}
                     </Text>
-                    <Pressable
-                      onPress={() => topupWallet(50000).catch(() => undefined)}
-                      style={styles.topupBtn}
-                    >
-                      <Text style={styles.primaryBtnText}>+ ₹500</Text>
-                    </Pressable>
                   </View>
                 )}
 
