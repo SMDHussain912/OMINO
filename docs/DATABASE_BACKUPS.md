@@ -78,3 +78,8 @@ The audit lists only encrypted OMINO backup-shaped files in the configured folde
 ## Automated Drive backup health verification
 
 The **OMINO Backup Health Check** workflow runs daily at 21:00 UTC (02:30 IST), 30 minutes after the scheduled backup, and can be run manually. It checks that the newest encrypted backup in the configured folder is no older than 36 hours, downloads it to an isolated temporary directory, compares the downloaded byte size and MD5 transfer checksum with Drive metadata, authenticates and decrypts it using AES-256-GCM, and asks PostgreSQL 16 `pg_restore --list` to inspect the archive. The decrypted dump is never restored to a database by this workflow and all temporary files are removed. It requires the same Google Drive OAuth secrets, folder ID, and encryption key as the backup workflow. A failed check marks the workflow failed; it does not automatically delete or modify any Drive file or database.
+
+
+## Failure notifications and recovery
+
+The health-check workflow has permission to open or update one deduplicated GitHub issue titled **[Backup Alert] OMINO Drive backup health check failed** when verification fails. A later successful verification comments on and closes that alert. GitHub repository notifications can deliver the issue alert according to the repository owner's notification settings. The notification uses the workflow's built-in GitHub token; no additional PAT or external messaging secret is required. Keep GitHub Actions and repository issue notifications enabled for the account responsible for operations.
