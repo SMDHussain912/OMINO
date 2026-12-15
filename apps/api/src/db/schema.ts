@@ -135,6 +135,13 @@ export const paymentIntents = pgTable("payment_intents", {
   refundedAt: timestamp("refunded_at", { withTimezone: true }),
 });
 
+export const paymentWebhookEvents = pgTable("payment_webhook_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  gatewayEventId: text("gateway_event_id").notNull().unique(),
+  eventType: text("event_type").notNull(),
+  processedAt: timestamp("processed_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const orders = pgTable("orders", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id")
