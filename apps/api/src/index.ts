@@ -340,7 +340,7 @@ app.post("/auth/otp/request", async (c) => {
   const dispatch = await dispatchOtp(body.phone, code);
   if (!dispatch.delivered && process.env.NODE_ENV === "production") {
     return c.json(
-      { error: "SMS and WhatsApp OTP gateways are not configured." },
+      { error: "WhatsApp OTP delivery failed. Configure the WhatsApp Cloud API or Twilio WhatsApp credentials." },
       503,
     );
   }
@@ -2042,7 +2042,7 @@ app.post("/rider/auth/request-otp", async (c) => {
   });
   const dispatch = await dispatchOtp(phone, code);
   if (!dispatch.delivered && process.env.NODE_ENV === "production") {
-    return c.json({ error: "OTP delivery is unavailable. Contact your OMINO administrator." }, 503);
+    return c.json({ error: "WhatsApp OTP delivery failed. Contact your OMINO administrator." }, 503);
   }
   const response: { ok: boolean; channel: string; devOtp?: string } = { ok: true, channel: dispatch.channel };
   if (process.env.NODE_ENV !== "production") response.devOtp = code;
