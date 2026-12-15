@@ -1883,34 +1883,81 @@ app.patch("/admin/orders/:id/status", async (c) => {
     .limit(1);
   if (!row) return c.json({ error: "Order not found" }, 404);
 
-  if (body.status === "cancelled" && !row.cancelledAt) {
+  if (body.status === "cancelled") {
+    const currentStatus = statusFromAge(
+      row.createdAt,
+      new Date(),
+      row.cancelledAt,
+      row.statusOverride,
+    );
+    if (currentStatus === "cancelled") {
+      return c.json({ error: "Order is already cancelled" }, 409);
+    }
+    if (currentStatus !== "placed") {
+      return c.json({ error: "Orders can only be cancelled before packing starts" }, 409);
+    }
+
+    let paymentIntentId: string | null = null;
+    if (row.paymentMethod === "razorpay") {
+      const [intent] = await db.select().from(paymentIntents).where(and(
+        eq(paymentIntents.orderId, row.id),
+        eq(paymentIntents.status, "paid"),
+      )).limit(1);
+      if (!intent?.gatewayPaymentId) {
+        return c.json({ error: "Captured payment record not found; wallet credit was not issued" }, 409);
+      }
+      const payment = await fetchRazorpayPayment(intent.gatewayPaymentId);
+      if (
+        payment.id !== intent.gatewayPaymentId ||
+        payment.order_id !== intent.gatewayOrderId ||
+        payment.amount !== intent.amountPaise ||
+        payment.currency !== intent.currency ||
+        payment.status !== "captured" ||
+        payment.captured !== true ||
+        intent.amountPaise !== row.grandTotalPaise
+      ) {
+        return c.json({ error: "Razorpay does not confirm a captured payment; wallet credit was not issued" }, 409);
+      }
+      paymentIntentId = intent.id;
+    }
+
     await db.transaction(async (tx) => {
-      await tx
-        .update(orders)
+      const statusCondition = row.statusOverride === null
+        ? isNull(orders.statusOverride)
+        : eq(orders.statusOverride, row.statusOverride);
+      const cancelled = await tx.update(orders)
         .set({ statusOverride: "cancelled", cancelledAt: new Date() })
-        .where(eq(orders.id, row.id));
-      const items = await tx
-        .select()
-        .from(orderItems)
-        .where(eq(orderItems.orderId, row.id));
+        .where(and(eq(orders.id, row.id), isNull(orders.cancelledAt), statusCondition))
+        .returning({ id: orders.id });
+      if (!cancelled.length) {
+        throw Object.assign(new Error("Order status changed; refresh before cancelling"), { status: 409 });
+      }
+
+      if (paymentIntentId) {
+        const credited = await tx.update(paymentIntents)
+          .set({ status: "wallet_credited", walletCreditedAt: new Date() })
+          .where(and(eq(paymentIntents.id, paymentIntentId), eq(paymentIntents.status, "paid")))
+          .returning({ id: paymentIntents.id });
+        if (!credited.length) {
+          throw Object.assign(new Error("Payment return was already processed or is no longer eligible"), { status: 409 });
+        }
+      }
+
+      const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
       for (const item of items) {
-        await tx
-          .update(inventory)
+        await tx.update(inventory)
           .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
           .where(eq(inventory.productId, item.productId));
       }
+
       if (row.paymentMethod !== "cod") {
-        await tx
-          .update(users)
-          .set({
-            walletBalancePaise: sql`${users.walletBalancePaise} + ${row.grandTotalPaise}`,
-          })
+        await tx.update(users)
+          .set({ walletBalancePaise: sql`${users.walletBalancePaise} + ${row.grandTotalPaise}` })
           .where(eq(users.id, row.userId));
       }
     });
   } else {
-    await db
-      .update(orders)
+    await db.update(orders)
       .set({ statusOverride: body.status })
       .where(eq(orders.id, row.id));
   }
