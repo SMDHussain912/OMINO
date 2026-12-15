@@ -1,0 +1,136 @@
+name: OMINO Android Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omino-android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.variant }} release
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [client, admin, rider]
+    env:
+      OMINO_APP_VARIANT: ${{ matrix.variant }}
+      EXPO_PUBLIC_API_URL: ${{ vars.OMINO_API_URL }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      OMINO_ANDROID_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Validate release configuration
+        shell: bash
+        run: |
+          test -n "$EXPO_PUBLIC_API_URL" || { echo "::error::Set repository variable OMINO_API_URL to the production API URL."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Configure Android signing secrets before releasing."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || exit 1
+          test -n "$ANDROID_KEY_ALIAS" || exit 1
+          test -n "$ANDROID_KEY_PASSWORD" || exit 1
+          if [[ "$EXPO_PUBLIC_API_URL" != https://* ]]; then
+            echo "::error::Production API URL must use HTTPS."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate native Android project
+        working-directory: apps/mobile
+        env:
+          CI: "1"
+          OMINO_APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '1.0.' }} 
+        run: pnpm exec expo prebuild --platform android --clean --no-install
+
+      - name: Configure release keystore
+        shell: bash
+        run: |
+          mkdir -p apps/mobile/android/app
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > apps/mobile/android/app/omino-release.keystore
+          chmod 600 apps/mobile/android/app/omino-release.keystore
+          echo "OMINO_KEYSTORE_PATH=$GITHUB_WORKSPACE/apps/mobile/android/app/omino-release.keystore" >> "$GITHUB_ENV"
+          node scripts/prepare-android-release.mjs
+
+      - name: Build signed APK and AAB
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Verify release signatures
+        shell: bash
+        run: |
+          APK="apps/mobile/android/app/build/outputs/apk/release/app-release.apk"
+          AAB="apps/mobile/android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK"
+          test -s "$AAB"
+          apksigner verify --verbose "$APK"
+          jarsigner -verify -strict "$AAB"
+
+      - name: Prepare release files
+        shell: bash
+        run: |
+          mkdir -p dist
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF_TYPE" == "tag" ]] || VERSION="0.0.${GITHUB_RUN_NUMBER}"
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "dist/OMINO-${OMINO_APP_VARIANT}-${VERSION}.apk"
+          cp apps/mobile/android/app/build/outputs/bundle/release/app-release.aab "dist/OMINO-${OMINO_APP_VARIANT}-${VERSION}.aab"
+          sha256sum dist/* > dist/SHA256SUMS.txt
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: omino-android-${{ matrix.variant }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all app artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: omino-android-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
