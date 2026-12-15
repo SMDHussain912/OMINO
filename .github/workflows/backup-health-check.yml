@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: omino-backup-health-check
@@ -46,3 +47,75 @@ jobs:
           GOOGLE_DRIVE_REFRESH_TOKEN: ${{ secrets.GOOGLE_DRIVE_REFRESH_TOKEN }}
           GOOGLE_DRIVE_BACKUP_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_BACKUP_FOLDER_ID }}
         run: node scripts/verify-drive-backup.mjs
+
+      - name: Open or update backup failure alert
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = "[Backup Alert] OMINO Drive backup health check failed";
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              "The scheduled OMINO Google Drive backup health check failed.",
+              "",
+              `- Workflow run: ${runUrl}`,
+              `- Trigger: ${context.eventName}`,
+              `- Branch: ${context.ref}`,
+              `- Commit: ${context.sha}`,
+              "",
+              "Check the failed workflow step and GitHub Actions secrets. Do not delete backups or overwrite the production database while investigating.",
+              "",
+              "This issue is automatically closed after a later health check succeeds."
+            ].join("\n");
+            const { data: issues } = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: "open",
+              per_page: 100
+            });
+            const existing = issues.find(issue => issue.title === title && !issue.pull_request);
+            if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: existing.number,
+                body
+              });
+              await github.rest.issues.update({
+                ...context.repo,
+                issue_number: existing.number,
+                body
+              });
+              core.info(`Updated existing backup alert #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                ...context.repo,
+                title,
+                body
+              });
+              core.info(`Created backup alert #${created.data.number}`);
+            }
+
+      - name: Close backup alert after successful verification
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = "[Backup Alert] OMINO Drive backup health check failed";
+            const { data: issues } = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: "open",
+              per_page: 100
+            });
+            const existing = issues.find(issue => issue.title === title && !issue.pull_request);
+            if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: existing.number,
+                body: `Backup health verification succeeded in [workflow run](https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}). Closing this alert.`
+              });
+              await github.rest.issues.update({
+                ...context.repo,
+                issue_number: existing.number,
+                state: "closed"
+              });
+              core.info(`Closed recovered backup alert #${existing.number}`);
+            }
