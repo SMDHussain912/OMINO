@@ -2000,6 +2000,32 @@ app.post("/admin/purchase-orders/:id/receive", async (c) => {
   return c.json(result);
 });
 
+app.post("/admin/purchase-orders/:id/cancel", async (c) => {
+  await requireAdmin(c);
+  const result = await db.transaction(async (tx) => {
+    const [purchaseOrder] = await tx.select().from(purchaseOrders)
+      .where(eq(purchaseOrders.id, c.req.param("id"))).for("update").limit(1);
+    if (!purchaseOrder) throw Object.assign(new Error("Purchase order not found"), { status: 404 });
+    if (purchaseOrder.status === "received" || purchaseOrder.status === "cancelled") {
+      throw Object.assign(new Error("Only open or partially received purchase orders can be cancelled"), { status: 409 });
+    }
+    const lines = await tx.select({
+      quantityOrdered: purchaseOrderItems.quantityOrdered,
+      quantityReceived: purchaseOrderItems.quantityReceived,
+    }).from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id));
+    if (!lines.length) throw Object.assign(new Error("Purchase order has no items"), { status: 409 });
+    const outstandingUnits = lines.reduce(
+      (sum, line) => sum + line.quantityOrdered - line.quantityReceived, 0,
+    );
+    const [updated] = await tx.update(purchaseOrders).set({
+      status: "cancelled",
+      updatedAt: new Date(),
+    }).where(eq(purchaseOrders.id, purchaseOrder.id)).returning();
+    return { purchaseOrder: updated, outstandingUnits, receivedUnits: lines.reduce((sum, line) => sum + line.quantityReceived, 0) };
+  });
+  return c.json(result);
+});
+
 app.get("/admin/inventory/forecast", async (c) => {
   await requireAdmin(c);
   const lookbackDays = 30;
