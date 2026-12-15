@@ -836,6 +836,37 @@ export default function AdminPage() {
     };
   }, [data?.products]);
 
+  const supplierPerformance = useMemo(() => {
+    const orders = procurement.purchaseOrders;
+    const totalOrderedUnits = orders.reduce((sum, order) =>
+      sum + order.items.reduce((lineSum, item) => lineSum + item.quantityOrdered, 0), 0);
+    const totalReceivedUnits = orders.reduce((sum, order) =>
+      sum + order.items.reduce((lineSum, item) => lineSum + item.quantityReceived, 0), 0);
+    const totalSpendPaise = orders.reduce((sum, order) => sum + order.totalCostPaise, 0);
+    const pendingOrders = orders.filter((order) => order.status === "ordered" || order.status === "partially_received").length;
+    const suppliers = procurement.suppliers.map((supplier) => {
+      const supplierOrders = orders.filter((order) => order.supplierId === supplier.id);
+      const orderedUnits = supplierOrders.reduce((sum, order) =>
+        sum + order.items.reduce((lineSum, item) => lineSum + item.quantityOrdered, 0), 0);
+      const receivedUnits = supplierOrders.reduce((sum, order) =>
+        sum + order.items.reduce((lineSum, item) => lineSum + item.quantityReceived, 0), 0);
+      return {
+        ...supplier,
+        orderCount: supplierOrders.length,
+        spendPaise: supplierOrders.reduce((sum, order) => sum + order.totalCostPaise, 0),
+        pendingUnits: orderedUnits - receivedUnits,
+        fillRate: orderedUnits ? Math.round((receivedUnits / orderedUnits) * 100) : null,
+      };
+    }).sort((a, b) => b.spendPaise - a.spendPaise);
+    return {
+      totalOrders: orders.length,
+      pendingOrders,
+      totalSpendPaise,
+      fillRate: totalOrderedUnits ? Math.round((totalReceivedUnits / totalOrderedUnits) * 100) : 0,
+      suppliers,
+    };
+  }, [procurement]);
+
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
     const list = (data?.products ?? []).filter((product) => {
@@ -1580,6 +1611,16 @@ export default function AdminPage() {
         ) : tab === "procurement" ? (
           <section className="space-y-4">
             {procurementError && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{procurementError}</p>}
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Purchase orders</div><div className="mt-1 text-2xl font-black text-[#14181F]">{supplierPerformance.totalOrders}</div><div className="mt-1 text-[10px] text-[#7A8491]">{supplierPerformance.pendingOrders} awaiting delivery</div></div>
+              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Committed procurement</div><div className="mt-1 text-2xl font-black text-[#14181F]">{formatInr(supplierPerformance.totalSpendPaise)}</div><div className="mt-1 text-[10px] text-[#7A8491]">Total value of purchase orders</div></div>
+              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Unit fulfilment</div><div className="mt-1 text-2xl font-black text-[#14181F]">{supplierPerformance.fillRate}%</div><div className="mt-1 text-[10px] text-[#7A8491]">Received units / ordered units</div></div>
+              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Active suppliers</div><div className="mt-1 text-2xl font-black text-[#14181F]">{procurement.suppliers.filter((supplier) => supplier.isActive).length}</div><div className="mt-1 text-[10px] text-[#7A8491]">{procurement.suppliers.length} saved suppliers total</div></div>
+            </div>
+            <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+              <div><h3 className="text-sm font-extrabold text-[#14181F]">Supplier performance</h3><p className="mt-1 text-[11px] text-[#7A8491]">Spend, purchase-order count, pending units and received-unit fulfilment.</p></div>
+              {supplierPerformance.suppliers.length === 0 ? <p className="py-4 text-xs text-[#7A8491]">Supplier metrics will appear after suppliers are added.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead className="text-[10px] uppercase tracking-wide text-[#7A8491]"><tr><th className="pb-2">Supplier</th><th className="pb-2">Orders</th><th className="pb-2">PO value</th><th className="pb-2">Pending units</th><th className="pb-2">Fulfilment</th></tr></thead><tbody>{supplierPerformance.suppliers.map((supplier) => <tr key={supplier.id} className="border-t border-zinc-100"><td className="py-3 font-bold text-[#14181F]">{supplier.name}<div className="text-[10px] font-normal text-[#7A8491]">{supplier.isActive ? "Active" : "Inactive"}</div></td><td className="py-3 tabular-nums">{supplier.orderCount}</td><td className="py-3 font-bold tabular-nums">{formatInr(supplier.spendPaise)}</td><td className="py-3 tabular-nums">{supplier.pendingUnits}</td><td className="py-3"><span className="font-bold">{supplier.fillRate === null ? "—" : `${supplier.fillRate}%`}</span>{supplier.fillRate !== null && <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-zinc-100"><div className="h-full rounded-full bg-[#0C831F]" style={{ width: `${supplier.fillRate}%` }} /></div>}</td></tr>)}</tbody></table></div>}
+            </section>
             <div className="grid gap-4 xl:grid-cols-2">
               <form onSubmit={handleCreateSupplier} className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
                 <div><h3 className="text-sm font-extrabold text-[#14181F]">Add supplier</h3><p className="mt-1 text-[11px] text-[#7A8491]">Save supplier contact details for future purchase orders.</p></div>
