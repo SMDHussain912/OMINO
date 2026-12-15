@@ -2035,6 +2035,7 @@ app.post("/rider/auth/request-otp", async (c) => {
   checkRateLimit(`rider-otp-req:${ip}`, 5, 60_000);
   const payload = await c.req.json().catch(() => ({})) as { phone?: string };
   const phone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
+  checkRateLimit(`rider-otp-phone:${phone}`, 3, 15 * 60_000);
   if (!/^[6-9]\d{9}$/.test(phone)) return c.json({ error: "Enter a valid 10-digit Indian mobile number" }, 400);
   const riderRows = await db.select().from(riders);
   const rider = riderRows.find((candidate) => normalizeIndianPhone(candidate.phone) === phone);
