@@ -769,6 +769,26 @@ export default function AdminPage() {
     finally { setProcurementBusy(false); }
   }
 
+  async function cancelPurchaseOrder(order: ProcurementPayload["purchaseOrders"][number]) {
+    const confirmed = window.confirm(
+      `Cancel ${order.reference || `PO-${order.id.slice(0, 8)}`}? Already received stock will remain in inventory; only outstanding units will be cancelled.`,
+    );
+    if (!confirmed) return;
+    setProcurementBusy(true);
+    try {
+      const result = await adminFetch<{ outstandingUnits: number; receivedUnits: number }>(
+        `/admin/purchase-orders/${order.id}/cancel`,
+        { method: "POST" },
+      );
+      notify(`Purchase order cancelled · ${result.outstandingUnits} outstanding units cancelled; ${result.receivedUnits} received units retained`);
+      await loadProcurement();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not cancel purchase order");
+    } finally {
+      setProcurementBusy(false);
+    }
+  }
+
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setAuthBusy(true);
@@ -1672,6 +1692,7 @@ export default function AdminPage() {
                     </div>;
                   })}</div>
                   {remaining > 0 && <button type="button" disabled={procurementBusy || !order.items.some((item) => Number(receiveQuantities[item.id] ?? 0) > 0)} onClick={() => void receivePurchaseOrder(order)} className="mt-3 rounded-lg bg-[#0C831F] px-3 py-2 text-[10px] font-extrabold text-white disabled:opacity-50">Record received quantities</button>}
+                  {(order.status === "ordered" || order.status === "partially_received") && <button type="button" disabled={procurementBusy} onClick={() => void cancelPurchaseOrder(order)} className="mt-3 ml-2 rounded-lg border border-red-200 px-3 py-2 text-[10px] font-extrabold text-red-700 disabled:opacity-50">Cancel purchase order</button>}
                 </div>;
               })}</div>}
             </section>
