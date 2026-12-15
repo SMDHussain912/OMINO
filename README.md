@@ -27,3 +27,27 @@ pnpm dev:mobile
 - `apps/web` Next.js
 - `apps/mobile` Expo
 - `packages/shared` schemas, pricing, API client
+
+## Product image storage (Google Drive)
+
+Product photos uploaded from the admin dashboard are stored in a dedicated Google Drive folder. The API keeps the Drive file ID in PostgreSQL and streams image bytes through `/products/:id/image`; Google credentials never reach the browser or mobile app. Existing legacy data-URL images continue to work.
+
+### Google Cloud / Drive setup
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create/select a project and enable **Google Drive API**.
+2. Configure the OAuth consent screen. For a single-owner OMINO deployment, use your own Google account as the Drive owner and add it as a test user while the app is in testing.
+3. Create an **OAuth client ID** (Web application) and copy its client ID and client secret.
+4. Create a folder in the same Google Drive account for OMINO product images and copy the folder ID from its URL.
+5. Generate an OAuth refresh token for that same Google account using Google's OAuth 2.0 Playground with your own OAuth client credentials and the `https://www.googleapis.com/auth/drive.file` scope. Exchange the authorization code for tokens and keep the refresh token private.
+6. Add these secrets to the API hosting environment (never to web/mobile environment variables):
+
+```env
+GOOGLE_DRIVE_CLIENT_ID=your-oauth-client-id
+GOOGLE_DRIVE_CLIENT_SECRET=your-oauth-client-secret
+GOOGLE_DRIVE_REFRESH_TOKEN=your-refresh-token
+GOOGLE_DRIVE_FOLDER_ID=your-drive-folder-id
+```
+
+The Google account that authorized the refresh token must have access to the target folder. Keep the folder private: the API authenticates to Drive and proxies images, so public file sharing is not required. Do not commit OAuth credentials or refresh tokens to GitHub.
+
+The API requires the database schema update after deployment: `pnpm --filter @omino/api db:push`. Until the four Drive environment variables are configured, image uploads return a clear service-not-configured error; existing products and legacy images remain usable.
