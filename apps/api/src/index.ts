@@ -1023,6 +1023,33 @@ app.post("/orders/:id/cancel", async (c) => {
     );
   }
 
+  // Razorpay orders must have a provider-confirmed captured payment before
+  // cancellation can issue the OMINO Wallet credit.
+  let verifiedPaymentIntentId: string | null = null;
+  if (row.paymentMethod === "razorpay") {
+    const [intent] = await db
+      .select()
+      .from(paymentIntents)
+      .where(and(eq(paymentIntents.orderId, row.id), eq(paymentIntents.status, "paid")))
+      .limit(1);
+    if (!intent?.gatewayPaymentId) {
+      return c.json({ error: "Captured payment record not found; refund was not issued" }, 409);
+    }
+    const payment = await fetchRazorpayPayment(intent.gatewayPaymentId);
+    if (
+      payment.id !== intent.gatewayPaymentId ||
+      payment.order_id !== intent.gatewayOrderId ||
+      payment.amount !== intent.amountPaise ||
+      payment.currency !== intent.currency ||
+      payment.status !== "captured" ||
+      payment.captured !== true ||
+      intent.amountPaise !== row.grandTotalPaise
+    ) {
+      return c.json({ error: "Razorpay does not confirm a captured payment; refund was not issued" }, 409);
+    }
+    verifiedPaymentIntentId = intent.id;
+  }
+
   const updatedUser = await db.transaction(async (tx) => {
     const cancelled = await tx
       .update(orders)
@@ -1045,6 +1072,22 @@ app.post("/orders/:id/cancel", async (c) => {
         .update(inventory)
         .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
         .where(eq(inventory.productId, item.productId));
+    }
+
+    if (verifiedPaymentIntentId) {
+      const refunded = await tx
+        .update(paymentIntents)
+        .set({ status: "refunded", refundedAt: new Date() })
+        .where(and(
+          eq(paymentIntents.id, verifiedPaymentIntentId),
+          eq(paymentIntents.status, "paid"),
+        ))
+        .returning({ id: paymentIntents.id });
+      if (!refunded.length) {
+        throw Object.assign(new Error("Payment refund was already processed or is no longer eligible"), {
+          status: 409,
+        });
+      }
     }
 
     if (row.paymentMethod !== "cod") {
