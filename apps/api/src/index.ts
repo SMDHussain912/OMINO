@@ -262,14 +262,17 @@ async function serializeOrder(orderId: string): Promise<Order | null> {
       ? paymentMethod === "cod"
         ? "pending"
         : "refunded"
-      : paymentMethod === "cod" && status !== "delivered"
-        ? "pending"
+      : paymentMethod === "cod"
+        ? order.codCollectedAt ? "paid" : "pending"
         : "paid";
   return {
     id: order.id,
     status,
     paymentMethod,
     paymentStatus,
+    codCollectedAt: order.codCollectedAt?.toISOString() ?? null,
+    codCollectedAmountPaise: order.codCollectedAmountPaise ?? null,
+    codCollectedByRiderId: order.codCollectedByRiderId ?? null,
     etaMinutes: remainingEta(order.createdAt, order.etaMinutes),
     createdAt: order.createdAt.toISOString(),
     address: toAddress(address),
@@ -2111,9 +2114,13 @@ app.get("/rider/orders", async (c) => {
 app.patch("/rider/orders/:id/status", async (c) => {
   const rider = await requireRider(c);
   const orderId = c.req.param("id");
-  const body = adminOrderStatusSchema.parse(await c.req.json());
+  const rawBody = await c.req.json();
+  const body = adminOrderStatusSchema.parse(rawBody);
   if (body.status !== "out_for_delivery" && body.status !== "delivered") {
     return c.json({ error: "Riders can only start delivery or confirm delivery" }, 400);
+  }
+  if (body.status === "delivered" && rawBody.cashCollected !== true) {
+    return c.json({ error: "Confirm that the full Cash on Delivery amount was collected first." }, 400);
   }
   const [row] = await db
     .select()
@@ -2128,8 +2135,20 @@ app.patch("/rider/orders/:id/status", async (c) => {
   }
 
   const [updatedOrder] = await db.update(orders)
-    .set({ statusOverride: body.status })
-    .where(and(eq(orders.id, row.id), eq(orders.assignedRiderId, rider.id), eq(orders.statusOverride, currentStatus)))
+    .set(body.status === "delivered" && row.paymentMethod === "cod"
+      ? {
+          statusOverride: body.status,
+          codCollectedAt: new Date(),
+          codCollectedAmountPaise: row.grandTotalPaise,
+          codCollectedByRiderId: rider.id,
+        }
+      : { statusOverride: body.status })
+    .where(and(
+      eq(orders.id, row.id),
+      eq(orders.assignedRiderId, rider.id),
+      eq(orders.statusOverride, currentStatus),
+      ...(body.status === "delivered" && row.paymentMethod === "cod" ? [isNull(orders.codCollectedAt)] : []),
+    ))
     .returning({ id: orders.id });
   if (!updatedOrder) return c.json({ error: "Order status changed. Refresh and try again." }, 409);
 
