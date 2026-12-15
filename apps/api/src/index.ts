@@ -149,10 +149,9 @@ function safeKeyMatch(provided: string | undefined, expected: string | undefined
 
 app.use("*", async (c, next) => {
   const header = c.req.header("authorization");
-  const queryToken = c.req.query("token");
   const token = header?.startsWith("Bearer ")
-    ? header.slice(7)
-    : queryToken || null;
+    ? header.slice(7).trim()
+    : null;
   let user: User | null = null;
   if (token) {
     const [session] = await db
