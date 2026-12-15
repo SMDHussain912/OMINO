@@ -1397,12 +1397,25 @@ app.post("/orders/:id/cancel", async (c) => {
       .from(orderItems)
       .where(eq(orderItems.orderId, row.id));
     for (const item of items) {
+      const [currentInventory] = await tx.select().from(inventory)
+        .where(eq(inventory.productId, item.productId)).limit(1);
+      const quantityBefore = currentInventory?.quantity ?? 0;
+      const quantityAfter = quantityBefore + item.quantity;
       await tx.insert(inventory)
-        .values({ productId: item.productId, quantity: item.quantity })
+        .values({ productId: item.productId, quantity: quantityAfter })
         .onConflictDoUpdate({
           target: inventory.productId,
-          set: { quantity: sql`${inventory.quantity} + ${item.quantity}` },
+          set: { quantity: quantityAfter },
         });
+      await tx.insert(inventoryMovements).values({
+        productId: item.productId,
+        movementType: "return",
+        quantityDelta: item.quantity,
+        quantityBefore,
+        quantityAfter,
+        reason: `Cancelled order ${row.id}`,
+        actorLabel: "Customer cancellation",
+      });
     }
 
     if (verifiedPaymentIntentId) {
@@ -2002,12 +2015,25 @@ app.patch("/admin/orders/:id/status", async (c) => {
 
       const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
       for (const item of items) {
+        const [currentInventory] = await tx.select().from(inventory)
+          .where(eq(inventory.productId, item.productId)).limit(1);
+        const quantityBefore = currentInventory?.quantity ?? 0;
+        const quantityAfter = quantityBefore + item.quantity;
         await tx.insert(inventory)
-          .values({ productId: item.productId, quantity: item.quantity })
+          .values({ productId: item.productId, quantity: quantityAfter })
           .onConflictDoUpdate({
             target: inventory.productId,
-            set: { quantity: sql`${inventory.quantity} + ${item.quantity}` },
+            set: { quantity: quantityAfter },
           });
+        await tx.insert(inventoryMovements).values({
+          productId: item.productId,
+          movementType: "return",
+          quantityDelta: item.quantity,
+          quantityBefore,
+          quantityAfter,
+          reason: `Cancelled order ${row.id}`,
+          actorLabel: "Admin cancellation",
+        });
       }
 
       if (row.paymentMethod !== "cod") {
