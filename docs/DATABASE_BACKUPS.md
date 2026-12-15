@@ -8,7 +8,7 @@ Add these repository Actions secrets before running the workflow:
 
 | Secret | Value |
 | --- | --- |
-| `OMINO_DATABASE_URL` | PostgreSQL connection URL for the OMINO database |
+| `DATABASE_URL` | PostgreSQL connection URL for the OMINO database |
 | `OMINO_BACKUP_ENCRYPTION_KEY` | Base64-encoded 32-byte key |
 | `GOOGLE_DRIVE_CLIENT_ID` | OAuth client ID |
 | `GOOGLE_DRIVE_CLIENT_SECRET` | OAuth client secret |
