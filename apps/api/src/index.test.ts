@@ -662,6 +662,17 @@ describe("OMINO API endpoints", () => {
     const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
     assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === order.id));
 
+    const riderLogout = await app.request("/rider/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(riderLogout.status, 200);
+
+    const revokedRiderOrders = await app.request("/rider/orders", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(revokedRiderOrders.status, 401);
+
     await db.delete(riderSessions).where(eq(riderSessions.riderId, createdRider.id));
     await db.delete(riderAuthChallenges).where(eq(riderAuthChallenges.riderId, createdRider.id));
 
