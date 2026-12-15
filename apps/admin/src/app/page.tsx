@@ -74,6 +74,18 @@ type InventoryMovement = {
   createdAt: string;
 };
 
+type InventoryForecastPayload = {
+  lookbackDays: number;
+  targetCoverDays: number;
+  generatedAt: string;
+  products: {
+    productId: string; name: string; stock: number; soldLast30Days: number;
+    averageDailySales: number; daysRemaining: number | null; recommendedReorder: number;
+    status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy";
+  }[];
+  summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number };
+};
+
 type InventoryAnalyticsPayload = {
   movementCount: number;
   sold: number;
@@ -143,6 +155,9 @@ export default function AdminPage() {
   const [inventoryHistoryLoading, setInventoryHistoryLoading] = useState(false);
   const [inventoryHistoryError, setInventoryHistoryError] = useState<string | null>(null);
   const [inventoryAnalytics, setInventoryAnalytics] = useState<InventoryAnalyticsPayload | null>(null);
+  const [inventoryForecast, setInventoryForecast] = useState<InventoryForecastPayload | null>(null);
+  const [inventoryForecastLoading, setInventoryForecastLoading] = useState(false);
+  const [inventoryForecastError, setInventoryForecastError] = useState<string | null>(null);
   const [inventoryAnalyticsLoading, setInventoryAnalyticsLoading] = useState(false);
   const [inventoryAnalyticsError, setInventoryAnalyticsError] = useState<string | null>(null);
   const [showNewProd, setShowNewProd] = useState(false);
@@ -529,6 +544,23 @@ export default function AdminPage() {
   useEffect(() => {
     if (adminToken && tab === "products") void loadInventoryAnalytics();
   }, [adminToken, tab, loadInventoryAnalytics]);
+
+  const loadInventoryForecast = useCallback(async () => {
+    setInventoryForecastLoading(true);
+    setInventoryForecastError(null);
+    try {
+      const result = await adminFetch<InventoryForecastPayload>("/admin/inventory/forecast");
+      setInventoryForecast(result);
+    } catch (err) {
+      setInventoryForecastError(err instanceof Error ? err.message : "Could not load inventory forecast");
+    } finally {
+      setInventoryForecastLoading(false);
+    }
+  }, [adminFetch]);
+
+  useEffect(() => {
+    if (adminToken && tab === "products") void loadInventoryForecast();
+  }, [adminToken, tab, loadInventoryForecast]);
 
   const loadRefunds = useCallback(async () => {
     setRefundsLoading(true);
@@ -1246,7 +1278,32 @@ export default function AdminPage() {
             <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-extrabold text-[#14181F]">Inventory history</h3>
+                  <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div><h3 className="text-sm font-extrabold text-[#14181F]">Stock forecast & reorder planner</h3><p className="mt-1 text-[11px] text-[#7A8491]">Sales velocity over 30 days; reorder target is 14 days of projected demand.</p></div>
+                <button type="button" onClick={() => void loadInventoryForecast()} disabled={inventoryForecastLoading} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold disabled:opacity-50">Refresh forecast</button>
+              </div>
+              {inventoryForecastLoading ? <p className="text-xs text-[#7A8491]">Calculating stock forecast…</p> : inventoryForecastError ? <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{inventoryForecastError}</p> : null}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="rounded-xl bg-red-50 p-3"><div className="text-[10px] font-bold uppercase text-red-700">Out of stock</div><div className="mt-1 text-xl font-black text-red-800">{inventoryForecast?.summary.outOfStock ?? 0}</div></div>
+                <div className="rounded-xl bg-orange-50 p-3"><div className="text-[10px] font-bold uppercase text-orange-700">Critical · ≤3 days</div><div className="mt-1 text-xl font-black text-orange-800">{inventoryForecast?.summary.critical ?? 0}</div></div>
+                <div className="rounded-xl bg-amber-50 p-3"><div className="text-[10px] font-bold uppercase text-amber-700">Reorder · ≤7 days</div><div className="mt-1 text-xl font-black text-amber-800">{inventoryForecast?.summary.reorder ?? 0}</div></div>
+                <div className="rounded-xl bg-blue-50 p-3"><div className="text-[10px] font-bold uppercase text-blue-700">Suggested units</div><div className="mt-1 text-xl font-black text-blue-800">{inventoryForecast?.summary.recommendedUnits ?? 0}</div></div>
+              </div>
+              <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-[11px]">
+                <thead><tr className="border-b border-zinc-100 text-[10px] uppercase text-[#7A8491]"><th className="px-2 py-2">Product</th><th className="px-2 py-2">Stock</th><th className="px-2 py-2">Sold / 30d</th><th className="px-2 py-2">Daily avg.</th><th className="px-2 py-2">Days left</th><th className="px-2 py-2">Reorder qty.</th><th className="px-2 py-2">Status</th></tr></thead>
+                <tbody>
+                  {(inventoryForecast?.products ?? []).filter((item) => item.status !== "healthy").map((item) => {
+                    const statusLabel = item.status === "out_of_stock" ? "Out of stock" : item.status === "critical" ? "Critical" : item.status === "reorder" ? "Reorder now" : "Plan reorder";
+                    const statusClass = item.status === "out_of_stock" || item.status === "critical" ? "bg-red-50 text-red-700" : item.status === "reorder" ? "bg-amber-50 text-amber-800" : "bg-blue-50 text-blue-700";
+                    return <tr key={item.productId} className="border-b border-zinc-50"><td className="px-2 py-2 font-bold text-[#14181F]">{item.name}</td><td className="px-2 py-2">{item.stock}</td><td className="px-2 py-2">{item.soldLast30Days}</td><td className="px-2 py-2">{item.averageDailySales.toFixed(2)}</td><td className="px-2 py-2">{item.daysRemaining === null ? "—" : item.daysRemaining}</td><td className="px-2 py-2 font-black">{item.recommendedReorder}</td><td className="px-2 py-2"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${statusClass}`}>{statusLabel}</span></td></tr>;
+                  })}
+                  {(inventoryForecast?.products ?? []).every((item) => item.status === "healthy") && <tr><td colSpan={7} className="px-2 py-5 text-center text-[#7A8491]">No products currently need a reorder.</td></tr>}
+                </tbody>
+              </table></div>
+              <p className="text-[10px] text-[#7A8491]">Estimate only; no purchase order is created. Products with no sales in the last 30 days have no days-left estimate.</p>
+            </section>
+            <h3 className="text-sm font-extrabold text-[#14181F]">Inventory history</h3>
                   <p className="mt-1 text-[11px] text-[#7A8491]">Search and export the complete stock movement history.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
