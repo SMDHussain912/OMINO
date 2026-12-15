@@ -595,6 +595,30 @@ describe("OMINO API endpoints", () => {
     assert.equal(listedOrder?.status, "received");
     assert.equal(listedOrder?.items[0]?.quantityReceived, 8);
 
+    const supplierUpdateResponse = await app.request(`/admin/suppliers/${supplierPayload.supplier.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+      body: JSON.stringify({ name: "Updated Integration Supplier", contactName: "Warehouse Desk" }),
+    });
+    assert.equal(supplierUpdateResponse.status, 200);
+    const supplierUpdatePayload = await supplierUpdateResponse.json() as {
+      supplier: { name: string; contactName: string; isActive: boolean };
+    };
+    assert.equal(supplierUpdatePayload.supplier.name, "Updated Integration Supplier");
+    assert.equal(supplierUpdatePayload.supplier.contactName, "Warehouse Desk");
+    assert.equal(supplierUpdatePayload.supplier.isActive, true);
+
+    const supplierDeactivateResponse = await app.request(`/admin/suppliers/${supplierPayload.supplier.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+      body: JSON.stringify({ isActive: false }),
+    });
+    assert.equal(supplierDeactivateResponse.status, 200);
+    const supplierDeactivatePayload = await supplierDeactivateResponse.json() as {
+      supplier: { isActive: boolean };
+    };
+    assert.equal(supplierDeactivatePayload.supplier.isActive, false);
+
 
 
     await assert.rejects(
