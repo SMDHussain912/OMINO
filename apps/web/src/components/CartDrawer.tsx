@@ -764,7 +764,7 @@ export function CartDrawer({
               )}
 
               {!user ? (
-                <div className="rounded-2xl bg-white p-4 shadow-sm">
+                <div className="omino-fade-up rounded-2xl bg-white p-4 shadow-sm sm:p-5">
                   <h3 className="text-sm font-extrabold text-[#1F1F1F]">
                     Login to proceed
                   </h3>
@@ -773,7 +773,7 @@ export function CartDrawer({
                   </p>
 
                   {!otpSent ? (
-                    <form onSubmit={handleSendOtp} className="mt-3 flex gap-2">
+                    <form onSubmit={handleSendOtp} className="omino-fade-up mt-3 flex flex-col gap-2 sm:flex-row">
                       <input
                         type="tel"
                         maxLength={10}
@@ -782,18 +782,18 @@ export function CartDrawer({
                           setPhone(e.target.value.replace(/\D/g, ""))
                         }
                         placeholder="9876543210"
-                        className="flex-1 rounded-xl border border-zinc-300 px-3 py-2 text-sm focus:border-[#0C831F] focus:outline-none"
+                        className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3 py-3 text-sm focus:border-[#0C831F] focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={authBusy || phone.length !== 10}
-                        className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#096b19] disabled:opacity-50"
+                        className="rounded-xl bg-[#0C831F] px-5 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#096b19] disabled:opacity-50 sm:py-2"
                       >
                         {authBusy ? "Sending..." : "Continue"}
                       </button>
                     </form>
                   ) : (
-                    <form onSubmit={handleVerifyOtp} className="mt-3 space-y-2">
+                    <form onSubmit={handleVerifyOtp} className="omino-fade-up mt-3 space-y-2">
                       {otpChannel && otpChannel !== "unconfigured" && (
                         <p className="text-[11px] font-semibold text-[#0C831F]">
                           Verification code sent via{" "}
