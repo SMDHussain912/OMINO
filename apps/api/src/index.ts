@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
-import { and, desc, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
@@ -46,6 +46,10 @@ import {
   coupons,
   customRequests,
   inventory,
+  inventoryMovements,
+  suppliers,
+  purchaseOrders,
+  purchaseOrderItems,
   notifications,
   orderItems,
   orders,
@@ -264,31 +268,41 @@ function toAddress(row: typeof addresses.$inferSelect): Address {
   };
 }
 
-async function serializeOrder(orderId: string): Promise<Order | null> {
-  const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+async function serializeOrder(
+  orderId: string,
+  existingOrder?: typeof orders.$inferSelect,
+): Promise<Order | null> {
+  const order =
+    existingOrder ??
+    (await db.select().from(orders).where(eq(orders.id, orderId)).limit(1))[0];
   if (!order) return null;
-  const [address] = await db
-    .select()
-    .from(addresses)
-    .where(eq(addresses.id, order.addressId))
-    .limit(1);
-  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, order.id));
-  let assignedRider: { name: string; phone: string; vehicle: string; rating: string } | null = null;
-  if (order.assignedRiderId) {
-    const [r] = await db
+  // These records are independent once the order is loaded. Fetch them
+  // together so order serialization does not add avoidable database latency.
+  const [addressRows, items, riderRows] = await Promise.all([
+    db
       .select()
-      .from(riders)
-      .where(eq(riders.id, order.assignedRiderId))
-      .limit(1);
-    if (r) {
-      assignedRider = {
-        name: r.name,
-        phone: r.phone,
-        vehicle: r.vehicle,
-        rating: r.rating,
-      };
-    }
-  }
+      .from(addresses)
+      .where(eq(addresses.id, order.addressId))
+      .limit(1),
+    db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
+    order.assignedRiderId
+      ? db
+          .select()
+          .from(riders)
+          .where(eq(riders.id, order.assignedRiderId))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+  const address = addressRows[0];
+  const rider = riderRows[0];
+  const assignedRider = rider
+    ? {
+        name: rider.name,
+        phone: rider.phone,
+        vehicle: rider.vehicle,
+        rating: rider.rating,
+      }
+    : null;
   const status = statusFromAge(
     order.createdAt,
     new Date(),
@@ -1236,7 +1250,20 @@ app.post("/orders", async (c) => {
             gte(inventory.quantity, item.quantity),
           ),
         )
-        .returning({ productId: inventory.productId });
+        .returning({ quantity: inventory.quantity });
+
+      if (updatedInventory.length) {
+        const quantityAfter = updatedInventory[0].quantity;
+        await tx.insert(inventoryMovements).values({
+          productId: item.product.id,
+          movementType: "sale",
+          quantityDelta: -item.quantity,
+          quantityBefore: quantityAfter + item.quantity,
+          quantityAfter,
+          reason: `Order ${order.id}`,
+          actorLabel: "Checkout",
+        });
+      }
 
       if (!updatedInventory.length) {
         throw Object.assign(new Error(`${item.product.name} is out of stock`), {
@@ -1373,12 +1400,25 @@ app.post("/orders/:id/cancel", async (c) => {
       .from(orderItems)
       .where(eq(orderItems.orderId, row.id));
     for (const item of items) {
+      const [currentInventory] = await tx.select().from(inventory)
+        .where(eq(inventory.productId, item.productId)).limit(1);
+      const quantityBefore = currentInventory?.quantity ?? 0;
+      const quantityAfter = quantityBefore + item.quantity;
       await tx.insert(inventory)
-        .values({ productId: item.productId, quantity: item.quantity })
+        .values({ productId: item.productId, quantity: quantityAfter })
         .onConflictDoUpdate({
           target: inventory.productId,
-          set: { quantity: sql`${inventory.quantity} + ${item.quantity}` },
+          set: { quantity: quantityAfter },
         });
+      await tx.insert(inventoryMovements).values({
+        productId: item.productId,
+        movementType: "return",
+        quantityDelta: item.quantity,
+        quantityBefore,
+        quantityAfter,
+        reason: `Cancelled order ${row.id}`,
+        actorLabel: "Customer cancellation",
+      });
     }
 
     if (verifiedPaymentIntentId) {
@@ -1600,9 +1640,460 @@ app.get("/admin/auth/me", async (c) => {
   return c.json({ admin });
 });
 
+app.get("/admin/inventory/movements", async (c) => {
+  await requireAdmin(c);
+  const fromValue = c.req.query("from");
+  const toValue = c.req.query("to");
+  const type = c.req.query("type") ?? "all";
+  const search = c.req.query("search")?.trim();
+  const allowedTypes = new Set(["all", "restock", "adjustment", "sale", "return"]);
+  if (!allowedTypes.has(type)) return c.json({ error: "Invalid movement type" }, 400);
+
+  const conditions = [];
+  if (fromValue) {
+    const from = new Date(`${fromValue}T00:00:00.000Z`);
+    if (Number.isNaN(from.getTime())) return c.json({ error: "Invalid from date" }, 400);
+    conditions.push(gte(inventoryMovements.createdAt, from));
+  }
+  if (toValue) {
+    const to = new Date(`${toValue}T23:59:59.999Z`);
+    if (Number.isNaN(to.getTime())) return c.json({ error: "Invalid to date" }, 400);
+    conditions.push(lte(inventoryMovements.createdAt, to));
+  }
+  if (type !== "all") conditions.push(eq(inventoryMovements.movementType, type));
+  if (search) {
+    const pattern = `%${search}%`;
+    conditions.push(or(
+      ilike(products.name, pattern),
+      ilike(inventoryMovements.reason, pattern),
+      ilike(inventoryMovements.actorLabel, pattern),
+    )!);
+  }
+
+  const where = conditions.length ? and(...conditions) : undefined;
+  const parsedLimit = Number(c.req.query("limit") ?? 100);
+  const parsedOffset = Number(c.req.query("offset") ?? 0);
+  const limit = Number.isFinite(parsedLimit) ? Math.min(500, Math.max(1, Math.floor(parsedLimit))) : 100;
+  const offset = Number.isFinite(parsedOffset) ? Math.max(0, Math.floor(parsedOffset)) : 0;
+
+  const [rows, countRows] = await Promise.all([
+    db.select({
+      id: inventoryMovements.id,
+      productId: inventoryMovements.productId,
+      productName: products.name,
+      movementType: inventoryMovements.movementType,
+      quantityDelta: inventoryMovements.quantityDelta,
+      quantityBefore: inventoryMovements.quantityBefore,
+      quantityAfter: inventoryMovements.quantityAfter,
+      reason: inventoryMovements.reason,
+      actorLabel: inventoryMovements.actorLabel,
+      createdAt: inventoryMovements.createdAt,
+    }).from(inventoryMovements)
+      .innerJoin(products, eq(inventoryMovements.productId, products.id))
+      .where(where)
+      .orderBy(desc(inventoryMovements.createdAt))
+      .limit(limit)
+      .offset(offset),
+    db.select({ total: sql<number>`count(*)::int` })
+      .from(inventoryMovements)
+      .innerJoin(products, eq(inventoryMovements.productId, products.id))
+      .where(where),
+  ]);
+
+  return c.json({
+    movements: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+    total: countRows[0]?.total ?? 0,
+    limit,
+    offset,
+  });
+});
+
+app.get("/admin/inventory/analytics", async (c) => {
+  await requireAdmin(c);
+  const fromValue = c.req.query("from");
+  const toValue = c.req.query("to");
+  const conditions = [];
+  if (fromValue) {
+    const from = new Date(`${fromValue}T00:00:00.000Z`);
+    if (Number.isNaN(from.getTime())) return c.json({ error: "Invalid from date" }, 400);
+    conditions.push(gte(inventoryMovements.createdAt, from));
+  }
+  if (toValue) {
+    const to = new Date(`${toValue}T23:59:59.999Z`);
+    if (Number.isNaN(to.getTime())) return c.json({ error: "Invalid to date" }, 400);
+    conditions.push(lte(inventoryMovements.createdAt, to));
+  }
+  const where = conditions.length ? and(...conditions) : undefined;
+
+  const [totalsRows, dailyRows, sellingRows, restockRows] = await Promise.all([
+    db.select({
+      movementCount: sql<number>`count(*)::int`,
+      sold: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'sale' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
+      restocked: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'restock' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
+      returned: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'return' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
+      adjustmentCount: sql<number>`count(*) filter (where ${inventoryMovements.movementType} = 'adjustment')::int`,
+      adjustmentUnits: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'adjustment' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
+    }).from(inventoryMovements).where(where),
+    db.select({
+      date: sql<string>`to_char(date_trunc('day', ${inventoryMovements.createdAt}), 'YYYY-MM-DD')`,
+      sold: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'sale' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
+      restocked: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'restock' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
+    }).from(inventoryMovements).where(where)
+      .groupBy(sql`date_trunc('day', ${inventoryMovements.createdAt})`)
+      .orderBy(desc(sql`date_trunc('day', ${inventoryMovements.createdAt})`))
+      .limit(30),
+    db.select({
+      name: products.name,
+      quantity: sql<number>`sum(abs(${inventoryMovements.quantityDelta}))::int`,
+    }).from(inventoryMovements)
+      .innerJoin(products, eq(inventoryMovements.productId, products.id))
+      .where(where ? and(where, eq(inventoryMovements.movementType, "sale")) : eq(inventoryMovements.movementType, "sale"))
+      .groupBy(products.id, products.name)
+      .orderBy(sql`sum(abs(${inventoryMovements.quantityDelta})) desc`)
+      .limit(5),
+    db.select({
+      name: products.name,
+      quantity: sql<number>`sum(greatest(${inventoryMovements.quantityDelta}, 0))::int`,
+    }).from(inventoryMovements)
+      .innerJoin(products, eq(inventoryMovements.productId, products.id))
+      .where(where ? and(where, eq(inventoryMovements.movementType, "restock")) : eq(inventoryMovements.movementType, "restock"))
+      .groupBy(products.id, products.name)
+      .orderBy(sql`sum(greatest(${inventoryMovements.quantityDelta}, 0)) desc`)
+      .limit(5),
+  ]);
+
+  return c.json({
+    ...totalsRows[0],
+    daily: dailyRows,
+    topSelling: sellingRows,
+    topRestocked: restockRows,
+  });
+});
+
+app.get("/admin/procurement", async (c) => {
+  await requireAdmin(c);
+  const [supplierRows, orderRows, itemRows] = await Promise.all([
+    db.select().from(suppliers).orderBy(desc(suppliers.createdAt)),
+    db.select({
+      id: purchaseOrders.id,
+      supplierId: purchaseOrders.supplierId,
+      supplierName: suppliers.name,
+      status: purchaseOrders.status,
+      reference: purchaseOrders.reference,
+      notes: purchaseOrders.notes,
+      totalCostPaise: purchaseOrders.totalCostPaise,
+      createdAt: purchaseOrders.createdAt,
+      updatedAt: purchaseOrders.updatedAt,
+      receivedAt: purchaseOrders.receivedAt,
+    }).from(purchaseOrders)
+      .innerJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
+      .orderBy(desc(purchaseOrders.createdAt)),
+    db.select({
+      id: purchaseOrderItems.id,
+      purchaseOrderId: purchaseOrderItems.purchaseOrderId,
+      productId: purchaseOrderItems.productId,
+      productName: products.name,
+      unit: products.unit,
+      quantityOrdered: purchaseOrderItems.quantityOrdered,
+      quantityReceived: purchaseOrderItems.quantityReceived,
+      unitCostPaise: purchaseOrderItems.unitCostPaise,
+    }).from(purchaseOrderItems)
+      .innerJoin(products, eq(purchaseOrderItems.productId, products.id)),
+  ]);
+  const itemsByOrder = new Map<string, typeof itemRows>();
+  for (const item of itemRows) {
+    const existing = itemsByOrder.get(item.purchaseOrderId) ?? [];
+    existing.push(item);
+    itemsByOrder.set(item.purchaseOrderId, existing);
+  }
+  return c.json({
+    suppliers: supplierRows,
+    purchaseOrders: orderRows.map((order) => ({
+      ...order,
+      createdAt: order.createdAt.toISOString(),
+      updatedAt: order.updatedAt.toISOString(),
+      receivedAt: order.receivedAt?.toISOString() ?? null,
+      items: itemsByOrder.get(order.id) ?? [],
+    })),
+  });
+});
+
+app.post("/admin/suppliers", async (c) => {
+  await requireAdmin(c);
+  const body = await c.req.json<{
+    name?: string; contactName?: string; phone?: string; email?: string;
+    address?: string; notes?: string;
+  }>();
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 160) return c.json({ error: "Supplier name is required (max 160 characters)" }, 400);
+  const [supplier] = await db.insert(suppliers).values({
+    name,
+    contactName: typeof body.contactName === "string" ? body.contactName.trim().slice(0, 160) : "",
+    phone: typeof body.phone === "string" ? body.phone.trim().slice(0, 40) : "",
+    email: typeof body.email === "string" ? body.email.trim().slice(0, 160) : "",
+    address: typeof body.address === "string" ? body.address.trim().slice(0, 500) : "",
+    notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : "",
+  }).returning();
+  return c.json({ supplier }, 201);
+});
+
+app.patch("/admin/suppliers/:id", async (c) => {
+  await requireAdmin(c);
+  const body = await c.req.json<{
+    name?: string; contactName?: string; phone?: string; email?: string;
+    address?: string; notes?: string; isActive?: boolean;
+  }>();
+  const values: Partial<typeof suppliers.$inferInsert> = {};
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 160) {
+      return c.json({ error: "Supplier name is required (max 160 characters)" }, 400);
+    }
+    values.name = body.name.trim();
+  }
+  const fields = [
+    ["contactName", 160], ["phone", 40], ["email", 160],
+    ["address", 500], ["notes", 1000],
+  ] as const;
+  for (const [field, maxLength] of fields) {
+    const value = body[field];
+    if (value !== undefined) {
+      if (typeof value !== "string") return c.json({ error: `Supplier ${field} must be text` }, 400);
+      values[field] = value.trim().slice(0, maxLength);
+    }
+  }
+  if (body.isActive !== undefined) {
+    if (typeof body.isActive !== "boolean") return c.json({ error: "isActive must be a boolean" }, 400);
+    values.isActive = body.isActive;
+  }
+  if (Object.keys(values).length === 0) return c.json({ error: "Provide at least one supplier field to update" }, 400);
+  const [supplier] = await db.update(suppliers).set(values)
+    .where(eq(suppliers.id, c.req.param("id"))).returning();
+  if (!supplier) return c.json({ error: "Supplier not found" }, 404);
+  return c.json({ supplier });
+});
+
+app.post("/admin/purchase-orders", async (c) => {
+  await requireAdmin(c);
+  const body = await c.req.json<{
+    supplierId?: string; reference?: string; notes?: string;
+    items?: { productId?: string; quantity?: number; unitCostPaise?: number }[];
+  }>();
+  if (typeof body.supplierId !== "string" || !Array.isArray(body.items) ||
+      body.items.length < 1 || body.items.length > 200) {
+    return c.json({ error: "Choose a supplier and add 1–200 product lines" }, 400);
+  }
+  const lines = body.items.map((item) => ({
+    productId: item.productId,
+    quantity: item.quantity,
+    unitCostPaise: item.unitCostPaise,
+  }));
+  if (lines.some((item) =>
+    typeof item.productId !== "string" ||
+    !Number.isSafeInteger(item.quantity) || (item.quantity ?? 0) <= 0 ||
+    !Number.isSafeInteger(item.unitCostPaise) || (item.unitCostPaise ?? -1) < 0
+  )) return c.json({ error: "Each line needs a product, positive whole quantity and non-negative unit cost" }, 400);
+  if (new Set(lines.map((item) => item.productId)).size !== lines.length) {
+    return c.json({ error: "A product can only appear once in a purchase order" }, 400);
+  }
+  const totalCostPaise = lines.reduce((sum, item) => sum + (item.quantity! * item.unitCostPaise!), 0);
+  if (!Number.isSafeInteger(totalCostPaise)) return c.json({ error: "Purchase order total is too large" }, 400);
+
+  const created = await db.transaction(async (tx) => {
+    const [supplier] = await tx.select({ id: suppliers.id }).from(suppliers)
+      .where(and(eq(suppliers.id, body.supplierId!), eq(suppliers.isActive, true))).limit(1);
+    if (!supplier) throw Object.assign(new Error("Supplier not found or inactive"), { status: 404 });
+    const productIds = lines.map((item) => item.productId!);
+    const foundProducts = await tx.select({ id: products.id }).from(products)
+      .where(sql`${products.id} in (${sql.join(productIds.map((value) => sql`${value}::uuid`), sql`, `)})`);
+    if (foundProducts.length !== productIds.length) {
+      throw Object.assign(new Error("One or more products were not found"), { status: 400 });
+    }
+    const [purchaseOrder] = await tx.insert(purchaseOrders).values({
+      supplierId: supplier.id,
+      reference: typeof body.reference === "string" ? body.reference.trim().slice(0, 120) : "",
+      notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : "",
+      totalCostPaise,
+      status: "ordered",
+    }).returning();
+    const createdItems = await tx.insert(purchaseOrderItems).values(lines.map((item) => ({
+      purchaseOrderId: purchaseOrder.id,
+      productId: item.productId!,
+      quantityOrdered: item.quantity!,
+      unitCostPaise: item.unitCostPaise!,
+    }))).returning();
+    return { purchaseOrder, items: createdItems };
+  });
+  return c.json(created, 201);
+});
+
+app.post("/admin/purchase-orders/:id/receive", async (c) => {
+  await requireAdmin(c);
+  const body = await c.req.json<{ items?: { itemId?: string; quantity?: number }[] }>();
+  if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 200 ||
+      body.items.some((item) => typeof item.itemId !== "string" ||
+        !Number.isSafeInteger(item.quantity) || (item.quantity ?? 0) <= 0) ||
+      new Set(body.items.map((item) => item.itemId)).size !== body.items.length) {
+    return c.json({ error: "Provide unique purchase-order lines with positive whole received quantities" }, 400);
+  }
+
+  const result = await db.transaction(async (tx) => {
+    const [purchaseOrder] = await tx.select().from(purchaseOrders)
+      .where(eq(purchaseOrders.id, c.req.param("id"))).for("update").limit(1);
+    if (!purchaseOrder) throw Object.assign(new Error("Purchase order not found"), { status: 404 });
+    if (purchaseOrder.status === "received" || purchaseOrder.status === "cancelled") {
+      throw Object.assign(new Error("This purchase order can no longer receive stock"), { status: 409 });
+    }
+
+    const receivedLines: { itemId: string; quantity: number; productName: string }[] = [];
+    for (const input of body.items!) {
+      const [line] = await tx.select({
+        id: purchaseOrderItems.id,
+        productId: purchaseOrderItems.productId,
+        quantityOrdered: purchaseOrderItems.quantityOrdered,
+        quantityReceived: purchaseOrderItems.quantityReceived,
+        productName: products.name,
+      }).from(purchaseOrderItems)
+        .innerJoin(products, eq(purchaseOrderItems.productId, products.id))
+        .where(and(
+          eq(purchaseOrderItems.id, input.itemId!),
+          eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id),
+        )).for("update").limit(1);
+      if (!line) throw Object.assign(new Error("Purchase-order item not found"), { status: 404 });
+      const quantity = input.quantity!;
+      if (line.quantityReceived + quantity > line.quantityOrdered) {
+        throw Object.assign(new Error(`Cannot receive more than ordered for ${line.productName}`), { status: 400 });
+      }
+      const [stockRow] = await tx.select({ quantity: inventory.quantity })
+        .from(inventory).where(eq(inventory.productId, line.productId)).for("update").limit(1);
+      if (!stockRow) throw Object.assign(new Error(`Inventory row missing for ${line.productName}`), { status: 409 });
+      const before = stockRow.quantity;
+      const after = before + quantity;
+      await tx.update(inventory).set({ quantity: after }).where(eq(inventory.productId, line.productId));
+      await tx.update(purchaseOrderItems).set({
+        quantityReceived: line.quantityReceived + quantity,
+      }).where(eq(purchaseOrderItems.id, line.id));
+      await tx.insert(inventoryMovements).values({
+        productId: line.productId,
+        movementType: "restock",
+        quantityDelta: quantity,
+        quantityBefore: before,
+        quantityAfter: after,
+        reason: `Purchase order ${purchaseOrder.id} received`,
+        actorLabel: "Admin · Purchase receiving",
+      });
+      receivedLines.push({ itemId: line.id, quantity, productName: line.productName });
+    }
+
+    const allLines = await tx.select({
+      quantityOrdered: purchaseOrderItems.quantityOrdered,
+      quantityReceived: purchaseOrderItems.quantityReceived,
+    }).from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id));
+    const fullyReceived = allLines.every((line) => line.quantityReceived >= line.quantityOrdered);
+    const hasReceived = allLines.some((line) => line.quantityReceived > 0);
+    const [updated] = await tx.update(purchaseOrders).set({
+      status: fullyReceived ? "received" : hasReceived ? "partially_received" : "ordered",
+      updatedAt: new Date(),
+      ...(fullyReceived ? { receivedAt: new Date() } : {}),
+    }).where(eq(purchaseOrders.id, purchaseOrder.id)).returning();
+    return { purchaseOrder: updated, receivedLines };
+  });
+  return c.json(result);
+});
+
+app.post("/admin/purchase-orders/:id/cancel", async (c) => {
+  await requireAdmin(c);
+  const result = await db.transaction(async (tx) => {
+    const [purchaseOrder] = await tx.select().from(purchaseOrders)
+      .where(eq(purchaseOrders.id, c.req.param("id"))).for("update").limit(1);
+    if (!purchaseOrder) throw Object.assign(new Error("Purchase order not found"), { status: 404 });
+    if (purchaseOrder.status === "received" || purchaseOrder.status === "cancelled") {
+      throw Object.assign(new Error("Only open or partially received purchase orders can be cancelled"), { status: 409 });
+    }
+    const lines = await tx.select({
+      quantityOrdered: purchaseOrderItems.quantityOrdered,
+      quantityReceived: purchaseOrderItems.quantityReceived,
+    }).from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id));
+    if (!lines.length) throw Object.assign(new Error("Purchase order has no items"), { status: 409 });
+    const outstandingUnits = lines.reduce(
+      (sum, line) => sum + line.quantityOrdered - line.quantityReceived, 0,
+    );
+    const [updated] = await tx.update(purchaseOrders).set({
+      status: "cancelled",
+      updatedAt: new Date(),
+    }).where(eq(purchaseOrders.id, purchaseOrder.id)).returning();
+    return { purchaseOrder: updated, outstandingUnits, receivedUnits: lines.reduce((sum, line) => sum + line.quantityReceived, 0) };
+  });
+  return c.json(result);
+});
+
+app.get("/admin/inventory/forecast", async (c) => {
+  await requireAdmin(c);
+  const lookbackDays = 30;
+  const targetCoverDays = 14;
+  const since = new Date(Date.now() - lookbackDays * 24 * 60 * 60_000);
+
+  const rows = await db.select({
+    productId: products.id,
+    name: products.name,
+    stock: sql<number>`coalesce(${inventory.quantity}, 0)::int`,
+    soldUnits: sql<number>`coalesce(sum(abs(${inventoryMovements.quantityDelta})), 0)::int`,
+  }).from(products)
+    .leftJoin(inventory, eq(inventory.productId, products.id))
+    .leftJoin(inventoryMovements, and(
+      eq(inventoryMovements.productId, products.id),
+      eq(inventoryMovements.movementType, "sale"),
+      gte(inventoryMovements.createdAt, since),
+    ))
+    .groupBy(products.id, products.name, inventory.quantity)
+    .orderBy(desc(sql`coalesce(sum(abs(${inventoryMovements.quantityDelta})), 0)`));
+
+  const forecast = rows.map((row) => {
+    const averageDailySales = row.soldUnits / lookbackDays;
+    const daysRemaining = averageDailySales > 0
+      ? Math.floor(row.stock / averageDailySales)
+      : null;
+    const recommendedReorder = Math.max(
+      0,
+      Math.ceil(averageDailySales * targetCoverDays) - row.stock,
+    );
+    const status = row.stock <= 0
+      ? "out_of_stock"
+      : daysRemaining !== null && daysRemaining <= 3
+        ? "critical"
+        : daysRemaining !== null && daysRemaining <= 7
+          ? "reorder"
+          : recommendedReorder > 0
+            ? "plan"
+            : "healthy";
+    return {
+      productId: row.productId,
+      name: row.name,
+      stock: row.stock,
+      soldLast30Days: row.soldUnits,
+      averageDailySales: Number(averageDailySales.toFixed(2)),
+      daysRemaining,
+      recommendedReorder,
+      status,
+    };
+  });
+
+  return c.json({
+    lookbackDays,
+    targetCoverDays,
+    generatedAt: new Date().toISOString(),
+    products: forecast,
+    summary: {
+      outOfStock: forecast.filter((item) => item.status === "out_of_stock").length,
+      critical: forecast.filter((item) => item.status === "critical").length,
+      reorder: forecast.filter((item) => item.status === "reorder").length,
+      recommendedUnits: forecast.reduce((sum, item) => sum + item.recommendedReorder, 0),
+    },
+  });
+});
+
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
-  const [allProducts, orderRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows] =
+  const [allProducts, orderRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
     await Promise.all([
       listProducts(),
       db.select().from(orders).orderBy(desc(orders.createdAt)),
@@ -1612,18 +2103,35 @@ app.get("/admin/overview", async (c) => {
       db.select().from(coupons).orderBy(desc(coupons.createdAt)),
       db.select().from(supportClaims).orderBy(desc(supportClaims.createdAt)),
       db.select().from(riders).orderBy(desc(riders.createdAt)),
+      db.select({
+        id: inventoryMovements.id,
+        productId: inventoryMovements.productId,
+        productName: products.name,
+        movementType: inventoryMovements.movementType,
+        quantityDelta: inventoryMovements.quantityDelta,
+        quantityBefore: inventoryMovements.quantityBefore,
+        quantityAfter: inventoryMovements.quantityAfter,
+        reason: inventoryMovements.reason,
+        actorLabel: inventoryMovements.actorLabel,
+        createdAt: inventoryMovements.createdAt,
+      }).from(inventoryMovements)
+        .innerJoin(products, eq(inventoryMovements.productId, products.id))
+        .orderBy(desc(inventoryMovements.createdAt))
+        .limit(100),
     ]);
 
-  const serializedOrders: AdminOrder[] = [];
-  for (const row of orderRows) {
-    const order = await serializeOrder(row.id);
-    if (!order) continue;
-    serializedOrders.push({
+  // Serialize independent orders concurrently and reuse the rows already
+  // fetched above. This avoids both a sequential N+1 waterfall and a
+  // redundant order lookup for every row.
+  const serializedOrders = (
+    await Promise.all(orderRows.map((row) => serializeOrder(row.id, row)))
+  )
+    .filter((order): order is Order => order !== null)
+    .map((order): AdminOrder => ({
       ...order,
       customerPhone: "Private",
       customerName: null,
-    });
-  }
+    }));
 
   const revenuePaise = serializedOrders
     .filter((o) => o.status !== "cancelled")
@@ -1643,6 +2151,10 @@ app.get("/admin/overview", async (c) => {
       serviceAreasCount: areaRows.length,
     },
     products: allProducts,
+    inventoryMovements: movementRows.map((movement) => ({
+      ...movement,
+      createdAt: movement.createdAt.toISOString(),
+    })),
     orders: serializedOrders,
     categories: cats,
     banners: bannerRows,
@@ -1802,7 +2314,7 @@ app.post("/admin/products/bulk", async (c) => {
 });
 
 app.patch("/admin/products/:id", async (c) => {
-  await requireAdmin(c);
+  const admin = await requireAdmin(c);
   const productId = c.req.param("id");
   const body = adminProductPatchSchema.parse(await c.req.json());
   const existing = await getProduct(productId);
@@ -1835,13 +2347,30 @@ app.patch("/admin/products/:id", async (c) => {
       .where(eq(products.id, productId));
   }
 
-  if (body.stock !== undefined) {
-    await db.insert(inventory)
-      .values({ productId, quantity: body.stock })
-      .onConflictDoUpdate({
-        target: inventory.productId,
-        set: { quantity: body.stock },
-      });
+  const stock = body.stock;
+  if (stock !== undefined) {
+    await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(inventory)
+        .where(eq(inventory.productId, productId)).limit(1);
+      const previousQuantity = current?.quantity ?? 0;
+      await tx.insert(inventory)
+        .values({ productId, quantity: stock })
+        .onConflictDoUpdate({
+          target: inventory.productId,
+          set: { quantity: stock },
+        });
+      if (previousQuantity !== stock) {
+        await tx.insert(inventoryMovements).values({
+          productId,
+          movementType: stock > previousQuantity ? "restock" : "adjustment",
+          quantityDelta: stock - previousQuantity,
+          quantityBefore: previousQuantity,
+          quantityAfter: stock,
+          reason: stock > previousQuantity ? "Admin stock increase" : "Admin stock adjustment",
+          actorLabel: admin?.name ?? "Admin",
+        });
+      }
+    });
   }
 
   return c.json({ product: await getProduct(productId) });
@@ -1940,12 +2469,25 @@ app.patch("/admin/orders/:id/status", async (c) => {
 
       const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
       for (const item of items) {
+        const [currentInventory] = await tx.select().from(inventory)
+          .where(eq(inventory.productId, item.productId)).limit(1);
+        const quantityBefore = currentInventory?.quantity ?? 0;
+        const quantityAfter = quantityBefore + item.quantity;
         await tx.insert(inventory)
-          .values({ productId: item.productId, quantity: item.quantity })
+          .values({ productId: item.productId, quantity: quantityAfter })
           .onConflictDoUpdate({
             target: inventory.productId,
-            set: { quantity: sql`${inventory.quantity} + ${item.quantity}` },
+            set: { quantity: quantityAfter },
           });
+        await tx.insert(inventoryMovements).values({
+          productId: item.productId,
+          movementType: "return",
+          quantityDelta: item.quantity,
+          quantityBefore,
+          quantityAfter,
+          reason: `Cancelled order ${row.id}`,
+          actorLabel: "Admin cancellation",
+        });
       }
 
       if (row.paymentMethod !== "cod") {

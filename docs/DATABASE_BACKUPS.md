@@ -48,7 +48,7 @@ The decrypt script authenticates the AES-256-GCM tag before writing plaintext an
 pg_restore --dbname="$DATABASE_URL" --no-owner --no-privileges omino-restore.dump
 ```
 
-A restore should first be tested against a separate staging database. Keep the encryption key and database credentials out of shell history and logs.
+A restore should first be tested against a separate staging database. Keep the encryption key and database credentials out of shell history and logs. CI also runs `scripts/backup-restore-drill.mjs`: it creates isolated temporary PostgreSQL databases, writes sample rows, dumps and encrypts the source database, decrypts the backup with the production decryption script, restores it into the separate target database, and verifies the restored rows. The drill uses a generated test key and never connects to the production database.
 
 ## Security and current limits
 
@@ -57,4 +57,29 @@ A restore should first be tested against a separate staging database. Keep the e
 - Transport: HTTPS to Google OAuth and Drive APIs; use a PostgreSQL provider connection URL with TLS enabled.
 - The backup includes PostgreSQL data and schema in PostgreSQL custom dump format. It does not include Google Drive product-image objects themselves; those remain separate Drive assets referenced by database IDs.
 - This workflow does not configure Supabase. The currently deployed Render API was previously connected to Neon, not an OMINO Supabase project. Do not point it at another project's database.
-- Automatic Drive retention/deletion and automated restore drills are not enabled yet. Keep the Drive folder private and maintain an independent copy of the encryption key.
+- Automatic Drive retention/deletion is not enabled. The CI restore drill validates the dump/encryption/decryption/restore path against temporary test databases; it does not validate live Google Drive credentials or restore production data. Keep the Drive folder private and maintain an independent copy of the encryption key.
+
+
+## Backup retention audit (dry run)
+
+Run the retention audit manually from the repository root:
+
+```bash
+GOOGLE_DRIVE_BACKUP_FOLDER_ID='your-folder-id' \\
+GOOGLE_DRIVE_CLIENT_ID='your-client-id' \\
+GOOGLE_DRIVE_CLIENT_SECRET='your-client-secret' \\
+GOOGLE_DRIVE_REFRESH_TOKEN='your-refresh-token' \\
+node scripts/backup-retention-audit.mjs
+```
+
+The audit lists only encrypted OMINO backup-shaped files in the configured folder. Its default policy marks files older than 30 days as candidates while always protecting the newest 7 valid backups. Override the policy with `OMINO_BACKUP_RETENTION_DAYS` and `OMINO_BACKUP_MINIMUM_KEEP`. It paginates Drive results and skips malformed dates, trashed files, and unrelated files. **This is intentionally report-only: the script contains no Drive delete request and cannot delete backups.** CI tests the selection rules using synthetic metadata; it does not access live Drive data. Review actual Drive inventory and restore health before any future deletion feature is designed.
+
+
+## Automated Drive backup health verification
+
+The **OMINO Backup Health Check** workflow runs daily at 21:00 UTC (02:30 IST), 30 minutes after the scheduled backup, and can be run manually. It checks that the newest encrypted backup in the configured folder is no older than 36 hours, downloads it to an isolated temporary directory, compares the downloaded byte size and MD5 transfer checksum with Drive metadata, authenticates and decrypts it using AES-256-GCM, and asks PostgreSQL 16 `pg_restore --list` to inspect the archive, then restores it into a fresh, isolated PostgreSQL 16 service database and verifies that user tables exist. The temporary database and downloaded/decrypted files are removed after the check. The workflow never connects to or modifies the production database. It requires the same Google Drive OAuth secrets, folder ID, and encryption key as the backup workflow. A failed check marks the workflow failed; it does not automatically delete or modify any Drive file or database.
+
+
+## Failure notifications and recovery
+
+The health-check workflow has permission to open or update one deduplicated GitHub issue titled **[Backup Alert] OMINO Drive backup health check failed** when verification fails. A later successful verification comments on and closes that alert. GitHub repository notifications can deliver the issue alert according to the repository owner's notification settings. The notification uses the workflow's built-in GitHub token; no additional PAT or external messaging secret is required. Keep GitHub Actions and repository issue notifications enabled for the account responsible for operations.
