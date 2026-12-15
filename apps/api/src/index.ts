@@ -2624,7 +2624,7 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
-const port = Number(process.env.API_PORT ?? 4000);
+const port = Number(process.env.PORT ?? process.env.API_PORT ?? 4000);
 if (process.env.NODE_ENV !== "test") {
   serve({ fetch: app.fetch, port }, () => {
     console.log(`OMINO API on http://127.0.0.1:${port}`);
