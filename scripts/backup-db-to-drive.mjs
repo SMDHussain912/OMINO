@@ -72,11 +72,11 @@ async function main() {
     }));
     const boundary = `omino_backup_${randomBytes(18).toString("hex")}`;
     const prefix = Buffer.concat([
-      Buffer.from(`--${boundary}\\r\nContent-Type: application/json; charset=UTF-8\\r\n\\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`),
       metadata,
-      Buffer.from(`\\r\n--${boundary}\\r\nContent-Type: application/octet-stream\\r\n\\r\n`),
+      Buffer.from(`\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`),
     ]);
-    const suffix = Buffer.from(`\\r\n--${boundary}--`);
+    const suffix = Buffer.from(`\r\n--${boundary}--`);
     const fileSize = (await stat(encryptedPath)).size;
     const body = Readable.from([prefix, createReadStream(encryptedPath), suffix]);
     const token = await getDriveToken();
