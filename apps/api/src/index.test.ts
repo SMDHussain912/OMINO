@@ -582,6 +582,57 @@ describe("OMINO API endpoints", () => {
       .from(inventory).where(eq(inventory.productId, product.id)).limit(1))[0]!.quantity;
     assert.equal(stockAfterFinal, stockBeforeReceiving + 8);
 
+    const cancellableOrderResponse = await app.request("/admin/purchase-orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+      body: JSON.stringify({
+        supplierId: supplierPayload.supplier.id,
+        reference: "CANCEL-TEST",
+        items: [{ productId: product.id, quantity: 10, unitCostPaise: 2500 }],
+      }),
+    });
+    assert.equal(cancellableOrderResponse.status, 201);
+    const cancellableOrder = await cancellableOrderResponse.json() as {
+      purchaseOrder: { id: string };
+      items: { id: string }[];
+    };
+    const stockBeforeCancelledReceipt = (await db.select({ quantity: inventory.quantity })
+      .from(inventory).where(eq(inventory.productId, product.id)).limit(1))[0]!.quantity;
+    const partialCancellableReceive = await app.request(
+      `/admin/purchase-orders/${cancellableOrder.purchaseOrder.id}/receive`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+        body: JSON.stringify({ items: [{ itemId: cancellableOrder.items[0]!.id, quantity: 2 }] }),
+      },
+    );
+    assert.equal(partialCancellableReceive.status, 200);
+    const cancelResponse = await app.request(
+      `/admin/purchase-orders/${cancellableOrder.purchaseOrder.id}/cancel`,
+      { method: "POST", headers: { "X-Admin-Key": "omino-admin-2026" } },
+    );
+    assert.equal(cancelResponse.status, 200);
+    const cancelPayload = await cancelResponse.json() as {
+      purchaseOrder: { status: string };
+      outstandingUnits: number;
+      receivedUnits: number;
+    };
+    assert.equal(cancelPayload.purchaseOrder.status, "cancelled");
+    assert.equal(cancelPayload.outstandingUnits, 8);
+    assert.equal(cancelPayload.receivedUnits, 2);
+    const stockAfterCancel = (await db.select({ quantity: inventory.quantity })
+      .from(inventory).where(eq(inventory.productId, product.id)).limit(1))[0]!.quantity;
+    assert.equal(stockAfterCancel, stockBeforeCancelledReceipt + 2);
+    const receiveAfterCancel = await app.request(
+      `/admin/purchase-orders/${cancellableOrder.purchaseOrder.id}/receive`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+        body: JSON.stringify({ items: [{ itemId: cancellableOrder.items[0]!.id, quantity: 1 }] }),
+      },
+    );
+    assert.equal(receiveAfterCancel.status, 409);
+
     const procurementResponse = await app.request("/admin/procurement", {
       headers: { "X-Admin-Key": "omino-admin-2026" },
     });
