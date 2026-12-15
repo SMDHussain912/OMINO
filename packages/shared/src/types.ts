@@ -158,6 +158,9 @@ export type Order = {
   status: OrderStatus;
   paymentMethod: PaymentMethod;
   paymentStatus: "paid" | "pending" | "refunded";
+  codCollectedAt?: string | null;
+  codCollectedAmountPaise?: number | null;
+  codCollectedByRiderId?: string | null;
   etaMinutes: number;
   createdAt: string;
   address: Address;
