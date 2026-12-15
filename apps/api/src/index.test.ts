@@ -620,7 +620,7 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(riderOrdersAuthed.status, 200);
     const riderOrdersBody = (await riderOrdersAuthed.json()) as { orders: { id: string }[] };
-    assert.ok(riderOrdersBody.orders.some((entry) => entry.id === order.id));
+    assert.equal(riderOrdersBody.orders.some((entry) => entry.id === order.id), false);
 
     const replayOtp = await app.request("/rider/auth/verify-otp", {
       method: "POST",
@@ -645,6 +645,13 @@ describe("OMINO API endpoints", () => {
       order: { tracking?: { rider: { name: string } } };
     };
     assert.equal(assignedOrder.order.tracking?.rider.name, "Suresh P.");
+
+    const assignedRiderOrders = await app.request("/rider/orders", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(assignedRiderOrders.status, 200);
+    const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
+    assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === order.id));
 
     await db.delete(riderSessions).where(eq(riderSessions.riderId, createdRider.id));
     await db.delete(riderAuthChallenges).where(eq(riderAuthChallenges.riderId, createdRider.id));
