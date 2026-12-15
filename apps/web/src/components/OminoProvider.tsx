@@ -59,7 +59,7 @@ type OminoContextValue = {
   verifyOtp: (phone: string, code: string) => Promise<void>;
   logout: () => void;
   updateProfile: (name: string) => Promise<void>;
-  topupWallet: (amountPaise: number) => Promise<void>;
+  topupWallet: (payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => Promise<void>;
   subscribePass: () => Promise<void>;
   addComboCrate: (crate: ComboCrate) => Promise<void>;
   saveAddress: (input: AddressInput) => Promise<Address>;
@@ -323,8 +323,9 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   );
 
   const topupWallet = useCallback(
-    async (amountPaise: number) => {
-      const res = await api.topupWallet(amountPaise);
+    async (payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+      await api.verifyPayment({ ...payload, purpose: "wallet" });
+      const res = await api.me();
       setUser(res.user);
       showToast("OMINO Wallet topped up!");
     },
