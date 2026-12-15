@@ -371,6 +371,17 @@ describe("OMINO API endpoints", () => {
       headers: { "X-Admin-Key": "omino-admin-2026" },
     });
     assert.equal(adminOk.status, 200);
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const sharedKeyDenied = await app.request("/admin/overview", {
+        headers: { "X-Admin-Key": "omino-admin-2026" },
+      });
+      assert.equal(sharedKeyDenied.status, 401);
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+    }
     const overview = (await adminOk.json()) as {
       stats: { totalProducts: number };
     };
