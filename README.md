@@ -51,3 +51,28 @@ GOOGLE_DRIVE_FOLDER_ID=your-drive-folder-id
 The Google account that authorized the refresh token must have access to the target folder. Keep the folder private: the API authenticates to Drive and proxies images, so public file sharing is not required. Do not commit OAuth credentials or refresh tokens to GitHub.
 
 The API requires the database schema update after deployment: `pnpm --filter @omino/api db:push`. Until the four Drive environment variables are configured, image uploads return a clear service-not-configured error; existing products and legacy images remain usable.
+
+## Production checkout and application security
+
+OMINO currently accepts **Cash on Delivery only** for new orders. Online gateway order creation and verification return HTTP `410` while online payments are paused. The payment configuration endpoint advertises only `cod`, and the order API rejects wallet or gateway payment methods even if a modified client attempts to submit them. Existing payment records, Razorpay webhooks, refund history, and reconciliation remain in place for historical transactions.
+
+Customer checkout explains the trust-first launch policy: customers place the order and pay when it reaches their doorstep. COD orders remain unpaid until delivery is completed.
+
+### Separate application surfaces
+
+- **Customer:** `apps/web` (storefront) and `apps/mobile` (Expo). Customer access uses customer sessions.
+- **Admin:** `apps/admin`. Admin login creates an individual admin session; production API access requires that session. The shared `X-Admin-Key` development fallback is disabled in production.
+- **Rider:** `apps/rider`. Riders authenticate with their own OTP-backed rider sessions; inactive or expired rider sessions are rejected.
+- **API:** `apps/api` is the shared backend. Keep its database credentials, Google Drive OAuth credentials, and other secrets only in the API hosting environment.
+
+Deploy the customer web, admin web, and rider web as separate applications with separate hostnames. Do not expose admin or rider pages as customer navigation links. The API still enforces authorization independently; hiding a page is not an access-control boundary.
+
+### Required production environment
+
+Set `ALLOWED_ORIGINS` on the API to a comma-separated allowlist of the exact HTTPS origins used by the customer web, admin web, and rider web deployments. Example (replace these hostnames with the real deployed domains):
+
+```env
+ALLOWED_ORIGINS=https://shop.example.com,https://admin.example.com,https://rider.example.com
+```
+
+In production, the API denies browser CORS access when this allowlist is missing or an origin is not listed. Native mobile requests do not rely on browser CORS. Use HTTPS for all three web apps and the API, keep admin/rider credentials out of client bundles, and use individual accounts rather than sharing login credentials. Configure production OTP delivery before allowing real customer or rider sign-in; development OTP fallbacks are not production authentication.
