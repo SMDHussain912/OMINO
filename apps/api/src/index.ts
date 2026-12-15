@@ -135,6 +135,11 @@ function checkRateLimit(key: string, maxRequests: number, windowMs: number) {
   rateBuckets.set(key, timestamps);
 }
 
+function normalizeIndianPhone(value: string): string {
+  const digits = value.replace(/\\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
 function safeKeyMatch(provided: string | undefined, expected: string | undefined): boolean {
   if (!provided || !expected) return false;
   const a = createHash("sha256").update(provided).digest();
@@ -1610,9 +1615,10 @@ app.post("/rider/auth/request-otp", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`rider-otp-req:${ip}`, 5, 60_000);
   const payload = await c.req.json().catch(() => ({})) as { phone?: string };
-  const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
+  const phone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
   if (!/^[6-9]\d{9}$/.test(phone)) return c.json({ error: "Enter a valid 10-digit Indian mobile number" }, 400);
-  const [rider] = await db.select().from(riders).where(eq(riders.phone, phone)).limit(1);
+  const riderRows = await db.select().from(riders);
+  const rider = riderRows.find((candidate) => normalizeIndianPhone(candidate.phone) === phone);
   if (!rider || !rider.isActive) return c.json({ error: "No active rider account found for this number" }, 404);
   const code = randomOtp();
   await db.insert(riderAuthChallenges).values({
@@ -1636,7 +1642,8 @@ app.post("/rider/auth/verify-otp", async (c) => {
   if (!/^[6-9]\d{9}$/.test(phone) || !/^\d{6}$/.test(code)) {
     return c.json({ error: "Enter a valid phone number and 6-digit OTP" }, 400);
   }
-  const [rider] = await db.select().from(riders).where(and(eq(riders.phone, phone), eq(riders.isActive, true))).limit(1);
+  const riderRows = await db.select().from(riders).where(eq(riders.isActive, true));
+  const rider = riderRows.find((candidate) => normalizeIndianPhone(candidate.phone) === phone);
   if (!rider) return c.json({ error: "Rider account is inactive or unavailable" }, 401);
   const [challenge] = await db.select().from(riderAuthChallenges)
     .where(and(eq(riderAuthChallenges.riderId, rider.id), eq(riderAuthChallenges.codeHash, hashValue(code)), isNull(riderAuthChallenges.consumedAt)))
