@@ -20,10 +20,8 @@ export default function TabLayout() {
   }, []);
 
   return (
-    <OminoProvider>
-      <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
-        {variant === "admin" ? <AdminApp /> : variant === "rider" ? <RiderApp /> : <AppTabs />}
-      </ThemeProvider>
-    </OminoProvider>
+    <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
+      {variant === "admin" ? <AdminApp /> : variant === "rider" ? <RiderApp /> : <OminoProvider><AppTabs /></OminoProvider>}
+    </ThemeProvider>
   );
 }
