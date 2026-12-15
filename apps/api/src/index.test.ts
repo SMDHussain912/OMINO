@@ -604,7 +604,7 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(riderOtpReq.status, 200);
     const riderOtpBody = (await riderOtpReq.json()) as { devOtp: string };
-    assert.match(riderOtpBody.devOtp, /^\\d{6}$/);
+    assert.equal(/^\d{6}$/.test(riderOtpBody.devOtp), true);
 
     const riderOtpVerify = await app.request("/rider/auth/verify-otp", {
       method: "POST",
