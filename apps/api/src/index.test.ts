@@ -275,17 +275,10 @@ describe("OMINO API endpoints", () => {
 
     const topupRes = await app.request("/wallet/topup", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.token}`,
-      },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
       body: JSON.stringify({ amountPaise: 25000 }),
     });
-    assert.equal(topupRes.status, 200);
-    const toppedUp = (await topupRes.json()) as {
-      user: { walletBalancePaise: number };
-    };
-    assert.ok(toppedUp.user.walletBalancePaise >= 25000);
+    assert.equal(topupRes.status, 410);
 
     const orderRes = await app.request("/orders", {
       method: "POST",
