@@ -13,6 +13,7 @@ export default function RiderPanelPage() {
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
+  const [otpChannel, setOtpChannel] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
   const [savedToken, setSavedToken] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
@@ -110,6 +111,7 @@ export default function RiderPanelPage() {
       if (!res.ok) throw new Error(json.error ?? "Unable to send OTP");
       setPhone(cleanPhone);
       setOtpSent(true);
+      setOtpChannel(json.channel ?? null);
       if (json.devOtp) setOtp(json.devOtp);
       notify("OTP sent to your registered mobile number");
     } catch (err) {
@@ -207,7 +209,7 @@ export default function RiderPanelPage() {
   if (!savedToken) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
-        <div className="w-full max-w-md rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-lg">
+        <div className="omino-fade-up w-full max-w-md rounded-3xl border border-[#E7ECF0] bg-white p-5 shadow-xl sm:p-7">
           <div className="flex items-center justify-between">
             <span className="rounded-lg bg-[#0C831F] px-2.5 py-1 text-base font-black text-white">
               🛵 OMINO RIDER
@@ -216,7 +218,7 @@ export default function RiderPanelPage() {
               Delivery App
             </span>
           </div>
-          <h1 className="mt-4 text-xl font-extrabold text-[#14181F]">Delivery Partner Login</h1>
+          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#14181F]">Delivery Partner Login</h1>
           <p className="mt-1 text-xs text-[#525C6A]">
             Sign in using the mobile number registered by your OMINO administrator.
           </p>
@@ -228,16 +230,21 @@ export default function RiderPanelPage() {
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
             />
             {otpSent && (
+              <div className="omino-fade-up space-y-2">
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                {otpChannel === "whatsapp" ? "WhatsApp verification code sent to your registered number." : otpChannel === "sms" ? "WhatsApp was unavailable. Verification code sent by SMS." : "Enter the verification code sent to your registered number."}
+              </div>
               <input
                 type="text" inputMode="numeric" autoComplete="one-time-code" value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 placeholder="Enter 6-digit OTP"
-                className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+                className="w-full rounded-xl border border-zinc-300 px-3.5 py-3 text-base tracking-[0.35em] focus:border-[#0C831F] focus:outline-none"
               />
+              </div>
             )}
             {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
             <button type="submit" disabled={loginLoading || (otpSent && otp.length !== 6)}
-              className="w-full rounded-xl bg-[#0C831F] py-2.5 text-sm font-extrabold text-white disabled:opacity-50">
+              className="w-full rounded-xl bg-[#0C831F] py-3 text-sm font-extrabold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-[#096b19] hover:shadow-md active:translate-y-0 disabled:opacity-50">
               {loginLoading ? "Please wait..." : otpSent ? "Verify OTP & Go Online" : "Send Login OTP"}
             </button>
             {otpSent && <button type="button" onClick={() => { setOtpSent(false); setOtp(""); setError(null); }}
