@@ -46,6 +46,7 @@ import {
   coupons,
   customRequests,
   inventory,
+  inventoryMovements,
   notifications,
   orderItems,
   orders,
@@ -1246,7 +1247,20 @@ app.post("/orders", async (c) => {
             gte(inventory.quantity, item.quantity),
           ),
         )
-        .returning({ productId: inventory.productId });
+        .returning({ quantity: inventory.quantity });
+
+      if (updatedInventory.length) {
+        const quantityAfter = updatedInventory[0].quantity;
+        await tx.insert(inventoryMovements).values({
+          productId: item.product.id,
+          movementType: "sale",
+          quantityDelta: -item.quantity,
+          quantityBefore: quantityAfter + item.quantity,
+          quantityAfter,
+          reason: `Order ${order.id}`,
+          actorLabel: "Checkout",
+        });
+      }
 
       if (!updatedInventory.length) {
         throw Object.assign(new Error(`${item.product.name} is out of stock`), {
@@ -1612,7 +1626,7 @@ app.get("/admin/auth/me", async (c) => {
 
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
-  const [allProducts, orderRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows] =
+  const [allProducts, orderRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
     await Promise.all([
       listProducts(),
       db.select().from(orders).orderBy(desc(orders.createdAt)),
@@ -1622,6 +1636,21 @@ app.get("/admin/overview", async (c) => {
       db.select().from(coupons).orderBy(desc(coupons.createdAt)),
       db.select().from(supportClaims).orderBy(desc(supportClaims.createdAt)),
       db.select().from(riders).orderBy(desc(riders.createdAt)),
+      db.select({
+        id: inventoryMovements.id,
+        productId: inventoryMovements.productId,
+        productName: products.name,
+        movementType: inventoryMovements.movementType,
+        quantityDelta: inventoryMovements.quantityDelta,
+        quantityBefore: inventoryMovements.quantityBefore,
+        quantityAfter: inventoryMovements.quantityAfter,
+        reason: inventoryMovements.reason,
+        actorLabel: inventoryMovements.actorLabel,
+        createdAt: inventoryMovements.createdAt,
+      }).from(inventoryMovements)
+        .innerJoin(products, eq(inventoryMovements.productId, products.id))
+        .orderBy(desc(inventoryMovements.createdAt))
+        .limit(100),
     ]);
 
   // Serialize independent orders concurrently and reuse the rows already
@@ -1655,6 +1684,10 @@ app.get("/admin/overview", async (c) => {
       serviceAreasCount: areaRows.length,
     },
     products: allProducts,
+    inventoryMovements: movementRows.map((movement) => ({
+      ...movement,
+      createdAt: movement.createdAt.toISOString(),
+    })),
     orders: serializedOrders,
     categories: cats,
     banners: bannerRows,
@@ -1848,12 +1881,29 @@ app.patch("/admin/products/:id", async (c) => {
   }
 
   if (body.stock !== undefined) {
-    await db.insert(inventory)
-      .values({ productId, quantity: body.stock })
-      .onConflictDoUpdate({
-        target: inventory.productId,
-        set: { quantity: body.stock },
-      });
+    const admin = await requireAdmin(c);
+    await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(inventory)
+        .where(eq(inventory.productId, productId)).limit(1);
+      const previousQuantity = current?.quantity ?? 0;
+      await tx.insert(inventory)
+        .values({ productId, quantity: body.stock })
+        .onConflictDoUpdate({
+          target: inventory.productId,
+          set: { quantity: body.stock },
+        });
+      if (previousQuantity !== body.stock) {
+        await tx.insert(inventoryMovements).values({
+          productId,
+          movementType: body.stock > previousQuantity ? "restock" : "adjustment",
+          quantityDelta: body.stock - previousQuantity,
+          quantityBefore: previousQuantity,
+          quantityAfter: body.stock,
+          reason: body.stock > previousQuantity ? "Admin stock increase" : "Admin stock adjustment",
+          actorLabel: admin?.name ?? "Admin",
+        });
+      }
+    });
   }
 
   return c.json({ product: await getProduct(productId) });
