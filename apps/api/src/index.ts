@@ -1379,10 +1379,17 @@ app.post("/orders/:id/cancel", async (c) => {
   }
 
   const updatedUser = await db.transaction(async (tx) => {
+    const statusCondition = row.statusOverride === null
+      ? isNull(orders.statusOverride)
+      : eq(orders.statusOverride, row.statusOverride);
     const cancelled = await tx
       .update(orders)
       .set({ cancelledAt: new Date() })
-      .where(and(eq(orders.id, row.id), isNull(orders.cancelledAt)))
+      .where(and(
+        eq(orders.id, row.id),
+        isNull(orders.cancelledAt),
+        statusCondition,
+      ))
       .returning({ id: orders.id });
 
     if (!cancelled.length) {
