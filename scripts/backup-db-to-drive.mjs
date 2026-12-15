@@ -1,4 +1,4 @@
-import { randomBytes, createCipheriv } from "node:crypto";
+import { createHash, randomBytes, createCipheriv } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -42,6 +42,39 @@ async function getDriveToken() {
   return payload.access_token;
 }
 
+async function md5File(path) {
+  const hash = createHash("md5");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function verifyDriveUpload({ fileId, fileName, fileSize, expectedMd5, folderId, token }) {
+  const url = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`);
+  url.searchParams.set("fields", "id,name,size,md5Checksum,parents,trashed");
+  url.searchParams.set("supportsAllDrives", "true");
+
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const metadata = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(metadata.error?.message ?? "Google Drive upload verification failed");
+  }
+
+  const valid =
+    metadata.id === fileId &&
+    metadata.name === fileName &&
+    Number(metadata.size) === fileSize &&
+    metadata.md5Checksum?.toLowerCase() === expectedMd5 &&
+    metadata.parents?.includes(folderId) &&
+    metadata.trashed === false;
+
+  if (!valid) {
+    throw new Error("Google Drive backup verification failed: stored file metadata or MD5 checksum did not match");
+  }
+  console.log(`Google Drive verified encrypted backup: ${metadata.name} (${metadata.size} bytes, MD5 ${metadata.md5Checksum})`);
+}
+
 async function main() {
   const databaseUrl = required("DATABASE_URL");
   const folderId = required("GOOGLE_DRIVE_BACKUP_FOLDER_ID");
@@ -58,7 +91,7 @@ async function main() {
 
     const nonce = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, nonce);
-    await writeFile(encryptedPath, Buffer.concat([Buffer.from("OMINO-DB-BACKUP-V1\n"), nonce]));
+    await writeFile(encryptedPath, Buffer.concat([Buffer.from("OMINO-DB-BACKUP-V1\\n"), nonce]));
     await pipeline(createReadStream(dumpPath), cipher, createWriteStream(encryptedPath, { flags: "a" }));
     await appendFile(encryptedPath, cipher.getAuthTag());
 
@@ -72,16 +105,17 @@ async function main() {
     }));
     const boundary = `omino_backup_${randomBytes(18).toString("hex")}`;
     const prefix = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`),
+      Buffer.from(`--${boundary}\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n`),
       metadata,
-      Buffer.from(`\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      Buffer.from(`\\r\\n--${boundary}\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n`),
     ]);
-    const suffix = Buffer.from(`\r\n--${boundary}--`);
+    const suffix = Buffer.from(`\\r\\n--${boundary}--`);
     const fileSize = (await stat(encryptedPath)).size;
+    const expectedMd5 = await md5File(encryptedPath);
     const body = Readable.from([prefix, createReadStream(encryptedPath), suffix]);
     const token = await getDriveToken();
     const response = await fetch(
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,size",
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,size,md5Checksum",
       {
         method: "POST",
         headers: {
@@ -98,7 +132,15 @@ async function main() {
     if (!response.ok || !result.id) {
       throw new Error(result.error?.message ?? "Google Drive backup upload failed");
     }
-    console.log(`Encrypted backup uploaded: ${result.name} (${result.size} bytes, Drive ID ${result.id})`);
+
+    await verifyDriveUpload({
+      fileId: result.id,
+      fileName,
+      fileSize,
+      expectedMd5,
+      folderId,
+      token,
+    });
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
