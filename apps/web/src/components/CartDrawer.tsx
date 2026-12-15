@@ -8,7 +8,6 @@ import {
   FREE_DELIVERY_THRESHOLD_PAISE,
   formatInr,
   type DynamicCoupon,
-  type PaymentMethod,
 } from "@omino/shared";
 import { api } from "@/lib/api";
 import { useOmino } from "./OminoProvider";
@@ -33,7 +32,6 @@ export function CartDrawer({
     setCouponCode,
     tipPaise,
     setTipPaise,
-    topupWallet,
     subscribePass,
     setItemQty,
     clearCart,
@@ -62,11 +60,6 @@ export function CartDrawer({
   const [addrBusy, setAddrBusy] = useState(false);
   const [addrError, setAddrError] = useState<string | null>(null);
 
-  const [paymentMethod] = useState<PaymentMethod>("cod");
-  const [deliverySlot, setDeliverySlot] = useState<string>("express");
-  const [upiId, setUpiId] = useState("omino@upi");
-  const [cardLast4, setCardLast4] = useState("4242");
-  const [topupBusy, setTopupBusy] = useState(false);
   const [couponInput, setCouponInput] = useState(couponCode ?? "");
   const [dynamicCoupons, setDynamicCoupons] = useState<DynamicCoupon[]>([]);
   const [instructions, setInstructions] = useState("");
@@ -1024,55 +1017,5 @@ export function CartDrawer({
         )}
       </div>
     </div>
-  );
-}
-
-function UpiQrMatrix({ seed }: { seed: string }) {
-  const size = 9;
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const cells: boolean[] = [];
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const isCorner =
-        (r < 3 && c < 3) || (r < 3 && c >= size - 3) || (r >= size - 3 && c < 3);
-      if (isCorner) {
-        cells.push(
-          r === 0 ||
-            c === 0 ||
-            r === size - 1 ||
-            c === size - 1 ||
-            r === 2 ||
-            c === 2 ||
-            r === size - 3 ||
-            c === size - 3,
-        );
-      } else {
-        cells.push(((hash >> ((r * size + c) % 24)) & 1) === 1);
-      }
-    }
-  }
-  return (
-    <svg
-      viewBox={`0 0 ${size} ${size}`}
-      className="h-14 w-14 shrink-0 rounded-lg border border-zinc-200 bg-white p-1"
-      aria-label="UPI QR Code"
-    >
-      {cells.map((on, idx) =>
-        on ? (
-          <rect
-            key={idx}
-            x={idx % size}
-            y={Math.floor(idx / size)}
-            width={1}
-            height={1}
-            fill="#14181F"
-          />
-        ) : null,
-      )}
-    </svg>
   );
 }
