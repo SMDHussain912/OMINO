@@ -61,6 +61,7 @@ import {
   supportClaims,
   users,
   paymentIntents,
+  paymentWebhookEvents,
 } from "./db/schema";
 import {
   bestsellers,
@@ -415,6 +416,72 @@ app.post("/payments/webhook", async (c) => {
   if (!verifyRazorpayWebhook(rawBody, signature)) {
     return c.json({ error: "Invalid webhook signature" }, 401);
   }
+
+  let payload: {
+    event?: string;
+    payload?: { payment?: { entity?: {
+      id?: string;
+      order_id?: string;
+      amount?: number;
+      currency?: string;
+      status?: string;
+      captured?: boolean;
+    } } };
+  };
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return c.json({ error: "Invalid webhook payload" }, 400);
+  }
+
+  const eventId = c.req.header("x-razorpay-event-id");
+  const payment = payload.payload?.payment?.entity;
+  if (!eventId || !payload.event) {
+    return c.json({ error: "Missing Razorpay event ID or type" }, 400);
+  }
+
+  const [existingEvent] = await db
+    .select({ id: paymentWebhookEvents.id })
+    .from(paymentWebhookEvents)
+    .where(eq(paymentWebhookEvents.gatewayEventId, eventId))
+    .limit(1);
+  if (existingEvent) return c.json({ ok: true, duplicate: true });
+
+  if ((payload.event === "payment.captured" || payload.event === "payment.failed") && payment?.id && payment.order_id) {
+    const [intent] = await db
+      .select()
+      .from(paymentIntents)
+      .where(eq(paymentIntents.gatewayOrderId, payment.order_id))
+      .limit(1);
+
+    if (intent && intent.status === "created" &&
+        payment.amount === intent.amountPaise && payment.currency === intent.currency) {
+      if (payload.event === "payment.captured" && payment.status === "captured" && payment.captured === true) {
+        await db.transaction(async (tx) => {
+          const claimed = await tx.update(paymentIntents).set({
+            status: "paid",
+            gatewayPaymentId: payment.id!,
+            paidAt: new Date(),
+          }).where(and(eq(paymentIntents.id, intent.id), eq(paymentIntents.status, "created")))
+            .returning({ id: paymentIntents.id });
+          if (claimed.length && intent.purpose === "wallet") {
+            await tx.update(users).set({
+              walletBalancePaise: sql`${users.walletBalancePaise} + ${intent.amountPaise}`,
+            }).where(eq(users.id, intent.userId));
+          }
+        });
+      } else if (payload.event === "payment.failed") {
+        await db.update(paymentIntents)
+          .set({ status: "failed" })
+          .where(and(eq(paymentIntents.id, intent.id), eq(paymentIntents.status, "created")));
+      }
+    }
+  }
+
+  await db.insert(paymentWebhookEvents).values({
+    gatewayEventId: eventId,
+    eventType: payload.event,
+  });
   return c.json({ ok: true });
 });
 
