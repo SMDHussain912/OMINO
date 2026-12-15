@@ -451,6 +451,44 @@ describe("OMINO API endpoints", () => {
       movement.quantityAfter === targetStock
     ));
 
+    const historyResponse = await app.request("/admin/inventory/movements?limit=1&offset=0", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(historyResponse.status, 200);
+    const historyPayload = await historyResponse.json() as {
+      movements: { id: string }[];
+      total: number;
+      limit: number;
+      offset: number;
+    };
+    assert.equal(historyPayload.movements.length, 1);
+    assert.ok(historyPayload.total >= 2);
+    assert.equal(historyPayload.limit, 1);
+    assert.equal(historyPayload.offset, 0);
+
+    const analyticsResponse = await app.request("/admin/inventory/analytics", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(analyticsResponse.status, 200);
+    const analyticsPayload = await analyticsResponse.json() as {
+      movementCount: number;
+      sold: number;
+      restocked: number;
+      returned: number;
+      adjustmentCount: number;
+      topSelling: { name: string; quantity: number }[];
+    };
+    assert.ok(analyticsPayload.movementCount >= 3);
+    assert.ok(analyticsPayload.sold >= 1);
+    assert.ok(analyticsPayload.restocked >= targetStock - initialProductStock);
+    assert.ok(analyticsPayload.returned >= 1);
+    assert.ok(analyticsPayload.topSelling.some((item) => item.name === product.name));
+
+    const invalidAnalyticsRange = await app.request("/admin/inventory/analytics?from=not-a-date", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(invalidAnalyticsRange.status, 400);
+
     await assert.rejects(
       db.update(inventory)
         .set({ quantity: -1 })
