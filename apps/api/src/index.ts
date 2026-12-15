@@ -24,7 +24,6 @@ import {
   customRequestInputSchema,
   otpRequestSchema,
   otpVerifySchema,
-  paymentVerifySchema,
   pincodeSchema,
   placeOrderSchema,
   productReviewInputSchema,
@@ -78,11 +77,9 @@ import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/
 import { hashValue, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
 import { dispatchOtp } from "./lib/messaging";
 import {
-  createRazorpayOrder,
   createRazorpayRefund,
   fetchRazorpayPayment,
   fetchRazorpayRefund,
-  razorpayCredentials,
   verifyRazorpaySignature,
   verifyRazorpayWebhook,
 } from "./lib/payments";
