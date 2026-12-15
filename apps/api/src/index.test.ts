@@ -758,10 +758,17 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(bearerOverview.status, 200);
 
-    await app.request("/admin/auth/logout", {
+    const adminLogout = await app.request("/admin/auth/logout", {
       method: "POST",
       headers: { Authorization: `Bearer ${loginBody.token}` },
     });
+    assert.equal(adminLogout.status, 200);
+
+    const revokedAdminOverview = await app.request("/admin/overview", {
+      headers: { Authorization: `Bearer ${loginBody.token}` },
+    });
+    assert.equal(revokedAdminOverview.status, 401);
+
     await db.delete(adminSessions).where(eq(adminSessions.adminId, createdAdmin.id));
     await db.delete(adminAccounts).where(eq(adminAccounts.id, createdAdmin.id));
     const logoutResponse = await app.request("/auth/logout", {
