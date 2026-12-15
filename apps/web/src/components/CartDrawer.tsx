@@ -1125,8 +1125,29 @@ export function CartDrawer({
                           disabled={topupBusy}
                           onClick={async () => {
                             setTopupBusy(true);
+                            setCheckoutError(null);
                             try {
-                              await topupWallet(50000);
+                              const gwOrder = await api.createPaymentOrder(50000, undefined, "wallet");
+                              const loaded = await loadRazorpayScript();
+                              const Rzp = (window as unknown as {
+                                Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
+                              }).Razorpay;
+                              if (!loaded || !Rzp) throw new Error("Could not load Razorpay Checkout");
+                              await new Promise<void>((resolve, reject) => {
+                                const instance = new Rzp({
+                                  key: gwOrder.keyId, amount: gwOrder.amount, currency: gwOrder.currency,
+                                  name: "OMINO", description: "OMINO Wallet Top-up", order_id: gwOrder.id,
+                                  prefill: { contact: user?.phone ? `+91${user.phone}` : undefined, name: user?.name ?? undefined },
+                                  theme: { color: "#0C831F" },
+                                  handler: async (payment: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+                                    try { await topupWallet(payment); resolve(); } catch (error) { reject(error); }
+                                  },
+                                  modal: { ondismiss: () => reject(new Error("Payment was cancelled")) },
+                                });
+                                instance.open();
+                              });
+                            } catch (error) {
+                              setCheckoutError(error instanceof Error ? error.message : "Wallet top-up failed");
                             } finally {
                               setTopupBusy(false);
                             }
