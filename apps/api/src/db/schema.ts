@@ -253,6 +253,23 @@ export const riders = pgTable("riders", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const riderAuthChallenges = pgTable("rider_auth_challenges", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  riderId: uuid("rider_id").notNull().references(() => riders.id),
+  codeHash: text("code_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const riderSessions = pgTable("rider_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  riderId: uuid("rider_id").notNull().references(() => riders.id),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const adminAccounts = pgTable("admin_accounts", {
   id: uuid("id").defaultRandom().primaryKey(),
   email: text("email").notNull().unique(),
