@@ -3,6 +3,8 @@ name: OMINO Android Release
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -23,7 +25,7 @@ jobs:
         variant: [client, admin, rider]
     env:
       OMINO_APP_VARIANT: ${{ matrix.variant }}
-      EXPO_PUBLIC_API_URL: ${{ vars.OMINO_API_URL }}
+      EXPO_PUBLIC_API_URL: ${{ secrets.OMINO_API_URL }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
