@@ -20,8 +20,12 @@ function databaseUrlFor(name) {
   return url.toString();
 }
 
+async function createDatabase(name) {
+  await run("psql", [databaseUrl, "--set", "ON_ERROR_STOP=1", "--command", `CREATE DATABASE "${name}"`]);
+}
+
 async function dropDatabase(name) {
-  await run("dropdb", ["--if-exists", "--maintenance-db", databaseUrl, name]);
+  await run("psql", [databaseUrl, "--set", "ON_ERROR_STOP=1", "--command", `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`]);
 }
 
 async function main() {
@@ -35,8 +39,8 @@ async function main() {
   const restoredPath = join(directory, "restored.dump");
 
   try {
-    await run("createdb", ["--maintenance-db", databaseUrl, sourceName]);
-    await run("createdb", ["--maintenance-db", databaseUrl, targetName]);
+    await createDatabase(sourceName);
+    await createDatabase(targetName);
 
     await run("psql", [
       "--dbname", sourceUrl,
