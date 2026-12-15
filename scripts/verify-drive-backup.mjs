@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -103,9 +103,6 @@ async function downloadBackup(file, token, destination) {
   }
   const hash = createHash("md5");
   let bytes = 0;
-  const meter = new Readable({
-    read() {},
-  });
   const hashing = async function* () {
     for await (const chunk of Readable.fromWeb(response.body)) {
       bytes += chunk.length;
@@ -120,6 +117,69 @@ async function downloadBackup(file, token, destination) {
     throw new Error("Downloaded backup MD5 does not match Google Drive metadata");
   }
   return bytes;
+}
+
+
+function runCommand(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    maxBuffer: 20 * 1024 * 1024,
+    ...options,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`${command} failed: ${result.stderr || result.stdout || `exit code ${result.status}`}`);
+  }
+  return result.stdout;
+}
+
+async function restoreIntoTemporaryDatabase(dumpPath) {
+  const adminUrl = process.env.RESTORE_TEST_ADMIN_DATABASE_URL?.trim();
+  if (!adminUrl) {
+    console.log("Restore rehearsal skipped: RESTORE_TEST_ADMIN_DATABASE_URL is not configured.");
+    return null;
+  }
+  const databaseName = `omino_restore_verify_${process.pid}_${randomBytes(4).toString("hex")}`;
+  const admin = new URL(adminUrl);
+  const target = new URL(adminUrl);
+  target.pathname = `/${databaseName}`;
+  let created = false;
+  try {
+    runCommand(process.env.PSQL_BIN ?? "psql", [
+      "--dbname", admin.toString(),
+      "--set", "ON_ERROR_STOP=1",
+      "--command", `CREATE DATABASE "${databaseName}"`,
+    ]);
+    created = true;
+    runCommand(process.env.PG_RESTORE_BIN ?? "pg_restore", [
+      "--exit-on-error",
+      "--no-owner",
+      "--no-privileges",
+      "--dbname", target.toString(),
+      dumpPath,
+    ]);
+    const tableCount = Number(runCommand(process.env.PSQL_BIN ?? "psql", [
+      "--dbname", target.toString(),
+      "--tuples-only",
+      "--no-align",
+      "--set", "ON_ERROR_STOP=1",
+      "--command",
+      "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%';",
+    ]).trim());
+    if (!Number.isInteger(tableCount) || tableCount < 1) {
+      throw new Error("Temporary restore completed but no user tables were found in the restored database");
+    }
+    console.log(`Temporary restore rehearsal passed: restored backup into isolated database and verified ${tableCount} user tables.`);
+    return tableCount;
+  } finally {
+    if (created) {
+      runCommand(process.env.PSQL_BIN ?? "psql", [
+        "--dbname", admin.toString(),
+        "--set", "ON_ERROR_STOP=1",
+        "--command", `DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`,
+      ]);
+    }
+  }
 }
 
 async function main() {
@@ -153,7 +213,8 @@ async function main() {
     if (restoreList.status !== 0 || !restoreList.stdout.includes("TABLE DATA")) {
       throw new Error(`Decrypted file is not a readable PostgreSQL custom dump: ${restoreList.stderr || restoreList.stdout}`);
     }
-    console.log(`BACKUP HEALTH CHECK PASSED: Drive download integrity, AES-256-GCM authentication, and PostgreSQL archive listing verified (${bytes} encrypted bytes). No database was modified.`);
+    const restoredTables = await restoreIntoTemporaryDatabase(dumpPath);
+    console.log(`BACKUP HEALTH CHECK PASSED: Drive download integrity, AES-256-GCM authentication, PostgreSQL archive listing verified (${bytes} encrypted bytes)${restoredTables === null ? "" : `, and isolated restore rehearsal verified ${restoredTables} tables`}.`);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
