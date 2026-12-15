@@ -63,7 +63,7 @@ jobs:
       - name: Ensure inventory safety constraint
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $$
           BEGIN
             IF NOT EXISTS (
               SELECT 1
@@ -75,7 +75,7 @@ jobs:
                 ADD CONSTRAINT inventory_quantity_nonnegative CHECK (quantity >= 0);
             END IF;
           END
-          $;
+          $$;
           SQL
 
       - name: Seed test catalog
