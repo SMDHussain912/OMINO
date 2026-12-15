@@ -87,6 +87,7 @@ import {
   verifyRazorpayWebhook,
 } from "./lib/payments";
 import { remainingEta, statusFromAge, trackingFromOrder } from "./lib/status";
+import { downloadDriveImage, uploadDriveImage } from "./lib/google-drive";
 
 type Variables = {
   user: User | null;
@@ -978,20 +979,33 @@ app.get("/products/:id", async (c) => {
 
 app.get("/products/:id/image", async (c) => {
   const [row] = await db
-    .select({ imageDataUrl: products.imageDataUrl })
+    .select({
+      imageDataUrl: products.imageDataUrl,
+      imageDriveFileId: products.imageDriveFileId,
+    })
     .from(products)
     .where(eq(products.id, c.req.param("id")))
     .limit(1);
-  if (!row?.imageDataUrl) return c.json({ error: "Image not found" }, 404);
-  const match = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(
-    row.imageDataUrl,
-  );
+  if (!row?.imageDriveFileId && !row?.imageDataUrl) return c.json({ error: "Image not found" }, 404);
+
+  if (row.imageDriveFileId) {
+    const image = await downloadDriveImage(row.imageDriveFileId);
+    return new Response(image.bytes, {
+      headers: {
+        "Content-Type": image.contentType,
+        "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
+  const match = /^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/.exec(row.imageDataUrl ?? "");
   if (!match) return c.json({ error: "Invalid image" }, 404);
-  const bytes = Buffer.from(match[2], "base64");
-  return new Response(bytes, {
+  return new Response(Buffer.from(match[2], "base64"), {
     headers: {
       "Content-Type": match[1],
       "Cache-Control": "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 });
@@ -1737,30 +1751,33 @@ app.post("/admin/products", async (c) => {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-  const [created] = await db
-    .insert(products)
-    .values({
-      slug,
-      name: body.name,
-      brand: body.brand,
-      unit: body.unit,
-      description:
-        body.description ||
-        `${body.brand} ${body.name}, packed for a ${body.unit} kitchen run.`,
-      emoji: body.emoji,
-      tint: body.tint,
-      imageDataUrl: body.imageDataUrl ?? null,
-      pricePaise: body.pricePaise,
-      mrpPaise: body.mrpPaise,
-      categoryId: body.categoryId,
-      isBestseller: body.isBestseller,
-      isDeal: body.isDeal,
-    })
-    .returning();
-
-  await db.insert(inventory).values({
-    productId: created.id,
-    quantity: body.stock,
+  const imageDriveFileId = body.imageDataUrl
+    ? await uploadDriveImage(body.imageDataUrl, `${slug}.jpg`)
+    : null;
+  const created = await db.transaction(async (tx) => {
+    const [product] = await tx
+      .insert(products)
+      .values({
+        slug,
+        name: body.name,
+        brand: body.brand,
+        unit: body.unit,
+        description:
+          body.description ||
+          `${body.brand} ${body.name}, packed for a ${body.unit} kitchen run.`,
+        emoji: body.emoji,
+        tint: body.tint,
+        imageDataUrl: null,
+        imageDriveFileId,
+        pricePaise: body.pricePaise,
+        mrpPaise: body.mrpPaise,
+        categoryId: body.categoryId,
+        isBestseller: body.isBestseller,
+        isDeal: body.isDeal,
+      })
+      .returning();
+    await tx.insert(inventory).values({ productId: product.id, quantity: body.stock });
+    return product;
   });
 
   return c.json({ product: await getProduct(created.id) });
@@ -1839,7 +1856,16 @@ app.patch("/admin/products/:id", async (c) => {
   }
   if (body.isDeal !== undefined) productUpdates.isDeal = body.isDeal;
   if (body.imageDataUrl !== undefined) {
-    productUpdates.imageDataUrl = body.imageDataUrl;
+    if (body.imageDataUrl) {
+      productUpdates.imageDriveFileId = await uploadDriveImage(
+        body.imageDataUrl,
+        `product-${productId}.jpg`,
+      );
+      productUpdates.imageDataUrl = null;
+    } else {
+      productUpdates.imageDriveFileId = null;
+      productUpdates.imageDataUrl = null;
+    }
   }
 
   if (Object.keys(productUpdates).length > 0) {
@@ -1850,10 +1876,12 @@ app.patch("/admin/products/:id", async (c) => {
   }
 
   if (body.stock !== undefined) {
-    await db
-      .update(inventory)
-      .set({ quantity: body.stock })
-      .where(eq(inventory.productId, productId));
+    await db.insert(inventory)
+      .values({ productId, quantity: body.stock })
+      .onConflictDoUpdate({
+        target: inventory.productId,
+        set: { quantity: body.stock },
+      });
   }
 
   return c.json({ product: await getProduct(productId) });
