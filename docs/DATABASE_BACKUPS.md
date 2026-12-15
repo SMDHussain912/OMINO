@@ -1,0 +1,57 @@
+# OMINO encrypted PostgreSQL backups
+
+OMINO keeps PostgreSQL as its live database. Google Drive stores **encrypted backup files**, not live orders or customer records. Product images continue using the existing image folder/integration.
+
+## GitHub Actions secrets
+
+Add these repository Actions secrets before running the workflow:
+
+| Secret | Value |
+| --- | --- |
+| `OMINO_DATABASE_URL` | PostgreSQL connection URL for the OMINO database |
+| `OMINO_BACKUP_ENCRYPTION_KEY` | Base64-encoded 32-byte key |
+| `GOOGLE_DRIVE_CLIENT_ID` | OAuth client ID |
+| `GOOGLE_DRIVE_CLIENT_SECRET` | OAuth client secret |
+| `GOOGLE_DRIVE_REFRESH_TOKEN` | OAuth refresh token with permission to create files in the backup folder |
+| `GOOGLE_DRIVE_BACKUP_FOLDER_ID` | Dedicated Google Drive folder ID for backups |
+
+Generate a key locally (do not commit or send it in chat):
+
+```bash
+openssl rand -base64 32
+```
+
+Keep a separate offline copy of the key in a password manager or other secure recovery location. If this key is lost, encrypted backups cannot be decrypted. Do not store the key in Google Drive beside the backups.
+
+The OAuth identity must have access to the dedicated backup folder. The workflow uses Google Drive's file upload API and does not make the folder public.
+
+## Schedule and manual run
+
+The workflow runs daily at 20:30 UTC (02:00 IST). It can also be started from **GitHub → Actions → OMINO Encrypted Database Backup → Run workflow**.
+
+The workflow fails if any required secret is missing, `pg_dump` fails, encryption fails, or Google Drive rejects the upload. It never uploads the plaintext dump. Temporary local dump files are removed when the job finishes.
+
+## Decrypt and restore
+
+Download an encrypted backup from the private Drive folder, then decrypt it locally:
+
+```bash
+export OMINO_BACKUP_ENCRYPTION_KEY='your-base64-key'
+node scripts/decrypt-db-backup.mjs omino-db-backup.dump.omino.enc omino-restore.dump
+```
+
+The decrypt script authenticates the AES-256-GCM tag before writing plaintext and refuses to overwrite an existing output file. Restore only to the intended PostgreSQL database after reviewing the target:
+
+```bash
+pg_restore --dbname="$DATABASE_URL" --no-owner --no-privileges omino-restore.dump
+```
+
+A restore should first be tested against a separate staging database. Keep the encryption key and database credentials out of shell history and logs.
+
+## Security and current limits
+
+- Encryption: AES-256-GCM with a fresh random 96-bit nonce per backup; the authentication tag is verified during decryption.
+- Transport: HTTPS to Google OAuth and Drive APIs; use a PostgreSQL provider connection URL with TLS enabled.
+- The backup includes PostgreSQL data and schema in PostgreSQL custom dump format. It does not include Google Drive product-image objects themselves; those remain separate Drive assets referenced by database IDs.
+- This workflow does not configure Supabase. The currently deployed Render API was previously connected to Neon, not an OMINO Supabase project. Do not point it at another project's database.
+- Automatic Drive retention/deletion and automated restore drills are not enabled yet. Keep the Drive folder private and maintain an independent copy of the encryption key.
