@@ -264,8 +264,13 @@ function toAddress(row: typeof addresses.$inferSelect): Address {
   };
 }
 
-async function serializeOrder(orderId: string): Promise<Order | null> {
-  const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+async function serializeOrder(
+  orderId: string,
+  existingOrder?: typeof orders.$inferSelect,
+): Promise<Order | null> {
+  const order =
+    existingOrder ??
+    (await db.select().from(orders).where(eq(orders.id, orderId)).limit(1))[0];
   if (!order) return null;
   // These records are independent once the order is loaded. Fetch them
   // together so order serialization does not add avoidable database latency.
@@ -1619,16 +1624,18 @@ app.get("/admin/overview", async (c) => {
       db.select().from(riders).orderBy(desc(riders.createdAt)),
     ]);
 
-  const serializedOrders: AdminOrder[] = [];
-  for (const row of orderRows) {
-    const order = await serializeOrder(row.id);
-    if (!order) continue;
-    serializedOrders.push({
+  // Serialize independent orders concurrently and reuse the rows already
+  // fetched above. This avoids both a sequential N+1 waterfall and a
+  // redundant order lookup for every row.
+  const serializedOrders = (
+    await Promise.all(orderRows.map((row) => serializeOrder(row.id, row)))
+  )
+    .filter((order): order is Order => order !== null)
+    .map((order): AdminOrder => ({
       ...order,
       customerPhone: "Private",
       customerName: null,
-    });
-  }
+    }));
 
   const revenuePaise = serializedOrders
     .filter((o) => o.status !== "cancelled")
