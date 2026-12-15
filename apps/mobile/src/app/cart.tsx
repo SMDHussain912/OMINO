@@ -42,6 +42,7 @@ export default function CartScreen() {
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
+  const [otpChannel, setOtpChannel] = useState<string | null>(null);
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -96,6 +97,7 @@ export default function CartScreen() {
     try {
       const res = await requestOtp(phone.trim());
       setOtpSent(true);
+      setOtpChannel(res.channel ?? null);
       if (res.devOtp) {
         setDevOtp(res.devOtp);
         setOtp(res.devOtp);
@@ -473,6 +475,7 @@ export default function CartScreen() {
                   </View>
                 ) : (
                   <View style={{ gap: 8 }}>
+                    <Text style={styles.addrLabel}>{otpChannel === "whatsapp" ? "WhatsApp verification code sent to your number." : otpChannel === "sms" ? "WhatsApp was unavailable. Verification code sent by SMS." : "Enter the verification code sent to your number."}</Text>
                     {devOtp && (
                       <Text style={styles.devOtp}>Dev OTP: {devOtp}</Text>
                     )}
