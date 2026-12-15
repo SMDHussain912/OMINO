@@ -60,6 +60,24 @@ jobs:
       - name: Prepare test database
         run: pnpm --filter @omino/api db:push
 
+      - name: Ensure inventory safety constraint
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1
+              FROM pg_constraint
+              WHERE conname = 'inventory_quantity_nonnegative'
+                AND conrelid = 'inventory'::regclass
+            ) THEN
+              ALTER TABLE inventory
+                ADD CONSTRAINT inventory_quantity_nonnegative CHECK (quantity >= 0);
+            END IF;
+          END
+          $;
+          SQL
+
       - name: Seed test catalog
         run: pnpm --filter @omino/api db:seed
 
