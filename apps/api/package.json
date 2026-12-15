@@ -11,7 +11,8 @@
     "admin:create": "tsx src/scripts/create-admin.ts",
     "test": "NODE_ENV=test tsx --test src/index.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "db:backup:decrypt": "node ../../scripts/decrypt-db-backup.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.1",

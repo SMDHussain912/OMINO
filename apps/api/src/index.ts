@@ -126,16 +126,55 @@ app.use("*", async (c, next) => {
 });
 
 const rateBuckets = new Map<string, number[]>();
+const RATE_BUCKET_RETENTION_MS = 15 * 60_000;
+const MAX_RATE_BUCKETS = 20_000;
+let rateLimitChecksSinceSweep = 0;
+
+function pruneRateBuckets(now: number) {
+  for (const [bucketKey, timestamps] of rateBuckets) {
+    const activeTimestamps = timestamps.filter(
+      (timestamp) => now - timestamp < RATE_BUCKET_RETENTION_MS,
+    );
+    if (activeTimestamps.length === 0) {
+      rateBuckets.delete(bucketKey);
+    } else if (activeTimestamps.length !== timestamps.length) {
+      rateBuckets.set(bucketKey, activeTimestamps);
+    }
+  }
+}
+
 function checkRateLimit(key: string, maxRequests: number, windowMs: number) {
   if (process.env.NODE_ENV === "test") return;
   const now = Date.now();
-  const timestamps = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+
+  // Periodic sweeping prevents abandoned IP/phone keys from accumulating forever.
+  rateLimitChecksSinceSweep += 1;
+  if (rateLimitChecksSinceSweep >= 256) {
+    pruneRateBuckets(now);
+    rateLimitChecksSinceSweep = 0;
+  }
+
+  const existingTimestamps = rateBuckets.get(key);
+  const timestamps = (existingTimestamps ?? []).filter(
+    (timestamp) => now - timestamp < windowMs,
+  );
   if (timestamps.length >= maxRequests) {
     throw Object.assign(
       new Error("Too many requests. Please wait a moment and try again."),
       { status: 429 },
     );
   }
+
+  if (!existingTimestamps && rateBuckets.size >= MAX_RATE_BUCKETS) {
+    pruneRateBuckets(now);
+    if (rateBuckets.size >= MAX_RATE_BUCKETS) {
+      throw Object.assign(
+        new Error("Rate limiter is busy. Please try again shortly."),
+        { status: 429 },
+      );
+    }
+  }
+
   timestamps.push(now);
   rateBuckets.set(key, timestamps);
 }
@@ -169,7 +208,7 @@ app.use("*", async (c, next) => {
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(eq(sessions.tokenHash, hashValue(token)))
+      .where(and(eq(sessions.tokenHash, hashValue(token)), gte(sessions.expiresAt, new Date())))
       .limit(1);
     if (session) {
       user = {
@@ -712,18 +751,27 @@ app.post("/auth/otp/verify", async (c) => {
     return c.json({ error: "Invalid or expired OTP" }, 401);
   }
 
-  await db
+  const [consumedChallenge] = await db
     .update(otpChallenges)
     .set({ consumedAt: new Date() })
-    .where(eq(otpChallenges.id, challenge.id));
+    .where(and(eq(otpChallenges.id, challenge.id), isNull(otpChallenges.consumedAt)))
+    .returning({ id: otpChallenges.id });
+  if (!consumedChallenge) {
+    return c.json({ error: "Invalid or expired OTP" }, 401);
+  }
 
-  let [user] = await db.select().from(users).where(eq(users.phone, body.phone)).limit(1);
+  const normalizedPhone = normalizeIndianPhone(body.phone);
+  let [user] = await db.select().from(users).where(eq(users.phone, normalizedPhone)).limit(1);
   if (!user) {
-    [user] = await db.insert(users).values({ phone: body.phone }).returning();
+    [user] = await db.insert(users).values({ phone: normalizedPhone }).returning();
   }
 
   const token = randomToken();
-  await db.insert(sessions).values({ userId: user.id, tokenHash: hashValue(token) });
+  await db.insert(sessions).values({
+    userId: user.id,
+    tokenHash: hashValue(token),
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+  });
 
   const guestCartId = body.cartId ?? c.get("cartId");
   const userCartId = await ensureCart(null, user.id);
@@ -740,6 +788,15 @@ app.post("/auth/otp/verify", async (c) => {
     },
     cart,
   });
+});
+
+app.post("/auth/logout", async (c) => {
+  const auth = c.req.header("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (token) {
+    await db.delete(sessions).where(eq(sessions.tokenHash, hashValue(token)));
+  }
+  return c.json({ ok: true });
 });
 
 app.get("/me", async (c) => {
@@ -1141,68 +1198,7 @@ app.post("/orders", async (c) => {
       };
     }
   }
-  let verifiedOrderPayment: { intentId: string; paymentId: string } | null = null;
-  if (body.paymentMethod === "razorpay") {
-    if (!body.gatewayOrderId || !body.gatewayPaymentId || !body.gatewaySignature ||
-        !verifyRazorpaySignature(body.gatewayOrderId, body.gatewayPaymentId, body.gatewaySignature)) {
-      return c.json({ error: "Online payment verification failed" }, 400);
-    }
-    const [intent] = await db.select().from(paymentIntents).where(and(
-      eq(paymentIntents.gatewayOrderId, body.gatewayOrderId),
-      eq(paymentIntents.userId, user.id), eq(paymentIntents.purpose, "order"),
-    )).limit(1);
-    if (!intent || !["created", "paid"].includes(intent.status) ||
-        (intent.status === "paid" && intent.gatewayPaymentId !== body.gatewayPaymentId)) {
-      return c.json({ error: "Payment intent is invalid or already used" }, 409);
-    }
-    if (intent.amountPaise !== bill.grandTotalPaise || intent.currency !== "INR") {
-      return c.json({ error: "Paid amount does not match the server-calculated order total" }, 400);
-    }
-    const payment = await fetchRazorpayPayment(body.gatewayPaymentId);
-    if (payment.order_id !== intent.gatewayOrderId || payment.amount !== intent.amountPaise ||
-        payment.currency !== intent.currency || payment.status !== "captured" || payment.captured !== true) {
-      return c.json({ error: "Razorpay payment is not captured or does not match this order" }, 400);
-    }
-    verifiedOrderPayment = { intentId: intent.id, paymentId: payment.id };
-  }
-
   const orderId = await db.transaction(async (tx) => {
-    if (verifiedOrderPayment) {
-      const claimed = await tx.update(paymentIntents).set({
-        status: "paid", gatewayPaymentId: verifiedOrderPayment.paymentId, paidAt: new Date(),
-      }).where(and(eq(paymentIntents.id, verifiedOrderPayment.intentId), eq(paymentIntents.status, "created")))
-        .returning({ id: paymentIntents.id });
-      if (!claimed.length) {
-        const [existing] = await tx.select({
-          status: paymentIntents.status,
-          gatewayPaymentId: paymentIntents.gatewayPaymentId,
-        }).from(paymentIntents).where(eq(paymentIntents.id, verifiedOrderPayment.intentId)).limit(1);
-        if (existing?.status !== "paid" || existing.gatewayPaymentId !== verifiedOrderPayment.paymentId) {
-          throw Object.assign(new Error("Payment has already been processed"), { status: 409 });
-        }
-      }
-    }
-    if (body.paymentMethod === "wallet") {
-      const deducted = await tx
-        .update(users)
-        .set({
-          walletBalancePaise: sql`${users.walletBalancePaise} - ${bill.grandTotalPaise}`,
-        })
-        .where(
-          and(
-            eq(users.id, user.id),
-            gte(users.walletBalancePaise, bill.grandTotalPaise),
-          ),
-        )
-        .returning({ id: users.id });
-
-      if (!deducted.length) {
-        throw Object.assign(
-          new Error("Insufficient OMINO Wallet balance"),
-          { status: 409 },
-        );
-      }
-    }
 
     if (bill.cashbackPaise > 0) {
       await tx
@@ -1229,10 +1225,6 @@ app.post("/orders", async (c) => {
         etaMinutes: area.etaMinutes,
       })
       .returning();
-
-    if (verifiedOrderPayment) {
-      await tx.update(paymentIntents).set({ orderId: order.id }).where(eq(paymentIntents.id, verifiedOrderPayment.intentId));
-    }
 
     for (const item of cart.items) {
       const updatedInventory = await tx
@@ -1562,7 +1554,8 @@ app.post("/admin/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`admin-login:${ip}`, 8, 60_000);
   const body = adminLoginSchema.parse(await c.req.json());
-  const email = body.email.toLowerCase();
+  const email = body.email.trim().toLowerCase();
+  checkRateLimit(`admin-login-email:${email}`, 5, 15 * 60_000);
   const [account] = await db
     .select()
     .from(adminAccounts)
@@ -2685,7 +2678,7 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
-const port = Number(process.env.API_PORT ?? 4000);
+const port = Number(process.env.PORT ?? process.env.API_PORT ?? 4000);
 if (process.env.NODE_ENV !== "test") {
   serve({ fetch: app.fetch, port }, () => {
     console.log(`OMINO API on http://127.0.0.1:${port}`);

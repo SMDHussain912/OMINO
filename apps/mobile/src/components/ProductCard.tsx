@@ -268,10 +268,15 @@ const styles = StyleSheet.create({
     width: 156,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#E8E8E8",
+    borderColor: "#E7EEE8",
     backgroundColor: "#ffffff",
     padding: 10,
     justifyContent: "space-between",
+    shadowColor: "#16351D",
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
   cardCompact: {
     width: "48%",
@@ -313,9 +318,10 @@ const styles = StyleSheet.create({
   },
   artwork: {
     height: 94,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   artworkCompact: {
     height: 82,

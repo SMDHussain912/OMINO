@@ -24,7 +24,6 @@ export default function OrdersPage() {
     addresses,
     logout,
     updateProfile,
-    topupWallet,
     subscribePass,
     saveAddress,
     removeAddress,
@@ -194,27 +193,7 @@ export default function OrdersPage() {
                   {formatInr(user.walletBalancePaise)}
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {!user.hasOminoPass && (
-                  <button
-                    type="button"
-                    onClick={() => subscribePass().catch(() => undefined)}
-                    className="rounded-xl bg-[#F8CB46] px-3 py-1.5 text-xs font-black text-[#14181F] hover:brightness-95"
-                  >
-                    ✨ Get Pass (₹99)
-                  </button>
-                )}
-                {[20000, 50000, 100000].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => topupWallet(amt)}
-                    className="rounded-xl bg-[#0C831F] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#096B19]"
-                  >
-                    + {formatInr(amt)}
-                  </button>
-                ))}
-              </div>
+              <p className="text-xs text-zinc-500">Wallet top-ups are temporarily unavailable. Orders currently support Cash on Delivery.</p>
             </div>
 
             <form

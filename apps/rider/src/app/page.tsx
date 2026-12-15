@@ -303,9 +303,9 @@ export default function RiderPanelPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-5">
+      <main className="omino-page-enter mx-auto max-w-3xl space-y-4 px-4 py-5">
         <div className="grid grid-cols-3 gap-3">
-          <div className="rounded-2xl border border-[#E7ECF0] bg-white p-3.5">
+          <div className="omino-interactive-card rounded-2xl border border-[#E7ECF0] bg-white p-3.5">
             <div className="text-[10px] font-bold uppercase text-[#525C6A]">
               Active Tasks
             </div>
@@ -478,7 +478,7 @@ export default function RiderPanelPage() {
             return (
               <div
                 key={order.id}
-                className="space-y-3 rounded-2xl border border-[#BCEAD0] bg-white p-4 shadow-xs"
+                className="omino-interactive-card space-y-3 rounded-2xl border border-[#BCEAD0] bg-white p-4 shadow-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>

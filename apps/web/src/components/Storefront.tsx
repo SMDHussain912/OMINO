@@ -211,7 +211,7 @@ export function Storefront() {
         }}
       />
 
-      <main className="mx-auto max-w-7xl space-y-8 px-4 py-6">
+      <main className="omino-page-enter mx-auto max-w-7xl space-y-8 px-4 py-6">
         {activeOrder && (
           <button
             type="button"
@@ -260,7 +260,7 @@ export function Storefront() {
         )}
 
         {loading ? (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6">
+          <div className="omino-stagger grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6">
             {Array.from({ length: 12 }).map((_, i) => (
               <div
                 key={i}
@@ -302,7 +302,7 @@ export function Storefront() {
                 Tap ♡ on any product card to save it here for quick reordering.
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6">
+              <div className="omino-stagger grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6">
                 {savedProducts.map((product) => (
                   <ProductCard
                     key={product.id}
@@ -420,7 +420,7 @@ export function Storefront() {
 
               <div>
                 {categoryLoading ? (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                  <div className="omino-stagger grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                     {Array.from({ length: 10 }).map((_, i) => (
                       <div
                         key={i}

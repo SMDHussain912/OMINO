@@ -25,7 +25,7 @@ import {
   users,
 } from "./db/schema";
 import app from "./index";
-import { hashPassword } from "./lib/crypto";
+import { hashPassword, hashValue } from "./lib/crypto";
 import { statusFromAge } from "./lib/status";
 
 after(async () => {
@@ -169,6 +169,13 @@ describe("OMINO API endpoints", () => {
       cart: { id: string };
     };
 
+    const replayedOtp = await app.request("/auth/otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876543211", code: devOtp }),
+    });
+    assert.equal(replayedOtp.status, 401);
+
     const paymentConfig = await (await app.request("/payments/config")).json() as {
       availableMethods: string[];
       onlinePaymentsEnabled: boolean;
@@ -192,6 +199,8 @@ describe("OMINO API endpoints", () => {
 
     const queryTokenRes = await app.request(`/me?token=${encodeURIComponent(session.token)}`);
     assert.equal(queryTokenRes.status, 401);
+
+
 
     const mePatch = await app.request("/me", {
       method: "PATCH",
@@ -405,7 +414,25 @@ describe("OMINO API endpoints", () => {
       db.update(inventory)
         .set({ quantity: -1 })
         .where(eq(inventory.productId, product.id)),
-      /inventory_quantity_nonnegative|check constraint/i,
+      (error: unknown) => {
+        const containsConstraintViolation = (value: unknown): boolean => {
+          if (value === null || typeof value !== "object") return false;
+          const details = value as {
+            message?: unknown;
+            code?: unknown;
+            constraint?: unknown;
+            cause?: unknown;
+          };
+          return (
+            details.code === "23514" ||
+            details.constraint === "inventory_quantity_nonnegative" ||
+            (typeof details.message === "string" &&
+              /inventory_quantity_nonnegative|check constraint/i.test(details.message)) ||
+            containsConstraintViolation(details.cause)
+          );
+        };
+        return containsConstraintViolation(error);
+      },
     );
 
     const riderUnauth = await app.request("/rider/orders");
@@ -586,7 +613,7 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(riderOtpReq.status, 200);
     const riderOtpBody = (await riderOtpReq.json()) as { devOtp: string };
-    assert.match(riderOtpBody.devOtp, /^\\d{6}$/);
+    assert.equal(/^\d{6}$/.test(riderOtpBody.devOtp), true);
 
     const riderOtpVerify = await app.request("/rider/auth/verify-otp", {
       method: "POST",
@@ -602,7 +629,7 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(riderOrdersAuthed.status, 200);
     const riderOrdersBody = (await riderOrdersAuthed.json()) as { orders: { id: string }[] };
-    assert.ok(riderOrdersBody.orders.some((entry) => entry.id === order.id));
+    assert.equal(riderOrdersBody.orders.some((entry) => entry.id === order.id), false);
 
     const replayOtp = await app.request("/rider/auth/verify-otp", {
       method: "POST",
@@ -627,6 +654,48 @@ describe("OMINO API endpoints", () => {
       order: { tracking?: { rider: { name: string } } };
     };
     assert.equal(assignedOrder.order.tracking?.rider.name, "Suresh P.");
+
+    const assignedRiderOrders = await app.request("/rider/orders", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(assignedRiderOrders.status, 200);
+    const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
+    assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === order.id));
+
+    await db.update(riderSessions)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(riderSessions.riderId, createdRider.id));
+
+    const expiredRiderOrders = await app.request("/rider/orders", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(expiredRiderOrders.status, 401);
+
+    const renewedRiderOtp = await app.request("/rider/auth/request-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9811122334" }),
+    });
+    assert.equal(renewedRiderOtp.status, 200);
+    const renewedRiderOtpBody = await renewedRiderOtp.json() as { devOtp: string };
+    const renewedRiderVerify = await app.request("/rider/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9811122334", code: renewedRiderOtpBody.devOtp }),
+    });
+    assert.equal(renewedRiderVerify.status, 200);
+    const renewedRiderSession = await renewedRiderVerify.json() as { token: string };
+
+    const riderLogout = await app.request("/rider/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${renewedRiderSession.token}` },
+    });
+    assert.equal(riderLogout.status, 200);
+
+    const revokedRiderOrders = await app.request("/rider/orders", {
+      headers: { Authorization: `Bearer ${renewedRiderSession.token}` },
+    });
+    assert.equal(revokedRiderOrders.status, 401);
 
     await db.delete(riderSessions).where(eq(riderSessions.riderId, createdRider.id));
     await db.delete(riderAuthChallenges).where(eq(riderAuthChallenges.riderId, createdRider.id));
@@ -713,11 +782,69 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(bearerOverview.status, 200);
 
-    await app.request("/admin/auth/logout", {
-      method: "POST",
+    await db.update(adminSessions)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(adminSessions.adminId, createdAdmin.id));
+
+    const expiredAdminOverview = await app.request("/admin/overview", {
       headers: { Authorization: `Bearer ${loginBody.token}` },
     });
+    assert.equal(expiredAdminOverview.status, 401);
+
+    const renewedAdminLogin = await app.request("/admin/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: adminEmail, password: "Secret123!" }),
+    });
+    assert.equal(renewedAdminLogin.status, 200);
+    const renewedAdminBody = await renewedAdminLogin.json() as { token: string };
+
+    const adminLogout = await app.request("/admin/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${renewedAdminBody.token}` },
+    });
+    assert.equal(adminLogout.status, 200);
+
+    const revokedAdminOverview = await app.request("/admin/overview", {
+      headers: { Authorization: `Bearer ${loginBody.token}` },
+    });
+    assert.equal(revokedAdminOverview.status, 401);
+
     await db.delete(adminSessions).where(eq(adminSessions.adminId, createdAdmin.id));
     await db.delete(adminAccounts).where(eq(adminAccounts.id, createdAdmin.id));
+    await db.update(sessions)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(sessions.tokenHash, hashValue(session.token)));
+
+    const expiredCustomerProfile = await app.request("/me", {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(expiredCustomerProfile.status, 401);
+
+    const renewedCustomerOtp = await app.request("/auth/otp/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876543211" }),
+    });
+    assert.equal(renewedCustomerOtp.status, 200);
+    const renewedCustomerOtpBody = await renewedCustomerOtp.json() as { devOtp: string };
+    const renewedCustomerVerify = await app.request("/auth/otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876543211", code: renewedCustomerOtpBody.devOtp }),
+    });
+    assert.equal(renewedCustomerVerify.status, 200);
+    const renewedCustomerSession = await renewedCustomerVerify.json() as { token: string };
+
+    const logoutResponse = await app.request("/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${renewedCustomerSession.token}` },
+    });
+    assert.equal(logoutResponse.status, 200);
+    const revokedResponse = await app.request("/me", {
+      headers: { Authorization: `Bearer ${renewedCustomerSession.token}` },
+    });
+    assert.equal(revokedResponse.status, 401);
+
   });
 });
