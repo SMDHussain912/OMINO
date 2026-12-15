@@ -1,0 +1,54 @@
+name: OMINO CI
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omino-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: Typecheck workspace
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck shared package
+        run: pnpm --filter @omino/shared typecheck
+
+      - name: Typecheck API
+        run: pnpm --filter @omino/api typecheck
+
+      - name: Typecheck web app
+        run: pnpm --filter @omino/web typecheck
+
+      - name: Typecheck admin app
+        run: pnpm --filter @omino/admin typecheck
+
+      - name: Typecheck rider app
+        run: pnpm --filter @omino/rider typecheck
+
+      - name: Typecheck mobile app
+        run: pnpm --filter @omino/mobile typecheck
