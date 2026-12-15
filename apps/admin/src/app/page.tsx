@@ -61,8 +61,22 @@ type RefundLedgerRow = {
   customerName: string | null;
 };
 
+type InventoryMovement = {
+  id: string;
+  productId: string;
+  productName: string;
+  movementType: string;
+  quantityDelta: number;
+  quantityBefore: number;
+  quantityAfter: number;
+  reason: string;
+  actorLabel: string;
+  createdAt: string;
+};
+
 type OverviewPayload = {
   stats: AdminStats;
+  inventoryMovements?: InventoryMovement[];
   products: Product[];
   orders: AdminOrder[];
   categories: Category[];
@@ -1055,6 +1069,38 @@ export default function AdminPage() {
                 <div className="mt-1 text-xl font-black text-red-700">{inventorySummary.out}</div>
               </button>
             </div>
+            <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#14181F]">Recent inventory activity</h3>
+                  <p className="mt-1 text-[11px] text-[#7A8491]">Latest 100 stock changes across sales and admin adjustments.</p>
+                </div>
+                <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{data?.inventoryMovements?.length ?? 0} records</span>
+              </div>
+              {(data?.inventoryMovements ?? []).length === 0 ? (
+                <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#7A8491]">No inventory activity recorded yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] text-left text-xs">
+                    <thead className="text-[10px] uppercase text-[#7A8491]">
+                      <tr><th className="pb-2">Product</th><th className="pb-2">Action</th><th className="pb-2">Change</th><th className="pb-2">Stock</th><th className="pb-2">Reason / actor</th><th className="pb-2">When</th></tr>
+                    </thead>
+                    <tbody>
+                      {(data?.inventoryMovements ?? []).map((movement) => (
+                        <tr key={movement.id} className="border-t border-[#F0F2F4]">
+                          <td className="py-2.5 pr-3 font-bold text-[#14181F]">{movement.productName}</td>
+                          <td className="py-2.5 pr-3 capitalize">{movement.movementType.replaceAll("_", " ")}</td>
+                          <td className={`py-2.5 pr-3 font-extrabold ${movement.quantityDelta > 0 ? "text-emerald-700" : "text-red-600"}`}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta}</td>
+                          <td className="py-2.5 pr-3 tabular-nums">{movement.quantityBefore} → {movement.quantityAfter}</td>
+                          <td className="py-2.5 pr-3 text-[#525C6A]">{movement.reason} · {movement.actorLabel}</td>
+                          <td className="py-2.5 whitespace-nowrap text-[#7A8491]">{new Date(movement.createdAt).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
             <div className="space-y-2">
               {filteredProducts.map((p) => (
                 <div
