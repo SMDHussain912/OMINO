@@ -331,6 +331,13 @@ describe("OMINO API endpoints", () => {
     assert.equal(cancelled.order.status, "cancelled");
     assert.equal(cancelled.order.paymentStatus, "refunded");
 
+    const restoredProduct = await app.request(`/products/${product.id}`);
+    assert.equal(restoredProduct.status, 200);
+    const restoredProductData = (await restoredProduct.json()) as {
+      product: { stock: number };
+    };
+    assert.equal(restoredProductData.product.stock, product.stock);
+
     const adminUnauth = await app.request("/admin/overview");
     assert.equal(adminUnauth.status, 401);
 
@@ -356,6 +363,13 @@ describe("OMINO API endpoints", () => {
       product: { stock: number };
     };
     assert.equal(patchedProd.product.stock, 15);
+
+    await assert.rejects(
+      db.update(inventory)
+        .set({ quantity: -1 })
+        .where(eq(inventory.productId, product.id)),
+      /inventory_quantity_nonnegative|check constraint/i,
+    );
 
     const riderUnauth = await app.request("/rider/orders");
     assert.equal(riderUnauth.status, 401);
