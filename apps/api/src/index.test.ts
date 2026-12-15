@@ -169,6 +169,13 @@ describe("OMINO API endpoints", () => {
       cart: { id: string };
     };
 
+    const replayedOtp = await app.request("/auth/otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876543211", code: devOtp }),
+    });
+    assert.equal(replayedOtp.status, 401);
+
     const paymentConfig = await (await app.request("/payments/config")).json() as {
       availableMethods: string[];
       onlinePaymentsEnabled: boolean;
