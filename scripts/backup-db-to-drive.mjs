@@ -43,7 +43,7 @@ async function getDriveToken() {
 }
 
 async function main() {
-  const databaseUrl = required("OMINO_DATABASE_URL");
+  const databaseUrl = required("DATABASE_URL");
   const folderId = required("GOOGLE_DRIVE_BACKUP_FOLDER_ID");
   const key = encryptionKey();
   const tempDir = await mkdtemp(join(tmpdir(), "omino-backup-"));
