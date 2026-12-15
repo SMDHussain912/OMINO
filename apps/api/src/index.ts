@@ -78,6 +78,7 @@ import { hashValue, randomOtp, randomToken, verifyPassword } from "./lib/crypto"
 import { dispatchOtp } from "./lib/messaging";
 import {
   createRazorpayOrder,
+  createRazorpayRefund,
   fetchRazorpayPayment,
   fetchRazorpayRefund,
   razorpayCredentials,
@@ -557,6 +558,94 @@ app.get("/admin/payments/refunds", async (c) => {
       walletCreditedAt: row.walletCreditedAt?.toISOString() ?? null,
       gatewayRefundUpdatedAt: row.gatewayRefundUpdatedAt?.toISOString() ?? null,
     })),
+  });
+});
+
+app.post("/admin/payments/intents/:intentId/refund", async (c) => {
+  await requireAdmin(c);
+  const intentId = c.req.param("intentId");
+  const [intent] = await db.select().from(paymentIntents)
+    .where(eq(paymentIntents.id, intentId)).limit(1);
+  if (!intent) return c.json({ error: "Payment intent not found" }, 404);
+  if (intent.purpose !== "order") {
+    return c.json({ error: "Only captured order payments can be refunded here" }, 409);
+  }
+  if (!intent.gatewayPaymentId || !["paid", "refund_requested"].includes(intent.status)) {
+    return c.json({ error: "Payment is not eligible for a new refund. Wallet credits and completed refunds cannot be refunded here." }, 409);
+  }
+  if (intent.gatewayRefundId) {
+    return c.json({ error: "A Razorpay refund already exists for this payment", refundId: intent.gatewayRefundId }, 409);
+  }
+
+  const payment = await fetchRazorpayPayment(intent.gatewayPaymentId);
+  if (
+    payment.id !== intent.gatewayPaymentId ||
+    payment.order_id !== intent.gatewayOrderId ||
+    payment.amount !== intent.amountPaise ||
+    payment.currency !== intent.currency ||
+    payment.status !== "captured" ||
+    payment.captured !== true
+  ) {
+    return c.json({ error: "Razorpay does not confirm this captured payment; refund was not issued" }, 409);
+  }
+
+  const amountPaise = intent.amountPaise;
+  if (intent.status === "paid") {
+    const claimed = await db.update(paymentIntents).set({
+      status: "refund_requested",
+      gatewayRefundAmountPaise: amountPaise,
+      gatewayRefundUpdatedAt: new Date(),
+    }).where(and(
+      eq(paymentIntents.id, intent.id),
+      eq(paymentIntents.status, "paid"),
+      isNull(paymentIntents.gatewayRefundId),
+    )).returning({ id: paymentIntents.id });
+    if (!claimed.length) {
+      return c.json({ error: "Payment refund is already being processed; refresh the ledger" }, 409);
+    }
+  }
+
+  // The stable key is derived from the payment intent. If the network times out
+  // after Razorpay accepts the request, retrying sends the identical request/key.
+  const idempotencyKey = `omino-${intent.id}`;
+  const refund = await createRazorpayRefund(
+    intent.gatewayPaymentId,
+    amountPaise,
+    idempotencyKey,
+  );
+  if (
+    refund.payment_id !== intent.gatewayPaymentId ||
+    refund.amount !== amountPaise ||
+    refund.currency !== intent.currency
+  ) {
+    return c.json({ error: "Razorpay returned a refund that does not match the requested payment and amount" }, 502);
+  }
+  if (!["pending", "processed", "failed"].includes(refund.status)) {
+    return c.json({ error: "Razorpay returned an unsupported refund status" }, 502);
+  }
+
+  const now = new Date();
+  await db.update(paymentIntents).set({
+    gatewayRefundId: refund.id,
+    gatewayRefundStatus: refund.status,
+    gatewayRefundAmountPaise: refund.amount,
+    gatewayRefundUpdatedAt: now,
+    ...(refund.status === "processed"
+      ? { status: "refunded", refundedAt: now }
+      : refund.status === "failed"
+        ? { status: "refund_failed" }
+        : {}),
+  }).where(eq(paymentIntents.id, intent.id));
+
+  return c.json({
+    ok: true,
+    refund: {
+      id: refund.id,
+      paymentId: refund.payment_id,
+      amountPaise: refund.amount,
+      currency: refund.currency,
+      status: refund.status,
+    },
   });
 });
 
