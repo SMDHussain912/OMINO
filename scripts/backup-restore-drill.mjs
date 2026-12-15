@@ -21,11 +21,11 @@ function databaseUrlFor(name) {
 }
 
 async function createDatabase(name) {
-  await run("psql", [databaseUrl, "--set", "ON_ERROR_STOP=1", "--command", `CREATE DATABASE "${name}"`]);
+  await run("psql", ["--set", "ON_ERROR_STOP=1", "--command", `CREATE DATABASE "${name}"`, databaseUrl]);
 }
 
 async function dropDatabase(name) {
-  await run("psql", [databaseUrl, "--set", "ON_ERROR_STOP=1", "--command", `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`]);
+  await run("psql", ["--set", "ON_ERROR_STOP=1", "--command", `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`, databaseUrl]);
 }
 
 async function main() {
