@@ -133,6 +133,11 @@ export const paymentIntents = pgTable("payment_intents", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   paidAt: timestamp("paid_at", { withTimezone: true }),
   refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  walletCreditedAt: timestamp("wallet_credited_at", { withTimezone: true }),
+  gatewayRefundId: text("gateway_refund_id").unique(),
+  gatewayRefundStatus: text("gateway_refund_status"),
+  gatewayRefundAmountPaise: integer("gateway_refund_amount_paise"),
+  gatewayRefundUpdatedAt: timestamp("gateway_refund_updated_at", { withTimezone: true }),
 });
 
 export const paymentWebhookEvents = pgTable("payment_webhook_events", {
