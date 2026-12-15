@@ -629,6 +629,63 @@ export default function AdminPage() {
     });
   }, [data?.inventoryMovements, movementSearch, movementTypeFilter]);
 
+  const inventoryAnalytics = useMemo(() => {
+    const movements = data?.inventoryMovements ?? [];
+    const totals = movements.reduce(
+      (acc, movement) => {
+        if (movement.movementType === "sale") acc.sold += Math.abs(movement.quantityDelta);
+        if (movement.movementType === "restock") acc.restocked += Math.max(0, movement.quantityDelta);
+        if (movement.movementType === "return") acc.returned += Math.max(0, movement.quantityDelta);
+        if (movement.movementType === "adjustment") {
+          acc.adjustmentUnits += Math.abs(movement.quantityDelta);
+          acc.adjustmentCount += 1;
+        }
+        return acc;
+      },
+      { sold: 0, restocked: 0, returned: 0, adjustmentUnits: 0, adjustmentCount: 0 },
+    );
+
+    const today = new Date();
+    const daily = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (6 - index));
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      return { key, label: date.toLocaleDateString(undefined, { weekday: "short" }), sold: 0, restocked: 0 };
+    });
+    const dailyByKey = new Map(daily.map((day) => [day.key, day]));
+    for (const movement of movements) {
+      const date = new Date(movement.createdAt);
+      if (Number.isNaN(date.getTime())) continue;
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      const day = dailyByKey.get(key);
+      if (!day) continue;
+      if (movement.movementType === "sale") day.sold += Math.abs(movement.quantityDelta);
+      if (movement.movementType === "restock") day.restocked += Math.max(0, movement.quantityDelta);
+    }
+
+    const soldByProduct = new Map<string, number>();
+    const restockedByProduct = new Map<string, number>();
+    for (const movement of movements) {
+      if (movement.movementType === "sale") {
+        soldByProduct.set(movement.productName, (soldByProduct.get(movement.productName) ?? 0) + Math.abs(movement.quantityDelta));
+      }
+      if (movement.movementType === "restock") {
+        restockedByProduct.set(movement.productName, (restockedByProduct.get(movement.productName) ?? 0) + Math.max(0, movement.quantityDelta));
+      }
+    }
+    const topProducts = (entries: Map<string, number>) =>
+      [...entries.entries()]
+        .map(([name, quantity]) => ({ name, quantity }))
+        .sort((a, b) => b.quantity - a.quantity)
+        .slice(0, 5);
+    return {
+      ...totals,
+      daily,
+      topSelling: topProducts(soldByProduct),
+      topRestocked: topProducts(restockedByProduct),
+      maxDaily: Math.max(1, ...daily.map((day) => Math.max(day.sold, day.restocked))),
+    };
+  }, [data?.inventoryMovements]);
+
   if (!adminToken) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
@@ -1114,6 +1171,46 @@ export default function AdminPage() {
                 <div className="mt-1 text-xl font-black text-red-700">{inventorySummary.out}</div>
               </button>
             </div>
+            <section className="space-y-4 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#14181F]">Inventory analytics</h3>
+                  <p className="mt-1 text-[11px] text-[#7A8491]">Movement totals and rankings from the latest 100 records.</p>
+                </div>
+                <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">Recent activity sample</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="rounded-xl bg-[#F0FDF4] p-3"><div className="text-[10px] font-bold uppercase text-emerald-700">Units sold</div><div className="mt-1 text-xl font-black text-emerald-800">{inventoryAnalytics.sold}</div></div>
+                <div className="rounded-xl bg-[#EFF6FF] p-3"><div className="text-[10px] font-bold uppercase text-blue-700">Units restocked</div><div className="mt-1 text-xl font-black text-blue-800">{inventoryAnalytics.restocked}</div></div>
+                <div className="rounded-xl bg-[#F5F3FF] p-3"><div className="text-[10px] font-bold uppercase text-violet-700">Units returned</div><div className="mt-1 text-xl font-black text-violet-800">{inventoryAnalytics.returned}</div></div>
+                <div className="rounded-xl bg-[#FFF7ED] p-3"><div className="text-[10px] font-bold uppercase text-orange-700">Adjustments</div><div className="mt-1 text-xl font-black text-orange-800">{inventoryAnalytics.adjustmentCount}<span className="ml-1 text-xs font-semibold">· {inventoryAnalytics.adjustmentUnits} units</span></div></div>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="space-y-3">
+                  <h4 className="text-xs font-extrabold text-[#14181F]">Daily stock movement · last 7 days</h4>
+                  <div className="space-y-2">
+                    {inventoryAnalytics.daily.map((day) => (
+                      <div key={day.key} className="grid grid-cols-[34px_1fr_1fr] items-center gap-2 text-[10px]">
+                        <span className="font-bold text-[#7A8491]">{day.label}</span>
+                        <div className="flex h-5 items-center rounded bg-[#F0FDF4]"><div className="h-3 rounded bg-[#16A34A]" style={{ width: `${(day.sold / inventoryAnalytics.maxDaily) * 100}%` }} /><span className="ml-1 font-bold text-emerald-800">{day.sold}</span></div>
+                        <div className="flex h-5 items-center rounded bg-[#EFF6FF]"><div className="h-3 rounded bg-[#3B82F6]" style={{ width: `${(day.restocked / inventoryAnalytics.maxDaily) * 100}%` }} /><span className="ml-1 font-bold text-blue-800">{day.restocked}</span></div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-4 text-[10px] font-semibold text-[#525C6A]"><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#16A34A]" />Sold</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#3B82F6]" />Restocked</span></div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-extrabold text-[#14181F]">Top-selling products</h4>
+                    {inventoryAnalytics.topSelling.length === 0 ? <p className="text-[11px] text-[#7A8491]">No sales in the loaded records.</p> : inventoryAnalytics.topSelling.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate text-[#525C6A]">{item.name}</span><strong className="shrink-0 text-[#14181F]">{item.quantity}</strong></div>)}
+                  </div>
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-extrabold text-[#14181F]">Most restocked</h4>
+                    {inventoryAnalytics.topRestocked.length === 0 ? <p className="text-[11px] text-[#7A8491]">No restocks in the loaded records.</p> : inventoryAnalytics.topRestocked.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate text-[#525C6A]">{item.name}</span><strong className="shrink-0 text-[#14181F]">{item.quantity}</strong></div>)}
+                  </div>
+                </div>
+              </div>
+            </section>
             <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
