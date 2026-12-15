@@ -34,8 +34,8 @@ function lerp(a: number, b: number, t: number): number {
 }
 
 export function statusFromAge(
-  createdAt: Date,
-  now = new Date(),
+  _createdAt: Date,
+  _now = new Date(),
   cancelledAt?: Date | null,
   statusOverride?: string | null,
 ): OrderStatus {
@@ -49,10 +49,9 @@ export function statusFromAge(
   ) {
     return statusOverride;
   }
-  const ageMs = now.getTime() - createdAt.getTime();
-  if (ageMs >= 90_000) return "delivered";
-  if (ageMs >= 50_000) return "out_for_delivery";
-  if (ageMs >= 20_000) return "packing";
+
+  // Orders must never advance or complete merely because time has elapsed.
+  // Admin/rider operations are the source of truth for every lifecycle change.
   return "placed";
 }
 
@@ -76,7 +75,6 @@ export function trackingFromOrder(
   overrideCoords?: { lat: number | null; lng: number | null },
   overrideRider?: { name: string; phone: string; vehicle: string; rating: string } | null,
 ): OrderTracking {
-  const ageMs = Math.max(0, now.getTime() - createdAt.getTime());
   const status = statusFromAge(createdAt, now, cancelledAt, statusOverride);
   const riderIdx =
     orderId.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0) %
@@ -102,21 +100,15 @@ export function trackingFromOrder(
     headline = "Delivered at your doorstep";
     subtext = "Your OMINO crate has been handed over. Enjoy!";
   } else if (status === "out_for_delivery") {
-    progressPercent = Math.min(
-      96,
-      Math.round(62 + ((ageMs - 50_000) / 40_000) * 34),
-    );
+    progressPercent = 72;
     headline = `${rider.name} is on the way`;
-    subtext = "Picked up your crate and heading to your location.";
+    subtext = "Your order has been marked as picked up by the delivery partner.";
   } else if (status === "packing") {
-    progressPercent = Math.min(
-      58,
-      Math.round(32 + ((ageMs - 20_000) / 30_000) * 26),
-    );
+    progressPercent = 40;
     headline = "Packing your OMINO crate";
-    subtext = "Checking freshness & sealing cold-chain items.";
+    subtext = "The store is preparing your order.";
   } else {
-    progressPercent = Math.min(28, Math.round(14 + (ageMs / 20_000) * 14));
+    progressPercent = 14;
   }
 
   const routeRatio =
