@@ -758,9 +758,26 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(bearerOverview.status, 200);
 
+    await db.update(adminSessions)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(adminSessions.adminId, createdAdmin.id));
+
+    const expiredAdminOverview = await app.request("/admin/overview", {
+      headers: { Authorization: `Bearer ${loginBody.token}` },
+    });
+    assert.equal(expiredAdminOverview.status, 401);
+
+    const renewedAdminLogin = await app.request("/admin/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: adminEmail, password: "Secret123!" }),
+    });
+    assert.equal(renewedAdminLogin.status, 200);
+    const renewedAdminBody = await renewedAdminLogin.json() as { token: string };
+
     const adminLogout = await app.request("/admin/auth/logout", {
       method: "POST",
-      headers: { Authorization: `Bearer ${loginBody.token}` },
+      headers: { Authorization: `Bearer ${renewedAdminBody.token}` },
     });
     assert.equal(adminLogout.status, 200);
 
