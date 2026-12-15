@@ -1767,6 +1767,71 @@ app.get("/admin/inventory/analytics", async (c) => {
   });
 });
 
+app.get("/admin/inventory/forecast", async (c) => {
+  await requireAdmin(c);
+  const lookbackDays = 30;
+  const targetCoverDays = 14;
+  const since = new Date(Date.now() - lookbackDays * 24 * 60 * 60_000);
+
+  const rows = await db.select({
+    productId: products.id,
+    name: products.name,
+    stock: sql<number>`coalesce(${inventory.quantity}, 0)::int`,
+    soldUnits: sql<number>`coalesce(sum(abs(${inventoryMovements.quantityDelta})), 0)::int`,
+  }).from(products)
+    .leftJoin(inventory, eq(inventory.productId, products.id))
+    .leftJoin(inventoryMovements, and(
+      eq(inventoryMovements.productId, products.id),
+      eq(inventoryMovements.movementType, "sale"),
+      gte(inventoryMovements.createdAt, since),
+    ))
+    .groupBy(products.id, products.name, inventory.quantity)
+    .orderBy(desc(sql`coalesce(sum(abs(${inventoryMovements.quantityDelta})), 0)`));
+
+  const forecast = rows.map((row) => {
+    const averageDailySales = row.soldUnits / lookbackDays;
+    const daysRemaining = averageDailySales > 0
+      ? Math.floor(row.stock / averageDailySales)
+      : null;
+    const recommendedReorder = Math.max(
+      0,
+      Math.ceil(averageDailySales * targetCoverDays) - row.stock,
+    );
+    const status = row.stock <= 0
+      ? "out_of_stock"
+      : daysRemaining !== null && daysRemaining <= 3
+        ? "critical"
+        : daysRemaining !== null && daysRemaining <= 7
+          ? "reorder"
+          : recommendedReorder > 0
+            ? "plan"
+            : "healthy";
+    return {
+      productId: row.productId,
+      name: row.name,
+      stock: row.stock,
+      soldLast30Days: row.soldUnits,
+      averageDailySales: Number(averageDailySales.toFixed(2)),
+      daysRemaining,
+      recommendedReorder,
+      status,
+    };
+  });
+
+  return c.json({
+    lookbackDays,
+    targetCoverDays,
+    generatedAt: new Date().toISOString(),
+    products: forecast,
+    summary: {
+      outOfStock: forecast.filter((item) => item.status === "out_of_stock").length,
+      critical: forecast.filter((item) => item.status === "critical").length,
+      reorder: forecast.filter((item) => item.status === "reorder").length,
+      recommendedUnits: forecast.reduce((sum, item) => sum + item.recommendedReorder, 0),
+    },
+  });
+});
+
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
   const [allProducts, orderRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
