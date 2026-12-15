@@ -1612,7 +1612,7 @@ app.post("/rider/auth/request-otp", async (c) => {
   checkRateLimit(`rider-otp-req:${ip}`, 5, 60_000);
   const payload = await c.req.json().catch(() => ({})) as { phone?: string };
   const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
-  if (!/^[6-9]\\d{9}$/.test(phone)) return c.json({ error: "Enter a valid 10-digit Indian mobile number" }, 400);
+  if (!/^[6-9]\d{9}$/.test(phone)) return c.json({ error: "Enter a valid 10-digit Indian mobile number" }, 400);
   const [rider] = await db.select().from(riders).where(eq(riders.phone, phone)).limit(1);
   if (!rider || !rider.isActive) return c.json({ error: "No active rider account found for this number" }, 404);
   const code = randomOtp();
@@ -1634,7 +1634,7 @@ app.post("/rider/auth/verify-otp", async (c) => {
   const payload = await c.req.json().catch(() => ({})) as { phone?: string; code?: string };
   const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
   const code = typeof payload.code === "string" ? payload.code.trim() : "";
-  if (!/^[6-9]\\d{9}$/.test(phone) || !/^\\d{6}$/.test(code)) {
+  if (!/^[6-9]\d{9}$/.test(phone) || !/^\d{6}$/.test(code)) {
     return c.json({ error: "Enter a valid phone number and 6-digit OTP" }, 400);
   }
   const [rider] = await db.select().from(riders).where(and(eq(riders.phone, phone), eq(riders.isActive, true))).limit(1);
