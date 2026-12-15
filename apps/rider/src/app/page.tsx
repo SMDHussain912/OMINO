@@ -93,8 +93,8 @@ export default function RiderPanelPage() {
   }, [savedToken, online, loadOrders]);
 
   async function requestOtp() {
-    const cleanPhone = phone.replace(/\\D/g, "").slice(-10);
-    if (!/^[6-9]\\d{9}$/.test(cleanPhone)) {
+    const cleanPhone = phone.replace(/\D/g, "").slice(-10);
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
       setError("Enter a valid 10-digit Indian mobile number");
       return;
     }
@@ -223,14 +223,14 @@ export default function RiderPanelPage() {
           <form onSubmit={(e) => { e.preventDefault(); void (otpSent ? verifyOtp() : requestOtp()); }} className="mt-4 space-y-3">
             <input
               type="tel" inputMode="numeric" autoComplete="tel" value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\\D/g, "").slice(0, 10))}
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
               placeholder="Registered 10-digit mobile number" disabled={otpSent}
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
             />
             {otpSent && (
               <input
                 type="text" inputMode="numeric" autoComplete="one-time-code" value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\\D/g, "").slice(0, 6))}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 placeholder="Enter 6-digit OTP"
                 className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
               />
