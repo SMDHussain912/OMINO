@@ -373,6 +373,25 @@ describe("OMINO API endpoints", () => {
     };
     assert.equal(restoredProductData.product.stock, initialProductStock);
 
+    const cancellationMovementResponse = await app.request("/admin/overview", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(cancellationMovementResponse.status, 200);
+    const cancellationMovementPayload = await cancellationMovementResponse.json() as {
+      inventoryMovements: {
+        productId: string;
+        movementType: string;
+        quantityDelta: number;
+        reason: string;
+      }[];
+    };
+    assert.ok(cancellationMovementPayload.inventoryMovements.some((movement) =>
+      movement.productId === product.id &&
+      movement.movementType === "return" &&
+      movement.quantityDelta === 1 &&
+      movement.reason.includes(order.id)
+    ));
+
     const adminUnauth = await app.request("/admin/overview");
     assert.equal(adminUnauth.status, 401);
 
