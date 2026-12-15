@@ -1143,28 +1143,6 @@ app.post("/orders", async (c) => {
   }
   const orderId = await db.transaction(async (tx) => {
 
-    if (body.paymentMethod === "wallet") {
-      const deducted = await tx
-        .update(users)
-        .set({
-          walletBalancePaise: sql`${users.walletBalancePaise} - ${bill.grandTotalPaise}`,
-        })
-        .where(
-          and(
-            eq(users.id, user.id),
-            gte(users.walletBalancePaise, bill.grandTotalPaise),
-          ),
-        )
-        .returning({ id: users.id });
-
-      if (!deducted.length) {
-        throw Object.assign(
-          new Error("Insufficient OMINO Wallet balance"),
-          { status: 409 },
-        );
-      }
-    }
-
     if (bill.cashbackPaise > 0) {
       await tx
         .update(users)
