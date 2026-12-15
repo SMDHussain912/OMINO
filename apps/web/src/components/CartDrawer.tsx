@@ -617,29 +617,6 @@ export function CartDrawer({
                   })}
                 </div>
 
-                <h4 className="mt-3.5 text-xs font-extrabold uppercase tracking-wider text-zinc-500">
-                  Delivery slot
-                </h4>
-                <div className="mt-2 grid grid-cols-3 gap-1.5">
-                  {[
-                    { id: "express", label: "⚡ 10 mins" },
-                    { id: "evening", label: "🕒 6–7 PM" },
-                    { id: "morning", label: "🌅 Tom. 8 AM" },
-                  ].map((slot) => (
-                    <button
-                      key={slot.id}
-                      type="button"
-                      onClick={() => setDeliverySlot(slot.id)}
-                      className={`rounded-xl border py-1.5 text-[11px] font-bold transition ${
-                        deliverySlot === slot.id
-                          ? "border-[#0C831F] bg-[#F1FBF3] text-[#0C831F]"
-                          : "border-zinc-200 text-zinc-700 hover:bg-zinc-50"
-                      }`}
-                    >
-                      {slot.label}
-                    </button>
-                  ))}
-                </div>
 
                 <h4 className="mt-3.5 text-xs font-extrabold uppercase tracking-wider text-zinc-500">
                   Delivery instructions
