@@ -15,7 +15,6 @@ import {
   DELIVERY_FEE_PAISE,
   FREE_DELIVERY_THRESHOLD_PAISE,
   formatInr,
-  type PaymentMethod,
 } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
 
@@ -52,7 +51,6 @@ export default function CartScreen() {
   const [addrPin, setAddrPin] = useState(pincode);
   const [addrError, setAddrError] = useState<string | null>(null);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [deliverySlot, setDeliverySlot] = useState("express");
   const [orderError, setOrderError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -155,7 +153,7 @@ export default function CartScreen() {
     try {
       await placeOrder({
         addressId: selectedAddressId,
-        paymentMethod,
+        paymentMethod: "cod",
         couponCode: bill?.couponCode ?? undefined,
         tipPaise,
       });
@@ -578,39 +576,17 @@ export default function CartScreen() {
                 )}
 
                 <Text style={[styles.cardTitle, { marginTop: 8 }]}>
-                  Pay using
+                  Payment method
                 </Text>
-                <View style={styles.payGrid}>
-                  {(
-                    [
-                      {
-                        id: "wallet",
-                        label: `👛 Wallet (${formatInr(user.walletBalancePaise)})`,
-                      },
-                      { id: "cod", label: "💵 Cash" },
-                    ] as const
-                  ).map((m) => (
-                    <Pressable
-                      key={m.id}
-                      onPress={() => setPaymentMethod(m.id)}
-                      style={[
-                        styles.payChipGrid,
-                        paymentMethod === m.id && styles.payChipActive,
-                      ]}
-                    >
-                      <Text style={styles.payText}>{m.label}</Text>
-                    </Pressable>
-                  ))}
+                <View style={styles.walletBox}>
+                  <Text style={[styles.addrLabel, { color: "#0C831F", fontWeight: "800" }]}>
+                    ✓ Cash on Delivery
+                  </Text>
+                  <Text style={styles.addrLabel}>
+                    To earn your trust, OMINO is starting with Cash on Delivery. Pay only when your order reaches your doorstep.
+                  </Text>
+                  <Text style={styles.addrLabel}>No online payment required.</Text>
                 </View>
-
-                {paymentMethod === "wallet" && bill && (
-                  <View style={styles.walletBox}>
-                    <Text style={styles.addrLabel}>
-                      Wallet Balance: {formatInr(user.walletBalancePaise)}
-                    </Text>
-                  </View>
-                )}
-
                 {orderError && <Text style={styles.errText}>{orderError}</Text>}
 
                 <Pressable
