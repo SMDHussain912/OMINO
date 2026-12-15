@@ -504,12 +504,21 @@ app.post("/payments/webhook", async (c) => {
           ? "failed"
           : "pending";
       const now = new Date();
+      await db.update(paymentRefundAudits).set({
+        gatewayRefundId: refund.id,
+        gatewayRefundStatus: providerStatus,
+        updatedAt: now,
+      }).where(eq(paymentRefundAudits.paymentIntentId, intent.id));
       await db.update(paymentIntents).set({
         gatewayRefundId: refund.id,
         gatewayRefundStatus: providerStatus,
         gatewayRefundAmountPaise: refund.amount!,
         gatewayRefundUpdatedAt: now,
-        ...(providerStatus === "processed" ? { status: "refunded", refundedAt: now } : {}),
+        ...(providerStatus === "processed"
+          ? { status: "refunded", refundedAt: now }
+          : providerStatus === "failed"
+            ? { status: "refund_failed" }
+            : {}),
       }).where(eq(paymentIntents.id, intent.id));
     }
   }
