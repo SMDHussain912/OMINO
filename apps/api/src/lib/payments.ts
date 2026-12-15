@@ -124,6 +124,39 @@ export type RazorpayRefund = {
   created_at?: number;
 };
 
+export async function createRazorpayRefund(
+  paymentId: string,
+  amountPaise: number,
+  idempotencyKey: string,
+): Promise<RazorpayRefund> {
+  const { keyId, keySecret } = razorpayCredentials();
+  if (!keyId || !keySecret) {
+    throw Object.assign(new Error("Razorpay payment gateway is not configured"), { status: 503 });
+  }
+  const response = await fetch(
+    `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}/refund`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`,
+        "Content-Type": "application/json",
+        "X-Refund-Idempotency": idempotencyKey,
+      },
+      body: JSON.stringify({ amount: amountPaise, speed: "normal" }),
+    },
+  );
+  const data = (await response.json().catch(() => ({}))) as Partial<RazorpayRefund> & {
+    error?: { description?: string };
+  };
+  if (!response.ok || !data.id || !data.payment_id) {
+    throw Object.assign(
+      new Error(data.error?.description ?? "Unable to create refund with Razorpay"),
+      { status: response.status === 409 ? 409 : 502 },
+    );
+  }
+  return data as RazorpayRefund;
+}
+
 export async function fetchRazorpayRefund(refundId: string): Promise<RazorpayRefund> {
   const { keyId, keySecret } = razorpayCredentials();
   if (!keyId || !keySecret) {
