@@ -72,17 +72,15 @@ jobs:
           CI: "1"
         shell: bash
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            export OMINO_APP_VERSION="0.1.0-beta.${GITHUB_RUN_NUMBER}"
-          fi
+          export OMINO_APP_VERSION="0.1.0-beta.${GITHUB_RUN_NUMBER}"
           pnpm exec expo prebuild --platform android --clean --no-install
 
       - name: Configure and validate beta keystore
         shell: bash
-        env:
-          KEYSTORE_OUTPUT: $GITHUB_WORKSPACE/apps/mobile/android/app/omino-beta.keystore
         run: |
           mkdir -p apps/mobile/android/app
+          KEYSTORE_OUTPUT="$GITHUB_WORKSPACE/apps/mobile/android/app/omino-beta.keystore"
+          export KEYSTORE_OUTPUT
           node --input-type=module <<'NODE'
           import { writeFileSync } from "node:fs";
           const raw = process.env.ANDROID_KEYSTORE_BASE64 ?? "";
@@ -119,8 +117,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          VERSION="${GITHUB_REF_NAME#v}"
-          [[ "$GITHUB_REF_TYPE" == "tag" ]] || VERSION="0.0.${GITHUB_RUN_NUMBER}"
+          VERSION="0.1.0-beta.${GITHUB_RUN_NUMBER}"
           cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "dist/OMINO-${OMINO_APP_VARIANT}-${VERSION}.apk"
           cp apps/mobile/android/app/build/outputs/bundle/release/app-release.aab "dist/OMINO-${OMINO_APP_VARIANT}-${VERSION}.aab"
           sha256sum dist/*.apk dist/*.aab > "dist/OMINO-${OMINO_APP_VARIANT}-SHA256SUMS.txt"
