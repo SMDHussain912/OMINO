@@ -1554,7 +1554,8 @@ app.post("/admin/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`admin-login:${ip}`, 8, 60_000);
   const body = adminLoginSchema.parse(await c.req.json());
-  const email = body.email.toLowerCase();
+  const email = body.email.trim().toLowerCase();
+  checkRateLimit(`admin-login-email:${email}`, 5, 15 * 60_000);
   const [account] = await db
     .select()
     .from(adminAccounts)
