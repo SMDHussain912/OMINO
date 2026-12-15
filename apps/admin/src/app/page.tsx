@@ -229,6 +229,36 @@ export default function AdminPage() {
     });
   };
 
+  function downloadInventoryMovementsCsv() {
+    const rows = [
+      ["Movement ID", "Product ID", "Product", "Action", "Quantity change", "Quantity before", "Quantity after", "Reason", "Actor", "Created at"],
+      ...filteredInventoryMovements.map((movement) => [
+        movement.id,
+        movement.productId,
+        movement.productName,
+        movement.movementType,
+        movement.quantityDelta,
+        movement.quantityBefore,
+        movement.quantityAfter,
+        movement.reason,
+        movement.actorLabel,
+        movement.createdAt,
+      ]),
+    ];
+    const escapeCsv = (value: string | number) =>
+      `"${String(value).replaceAll('"', '""')}"`;
+    const csv = "\uFEFF" + rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `omino-inventory-activity-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   function downloadSampleProductsXlsx() {
     const ws = XLSX.utils.json_to_sheet([
       {
@@ -1090,7 +1120,17 @@ export default function AdminPage() {
                   <h3 className="text-sm font-extrabold text-[#14181F]">Recent inventory activity</h3>
                   <p className="mt-1 text-[11px] text-[#7A8491]">Latest 100 stock changes across sales and admin adjustments.</p>
                 </div>
-                <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{filteredInventoryMovements.length} of {data?.inventoryMovements?.length ?? 0} records</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{filteredInventoryMovements.length} of {data?.inventoryMovements?.length ?? 0} records</span>
+                  <button
+                    type="button"
+                    onClick={downloadInventoryMovementsCsv}
+                    disabled={filteredInventoryMovements.length === 0}
+                    className="rounded-xl bg-[#0C831F] px-3 py-2 text-xs font-bold text-white hover:bg-[#096B19] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Export CSV
+                  </button>
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 <input
