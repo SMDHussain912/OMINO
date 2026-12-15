@@ -107,7 +107,6 @@ app.use(
       "Authorization",
       "X-Cart-Id",
       "X-Admin-Key",
-      "X-Rider-Key",
     ],
     exposeHeaders: ["X-Cart-Id"],
   }),
@@ -2064,7 +2063,7 @@ app.post("/requests", async (c) => {
 app.get("/rider/requests", async (c) => {
   const rider = await requireRider(c);
   const rows = await db.select().from(customRequests)
-    .where(or(eq(customRequests.status, "dispatched"), eq(customRequests.assignedRiderPhone, rider.phone)))
+    .where(or(and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode)), eq(customRequests.assignedRiderPhone, rider.phone)))
     .orderBy(desc(customRequests.createdAt)).limit(40);
   return c.json({ requests: rows.map(serializeCustomRequest) });
 });
