@@ -97,15 +97,23 @@ describe("pricing & status helpers", () => {
     assert.equal(passBill.grandTotalPaise, 20000);
   });
 
-  it("derives order status from elapsed time", () => {
+  it("does not advance or deliver orders merely because time has elapsed", () => {
     const now = new Date();
     assert.equal(statusFromAge(now, now), "placed");
-    assert.equal(statusFromAge(new Date(now.getTime() - 25_000), now), "packing");
+    assert.equal(statusFromAge(new Date(now.getTime() - 25_000), now), "placed");
+    assert.equal(statusFromAge(new Date(now.getTime() - 55_000), now), "placed");
+    assert.equal(statusFromAge(new Date(now.getTime() - 95_000), now), "placed");
+  });
+
+  it("uses explicit operational status updates and cancellation", () => {
+    const createdAt = new Date(Date.now() - 10 * 60_000);
+    assert.equal(statusFromAge(createdAt, new Date(), null, "packing"), "packing");
     assert.equal(
-      statusFromAge(new Date(now.getTime() - 55_000), now),
+      statusFromAge(createdAt, new Date(), null, "out_for_delivery"),
       "out_for_delivery",
     );
-    assert.equal(statusFromAge(new Date(now.getTime() - 95_000), now), "delivered");
+    assert.equal(statusFromAge(createdAt, new Date(), null, "delivered"), "delivered");
+    assert.equal(statusFromAge(createdAt, new Date(), new Date(), "packing"), "cancelled");
   });
 });
 
