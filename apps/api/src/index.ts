@@ -1837,6 +1837,41 @@ app.post("/admin/suppliers", async (c) => {
   return c.json({ supplier }, 201);
 });
 
+app.patch("/admin/suppliers/:id", async (c) => {
+  await requireAdmin(c);
+  const body = await c.req.json<{
+    name?: string; contactName?: string; phone?: string; email?: string;
+    address?: string; notes?: string; isActive?: boolean;
+  }>();
+  const values: Partial<typeof suppliers.$inferInsert> = {};
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 160) {
+      return c.json({ error: "Supplier name is required (max 160 characters)" }, 400);
+    }
+    values.name = body.name.trim();
+  }
+  const fields = [
+    ["contactName", 160], ["phone", 40], ["email", 160],
+    ["address", 500], ["notes", 1000],
+  ] as const;
+  for (const [field, maxLength] of fields) {
+    const value = body[field];
+    if (value !== undefined) {
+      if (typeof value !== "string") return c.json({ error: `Supplier ${field} must be text` }, 400);
+      values[field] = value.trim().slice(0, maxLength);
+    }
+  }
+  if (body.isActive !== undefined) {
+    if (typeof body.isActive !== "boolean") return c.json({ error: "isActive must be a boolean" }, 400);
+    values.isActive = body.isActive;
+  }
+  if (Object.keys(values).length === 0) return c.json({ error: "Provide at least one supplier field to update" }, 400);
+  const [supplier] = await db.update(suppliers).set(values)
+    .where(eq(suppliers.id, c.req.param("id"))).returning();
+  if (!supplier) return c.json({ error: "Supplier not found" }, 404);
+  return c.json({ supplier });
+});
+
 app.post("/admin/purchase-orders", async (c) => {
   await requireAdmin(c);
   const body = await c.req.json<{
