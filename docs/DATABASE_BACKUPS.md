@@ -58,3 +58,18 @@ A restore should first be tested against a separate staging database. Keep the e
 - The backup includes PostgreSQL data and schema in PostgreSQL custom dump format. It does not include Google Drive product-image objects themselves; those remain separate Drive assets referenced by database IDs.
 - This workflow does not configure Supabase. The currently deployed Render API was previously connected to Neon, not an OMINO Supabase project. Do not point it at another project's database.
 - Automatic Drive retention/deletion is not enabled. The CI restore drill validates the dump/encryption/decryption/restore path against temporary test databases; it does not validate live Google Drive credentials or restore production data. Keep the Drive folder private and maintain an independent copy of the encryption key.
+
+
+## Backup retention audit (dry run)
+
+Run the retention audit manually from the repository root:
+
+```bash
+GOOGLE_DRIVE_BACKUP_FOLDER_ID='your-folder-id' \\
+GOOGLE_DRIVE_CLIENT_ID='your-client-id' \\
+GOOGLE_DRIVE_CLIENT_SECRET='your-client-secret' \\
+GOOGLE_DRIVE_REFRESH_TOKEN='your-refresh-token' \\
+node scripts/backup-retention-audit.mjs
+```
+
+The audit lists only encrypted OMINO backup-shaped files in the configured folder. Its default policy marks files older than 30 days as candidates while always protecting the newest 7 valid backups. Override the policy with `OMINO_BACKUP_RETENTION_DAYS` and `OMINO_BACKUP_MINIMUM_KEEP`. It paginates Drive results and skips malformed dates, trashed files, and unrelated files. **This is intentionally report-only: the script contains no Drive delete request and cannot delete backups.** CI tests the selection rules using synthetic metadata; it does not access live Drive data. Review actual Drive inventory and restore health before any future deletion feature is designed.
