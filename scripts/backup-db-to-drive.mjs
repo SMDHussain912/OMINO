@@ -91,7 +91,7 @@ async function main() {
 
     const nonce = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, nonce);
-    await writeFile(encryptedPath, Buffer.concat([Buffer.from("OMINO-DB-BACKUP-V1\\n"), nonce]));
+    await writeFile(encryptedPath, Buffer.concat([Buffer.from("OMINO-DB-BACKUP-V1\n"), nonce]));
     await pipeline(createReadStream(dumpPath), cipher, createWriteStream(encryptedPath, { flags: "a" }));
     await appendFile(encryptedPath, cipher.getAuthTag());
 
@@ -105,11 +105,11 @@ async function main() {
     }));
     const boundary = `omino_backup_${randomBytes(18).toString("hex")}`;
     const prefix = Buffer.concat([
-      Buffer.from(`--${boundary}\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n`),
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`),
       metadata,
-      Buffer.from(`\\r\\n--${boundary}\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n`),
+      Buffer.from(`\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`),
     ]);
-    const suffix = Buffer.from(`\\r\\n--${boundary}--`);
+    const suffix = Buffer.from(`\r\n--${boundary}--`);
     const fileSize = (await stat(encryptedPath)).size;
     const expectedMd5 = await md5File(encryptedPath);
     const body = Readable.from([prefix, createReadStream(encryptedPath), suffix]);
