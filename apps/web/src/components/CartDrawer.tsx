@@ -62,7 +62,7 @@ export function CartDrawer({
   const [addrBusy, setAddrBusy] = useState(false);
   const [addrError, setAddrError] = useState<string | null>(null);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("razorpay");
+  const [paymentMethod] = useState<PaymentMethod>("cod");
   const [deliverySlot, setDeliverySlot] = useState<string>("express");
   const [upiId, setUpiId] = useState("omino@upi");
   const [cardLast4, setCardLast4] = useState("4242");
@@ -255,18 +255,6 @@ export function CartDrawer({
     }
   }
 
-  async function loadRazorpayScript(): Promise<boolean> {
-    if (typeof window === "undefined") return false;
-    if ((window as unknown as { Razorpay?: unknown }).Razorpay) return true;
-    return new Promise((resolve) => {
-      const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
-      document.body.appendChild(script);
-    });
-  }
-
   async function handlePlaceOrder() {
     if (!selectedAddressId) {
       setCheckoutError("Please select or add a delivery address");
@@ -275,69 +263,9 @@ export function CartDrawer({
     setCheckoutBusy(true);
     setCheckoutError(null);
     try {
-      if (paymentMethod === "razorpay" && bill) {
-        const gwOrder = await api.createPaymentOrder(bill.grandTotalPaise);
-        const loaded = await loadRazorpayScript();
-        const Rzp = (
-          window as unknown as {
-            Razorpay?: new (opts: Record<string, unknown>) => {
-              open: () => void;
-            };
-          }
-        ).Razorpay;
-        if (!loaded || !Rzp) {
-          throw new Error("Could not load Razorpay Checkout");
-        }
-        await new Promise<void>((resolve, reject) => {
-          const instance = new Rzp({
-            key: gwOrder.keyId,
-            amount: gwOrder.amount,
-            currency: gwOrder.currency,
-            name: "OMINO",
-            description: "10-Minute Express Order",
-            order_id: gwOrder.id,
-            prefill: {
-              contact: user?.phone ? `+91${user.phone}` : undefined,
-              name: user?.name ?? undefined,
-            },
-            theme: { color: "#0C831F" },
-            handler: async (resp: {
-              razorpay_order_id: string;
-              razorpay_payment_id: string;
-              razorpay_signature: string;
-            }) => {
-              try {
-                const order = await placeOrder({
-                  addressId: selectedAddressId,
-                  paymentMethod: "razorpay",
-                  couponCode: bill.couponCode ?? undefined,
-                  tipPaise,
-                  gatewayOrderId: resp.razorpay_order_id,
-                  gatewayPaymentId: resp.razorpay_payment_id,
-                  gatewaySignature: resp.razorpay_signature,
-                });
-                setCouponCode(null);
-                setTipPaise(0);
-                onClose();
-                onOrderPlaced(order.id);
-                resolve();
-              } catch (err) {
-                reject(err);
-              }
-            },
-            modal: {
-              ondismiss: () =>
-                reject(new Error("Payment was cancelled before completion")),
-            },
-          });
-          instance.open();
-        });
-        return;
-      }
-
       const order = await placeOrder({
         addressId: selectedAddressId,
-        paymentMethod,
+        paymentMethod: "cod",
         couponCode: bill?.couponCode ?? undefined,
         tipPaise,
       });
@@ -346,14 +274,11 @@ export function CartDrawer({
       onClose();
       onOrderPlaced(order.id);
     } catch (err) {
-      setCheckoutError(
-        err instanceof Error ? err.message : "Could not place order",
-      );
+      setCheckoutError(err instanceof Error ? err.message : "Could not place order");
     } finally {
       setCheckoutBusy(false);
     }
   }
-
   return (
     <div className="omino-backdrop-in fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px]">
       <div className="omino-slide-right flex h-full w-full max-w-[420px] flex-col bg-[#F5F7FD] shadow-2xl">
@@ -1046,149 +971,16 @@ export function CartDrawer({
                   )}
 
                   <div className="pt-2">
-                    <h4 className="text-xs font-extrabold text-[#1F1F1F]">
-                      Select Payment Method
-                    </h4>
-                    <div className="mt-1.5 grid grid-cols-2 gap-2">
-                      {(
-                        [
-                          { id: "razorpay", label: "Online Pay (Razorpay)" },
-                          {
-                            id: "wallet",
-                            label: `Wallet (${formatInr(user.walletBalancePaise)})`,
-                          },
-                          { id: "cod", label: "Cash on Delivery" },
-                        ] as const
-                      ).map((method) => (
-                        <button
-                          key={method.id}
-                          type="button"
-                          onClick={() => setPaymentMethod(method.id)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                            paymentMethod === method.id
-                              ? "border-[#0C831F] bg-[#F7FFF9] text-[#0C831F]"
-                              : "border-zinc-200 text-zinc-700 hover:bg-zinc-50"
-                          }`}
-                        >
-                          {method.label}
-                        </button>
-                      ))}
+                    <h4 className="text-xs font-extrabold text-[#1F1F1F]">Payment method</h4>
+                    <div className="mt-2 rounded-2xl border border-[#BFE5C8] bg-[#F1FBF3] p-4">
+                      <div className="flex items-center gap-2 text-sm font-extrabold text-[#0C831F]">
+                        <span aria-hidden="true">✓</span> Cash on Delivery
+                      </div>
+                      <p className="mt-1.5 text-xs leading-5 text-zinc-700">
+                        To earn your trust, OMINO is starting with Cash on Delivery. Place your order now and pay only when it arrives at your doorstep.
+                      </p>
+                      <p className="mt-2 text-[11px] font-semibold text-zinc-600">No online payment required.</p>
                     </div>
-
-                    {paymentMethod === "upi" && bill && (
-                      <div className="mt-2.5 flex items-center gap-3 rounded-xl border border-zinc-200 bg-[#F8FAFC] p-3 text-xs">
-                        <UpiQrMatrix
-                          seed={`omino:${bill.grandTotalPaise}:${upiId}`}
-                        />
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="font-extrabold text-zinc-900">
-                            Scan or pay via UPI
-                          </div>
-                          <input
-                            type="text"
-                            value={upiId}
-                            onChange={(e) => setUpiId(e.target.value)}
-                            placeholder="yourname@upi"
-                            className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold focus:border-[#0C831F] focus:outline-none"
-                          />
-                          <div className="text-[10px] text-zinc-500">
-                            Instant zero-fee settlement to OMINO
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {paymentMethod === "wallet" && bill && (
-                      <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-[#F8FAFC] p-3 text-xs">
-                        <div>
-                          <div className="font-extrabold text-zinc-900">
-                            Balance: {formatInr(user.walletBalancePaise)}
-                          </div>
-                          {user.walletBalancePaise < bill.grandTotalPaise ? (
-                            <div className="text-[11px] font-semibold text-amber-700">
-                              Need{" "}
-                              {formatInr(
-                                bill.grandTotalPaise - user.walletBalancePaise,
-                              )}{" "}
-                              more
-                            </div>
-                          ) : (
-                            <div className="text-[11px] text-[#0C831F]">
-                              Ready to pay instantly
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={topupBusy}
-                          onClick={async () => {
-                            setTopupBusy(true);
-                            setCheckoutError(null);
-                            try {
-                              const gwOrder = await api.createPaymentOrder(50000, undefined, "wallet");
-                              const loaded = await loadRazorpayScript();
-                              const Rzp = (window as unknown as {
-                                Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
-                              }).Razorpay;
-                              if (!loaded || !Rzp) throw new Error("Could not load Razorpay Checkout");
-                              await new Promise<void>((resolve, reject) => {
-                                const instance = new Rzp({
-                                  key: gwOrder.keyId, amount: gwOrder.amount, currency: gwOrder.currency,
-                                  name: "OMINO", description: "OMINO Wallet Top-up", order_id: gwOrder.id,
-                                  prefill: { contact: user?.phone ? `+91${user.phone}` : undefined, name: user?.name ?? undefined },
-                                  theme: { color: "#0C831F" },
-                                  handler: async (payment: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
-                                    try { await topupWallet(payment); resolve(); } catch (error) { reject(error); }
-                                  },
-                                  modal: { ondismiss: () => reject(new Error("Payment was cancelled")) },
-                                });
-                                instance.open();
-                              });
-                            } catch (error) {
-                              setCheckoutError(error instanceof Error ? error.message : "Wallet top-up failed");
-                            } finally {
-                              setTopupBusy(false);
-                            }
-                          }}
-                          className="rounded-lg bg-[#0C831F] px-3 py-1.5 text-[11px] font-extrabold text-white disabled:opacity-50"
-                        >
-                          {topupBusy ? "Adding..." : "+ ₹500"}
-                        </button>
-                      </div>
-                    )}
-
-                    {paymentMethod === "card" && (
-                      <div className="mt-2.5 space-y-2 rounded-xl border border-zinc-200 bg-[#F8FAFC] p-3 text-xs">
-                        <div className="font-extrabold text-zinc-900">
-                          Saved / Test Card
-                        </div>
-                        <div className="grid grid-cols-3 gap-2">
-                          <input
-                            type="text"
-                            maxLength={4}
-                            value={cardLast4}
-                            onChange={(e) =>
-                              setCardLast4(e.target.value.replace(/\D/g, ""))
-                            }
-                            placeholder="Last 4"
-                            className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
-                          />
-                          <input
-                            type="text"
-                            defaultValue="12/29"
-                            placeholder="MM/YY"
-                            className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
-                          />
-                          <input
-                            type="password"
-                            defaultValue="123"
-                            maxLength={3}
-                            placeholder="CVV"
-                            className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
-                          />
-                        </div>
-                      </div>
-                    )}
                   </div>
 
                   {checkoutError && (
