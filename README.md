@@ -38,7 +38,7 @@ Product photos uploaded from the admin dashboard are stored in a dedicated Googl
 2. Configure the OAuth consent screen. For a single-owner OMINO deployment, use your own Google account as the Drive owner and add it as a test user while the app is in testing.
 3. Create an **OAuth client ID** (Web application) and copy its client ID and client secret.
 4. Create a folder in the same Google Drive account for OMINO product images and copy the folder ID from its URL.
-5. Generate an OAuth refresh token for that same Google account using Google's OAuth 2.0 Playground with your own OAuth client credentials and the `https://www.googleapis.com/auth/drive.file` scope. Exchange the authorization code for tokens and keep the refresh token private.
+5. Generate an OAuth refresh token for that same Google account using Google's OAuth 2.0 Playground with your own OAuth client credentials and the `https://www.googleapis.com/auth/drive` scope. Exchange the authorization code for tokens and keep the refresh token private.
 6. Add these secrets to the API hosting environment (never to web/mobile environment variables):
 
 ```env
