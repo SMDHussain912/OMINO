@@ -18,6 +18,8 @@ import {
   productReviews,
   products,
   riders,
+  riderAuthChallenges,
+  riderSessions,
   sessions,
   supportClaims,
   users,
@@ -166,6 +168,9 @@ describe("OMINO API endpoints", () => {
       token: string;
       cart: { id: string };
     };
+
+    const queryTokenRes = await app.request(`/me?token=${encodeURIComponent(session.token)}`);
+    assert.equal(queryTokenRes.status, 401);
 
     const mePatch = await app.request("/me", {
       method: "PATCH",
@@ -363,10 +368,10 @@ describe("OMINO API endpoints", () => {
     const riderUnauth = await app.request("/rider/orders");
     assert.equal(riderUnauth.status, 401);
 
-    const riderOk = await app.request("/rider/orders", {
+    const legacyRiderKey = await app.request("/rider/orders", {
       headers: { "X-Rider-Key": "omino-rider-2026" },
     });
-    assert.equal(riderOk.status, 200);
+    assert.equal(legacyRiderKey.status, 401);
 
     const broadcastRes = await app.request("/admin/notifications", {
       method: "POST",
@@ -506,47 +511,10 @@ describe("OMINO API endpoints", () => {
     assert.equal(customReqBody.request.status, "dispatched");
     assert.ok(customReqBody.nearbyRiders.length >= 3);
 
-    const riderReqsRes = await app.request("/rider/requests", {
+    const legacyRequestAccess = await app.request("/rider/requests", {
       headers: { "X-Rider-Key": "omino-rider-2026" },
     });
-    assert.equal(riderReqsRes.status, 200);
-    const riderReqs = (await riderReqsRes.json()) as {
-      requests: { id: string }[];
-    };
-    assert.ok(
-      riderReqs.requests.some((r) => r.id === customReqBody.request.id),
-    );
-
-    const acceptCustomRes = await app.request(
-      `/rider/requests/${customReqBody.request.id}/accept`,
-      {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Rider-Key": "omino-rider-2026",
-        },
-        body: JSON.stringify({ riderName: "Arjun K." }),
-      },
-    );
-    assert.equal(acceptCustomRes.status, 200);
-    const acceptedBody = (await acceptCustomRes.json()) as {
-      request: { status: string; assignedRiderName: string | null };
-    };
-    assert.equal(acceptedBody.request.status, "accepted");
-    assert.equal(acceptedBody.request.assignedRiderName, "Arjun K.");
-
-    const completeCustomRes = await app.request(
-      `/rider/requests/${customReqBody.request.id}/complete`,
-      {
-        method: "PATCH",
-        headers: { "X-Rider-Key": "omino-rider-2026" },
-      },
-    );
-    assert.equal(completeCustomRes.status, 200);
-    const completedBody = (await completeCustomRes.json()) as {
-      request: { status: string };
-    };
-    assert.equal(completedBody.request.status, "completed");
+    assert.equal(legacyRequestAccess.status, 401);
 
     const addRiderRes = await app.request("/admin/riders", {
       method: "POST",
@@ -568,6 +536,38 @@ describe("OMINO API endpoints", () => {
     assert.equal(createdRider.name, "Suresh P.");
     assert.equal(createdRider.isActive, true);
 
+    const riderOtpReq = await app.request("/rider/auth/request-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9811122334" }),
+    });
+    assert.equal(riderOtpReq.status, 200);
+    const riderOtpBody = (await riderOtpReq.json()) as { devOtp: string };
+    assert.match(riderOtpBody.devOtp, /^\\d{6}$/);
+
+    const riderOtpVerify = await app.request("/rider/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "+91 98111 22334", code: riderOtpBody.devOtp }),
+    });
+    assert.equal(riderOtpVerify.status, 200);
+    const riderSession = (await riderOtpVerify.json()) as { token: string; rider: { id: string } };
+    assert.equal(riderSession.rider.id, createdRider.id);
+
+    const riderOrdersAuthed = await app.request("/rider/orders", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(riderOrdersAuthed.status, 200);
+    const riderOrdersBody = (await riderOrdersAuthed.json()) as { orders: { id: string }[] };
+    assert.ok(riderOrdersBody.orders.some((entry) => entry.id === order.id));
+
+    const replayOtp = await app.request("/rider/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9811122334", code: riderOtpBody.devOtp }),
+    });
+    assert.equal(replayOtp.status, 401);
+
     const assignRes = await app.request(
       `/admin/orders/${order.id}/assign-rider`,
       {
@@ -584,6 +584,9 @@ describe("OMINO API endpoints", () => {
       order: { tracking?: { rider: { name: string } } };
     };
     assert.equal(assignedOrder.order.tracking?.rider.name, "Suresh P.");
+
+    await db.delete(riderSessions).where(eq(riderSessions.riderId, createdRider.id));
+    await db.delete(riderAuthChallenges).where(eq(riderAuthChallenges.riderId, createdRider.id));
 
     const delRiderRes = await app.request(`/admin/riders/${createdRider.id}`, {
       method: "DELETE",
