@@ -134,19 +134,7 @@ export async function dispatchOtp(
 
   const to = normalizeIndianPhone(rawPhone);
 
-  // 1. Primary: SMS Gateway (Twilio SMS or Generic REST SMS Gateway)
-  try {
-    if (
-      (await sendViaTwilioSms(to, code)) ||
-      (await sendViaGenericSmsGateway(to, code))
-    ) {
-      return { delivered: true, channel: "sms" };
-    }
-  } catch {
-    // Fall through to WhatsApp fallback
-  }
-
-  // 2. Fallback: WhatsApp Gateway (Meta WhatsApp Cloud API or Twilio WhatsApp)
+  // WhatsApp is the primary OMINO OTP channel.
   try {
     if (
       (await sendViaWhatsAppCloud(to, code)) ||
@@ -155,9 +143,20 @@ export async function dispatchOtp(
       return { delivered: true, channel: "whatsapp" };
     }
   } catch {
-    // Neither gateway succeeded
+    // Try the configured SMS provider only when WhatsApp is unavailable.
   }
 
+  // SMS is a delivery fallback; the response always reports the actual channel.
+  try {
+    if (
+      (await sendViaTwilioSms(to, code)) ||
+      (await sendViaGenericSmsGateway(to, code))
+    ) {
+      return { delivered: true, channel: "sms" };
+    }
+  } catch {
+    // No provider accepted this OTP.
+  }
   return {
     delivered: false,
     channel: "unconfigured",
