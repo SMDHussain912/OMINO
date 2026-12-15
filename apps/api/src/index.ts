@@ -1847,7 +1847,7 @@ app.post("/admin/products/bulk", async (c) => {
 });
 
 app.patch("/admin/products/:id", async (c) => {
-  await requireAdmin(c);
+  const admin = await requireAdmin(c);
   const productId = c.req.param("id");
   const body = adminProductPatchSchema.parse(await c.req.json());
   const existing = await getProduct(productId);
@@ -1880,26 +1880,26 @@ app.patch("/admin/products/:id", async (c) => {
       .where(eq(products.id, productId));
   }
 
-  if (body.stock !== undefined) {
-    const admin = await requireAdmin(c);
+  const stock = body.stock;
+  if (stock !== undefined) {
     await db.transaction(async (tx) => {
       const [current] = await tx.select().from(inventory)
         .where(eq(inventory.productId, productId)).limit(1);
       const previousQuantity = current?.quantity ?? 0;
       await tx.insert(inventory)
-        .values({ productId, quantity: body.stock })
+        .values({ productId, quantity: stock })
         .onConflictDoUpdate({
           target: inventory.productId,
-          set: { quantity: body.stock },
+          set: { quantity: stock },
         });
-      if (previousQuantity !== body.stock) {
+      if (previousQuantity !== stock) {
         await tx.insert(inventoryMovements).values({
           productId,
-          movementType: body.stock > previousQuantity ? "restock" : "adjustment",
-          quantityDelta: body.stock - previousQuantity,
+          movementType: stock > previousQuantity ? "restock" : "adjustment",
+          quantityDelta: stock - previousQuantity,
           quantityBefore: previousQuantity,
-          quantityAfter: body.stock,
-          reason: body.stock > previousQuantity ? "Admin stock increase" : "Admin stock adjustment",
+          quantityAfter: stock,
+          reason: stock > previousQuantity ? "Admin stock increase" : "Admin stock adjustment",
           actorLabel: admin?.name ?? "Admin",
         });
       }
