@@ -121,6 +121,8 @@ export default function AdminPage() {
 
   const [prodSearch, setProdSearch] = useState("");
   const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
+  const [movementSearch, setMovementSearch] = useState("");
+  const [movementTypeFilter, setMovementTypeFilter] = useState("all");
   const [showNewProd, setShowNewProd] = useState(false);
   const [newProd, setNewProd] = useState({
     name: "",
@@ -583,6 +585,19 @@ export default function AdminPage() {
     });
     return list;
   }, [data?.products, prodSearch, stockFilter]);
+
+  const filteredInventoryMovements = useMemo(() => {
+    const query = movementSearch.trim().toLowerCase();
+    return (data?.inventoryMovements ?? []).filter((movement) => {
+      if (movementTypeFilter !== "all" && movement.movementType !== movementTypeFilter) {
+        return false;
+      }
+      return !query ||
+        movement.productName.toLowerCase().includes(query) ||
+        movement.reason.toLowerCase().includes(query) ||
+        movement.actorLabel.toLowerCase().includes(query);
+    });
+  }, [data?.inventoryMovements, movementSearch, movementTypeFilter]);
 
   if (!adminToken) {
     return (
@@ -1075,9 +1090,45 @@ export default function AdminPage() {
                   <h3 className="text-sm font-extrabold text-[#14181F]">Recent inventory activity</h3>
                   <p className="mt-1 text-[11px] text-[#7A8491]">Latest 100 stock changes across sales and admin adjustments.</p>
                 </div>
-                <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{data?.inventoryMovements?.length ?? 0} records</span>
+                <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{filteredInventoryMovements.length} of {data?.inventoryMovements?.length ?? 0} records</span>
               </div>
-              {(data?.inventoryMovements ?? []).length === 0 ? (
+              <div className="flex flex-wrap gap-2">
+                <input
+                  value={movementSearch}
+                  onChange={(event) => setMovementSearch(event.target.value)}
+                  placeholder="Search product, reason, or actor..."
+                  aria-label="Search inventory activity"
+                  className="min-w-[220px] flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-[#0C831F] focus:outline-none"
+                />
+                <select
+                  value={movementTypeFilter}
+                  onChange={(event) => setMovementTypeFilter(event.target.value)}
+                  aria-label="Filter inventory activity by action"
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold"
+                >
+                  <option value="all">All actions</option>
+                  <option value="restock">Restocks</option>
+                  <option value="adjustment">Adjustments</option>
+                  <option value="sale">Sales</option>
+                  <option value="return">Returns</option>
+                </select>
+                {(movementSearch || movementTypeFilter !== "all") && (
+                  <button
+                    type="button"
+                    onClick={() => { setMovementSearch(""); setMovementTypeFilter("all"); }}
+                    className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#525C6A] hover:bg-zinc-50"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+              {filteredInventoryMovements.length === 0 ? (
+                <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#7A8491]">
+                  {(data?.inventoryMovements ?? []).length === 0
+                    ? "No inventory activity recorded yet."
+                    : "No inventory activity matches these filters."}
+                </p>
+              ) : (
                 <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#7A8491]">No inventory activity recorded yet.</p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1086,7 +1137,7 @@ export default function AdminPage() {
                       <tr><th className="pb-2">Product</th><th className="pb-2">Action</th><th className="pb-2">Change</th><th className="pb-2">Stock</th><th className="pb-2">Reason / actor</th><th className="pb-2">When</th></tr>
                     </thead>
                     <tbody>
-                      {(data?.inventoryMovements ?? []).map((movement) => (
+                      {filteredInventoryMovements.map((movement) => (
                         <tr key={movement.id} className="border-t border-[#F0F2F4]">
                           <td className="py-2.5 pr-3 font-bold text-[#14181F]">{movement.productName}</td>
                           <td className="py-2.5 pr-3 capitalize">{movement.movementType.replaceAll("_", " ")}</td>
