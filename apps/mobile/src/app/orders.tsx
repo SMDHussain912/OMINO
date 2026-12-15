@@ -26,7 +26,6 @@ export default function OrdersScreen() {
     orders,
     logout,
     updateProfile,
-    topupWallet,
     subscribePass,
     cancelOrder,
     reorder,
@@ -164,12 +163,6 @@ export default function OrdersScreen() {
                     </Text>
                   </Pressable>
                 )}
-                <Pressable
-                  onPress={() => topupWallet(50000).catch(() => undefined)}
-                  style={styles.btn}
-                >
-                  <Text style={styles.btnText}>+ ₹500</Text>
-                </Pressable>
               </View>
             </View>
             <View style={styles.card}>
