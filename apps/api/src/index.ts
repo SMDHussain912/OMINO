@@ -519,6 +519,47 @@ app.post("/payments/webhook", async (c) => {
   return c.json({ ok: true });
 });
 
+app.get("/admin/payments/refunds", async (c) => {
+  await requireAdmin(c);
+  const rows = await db.select({
+    id: paymentIntents.id,
+    userId: paymentIntents.userId,
+    orderId: paymentIntents.orderId,
+    gatewayOrderId: paymentIntents.gatewayOrderId,
+    gatewayPaymentId: paymentIntents.gatewayPaymentId,
+    amountPaise: paymentIntents.amountPaise,
+    currency: paymentIntents.currency,
+    purpose: paymentIntents.purpose,
+    paymentStatus: paymentIntents.status,
+    paidAt: paymentIntents.paidAt,
+    refundedAt: paymentIntents.refundedAt,
+    walletCreditedAt: paymentIntents.walletCreditedAt,
+    gatewayRefundId: paymentIntents.gatewayRefundId,
+    gatewayRefundStatus: paymentIntents.gatewayRefundStatus,
+    gatewayRefundAmountPaise: paymentIntents.gatewayRefundAmountPaise,
+    gatewayRefundUpdatedAt: paymentIntents.gatewayRefundUpdatedAt,
+    customerPhone: users.phone,
+    customerName: users.name,
+  }).from(paymentIntents)
+    .innerJoin(users, eq(paymentIntents.userId, users.id))
+    .where(or(
+      eq(paymentIntents.status, "wallet_credited"),
+      isNull(paymentIntents.gatewayRefundId) === false,
+    ))
+    .orderBy(desc(paymentIntents.createdAt))
+    .limit(200);
+
+  return c.json({
+    refunds: rows.map((row) => ({
+      ...row,
+      paidAt: row.paidAt?.toISOString() ?? null,
+      refundedAt: row.refundedAt?.toISOString() ?? null,
+      walletCreditedAt: row.walletCreditedAt?.toISOString() ?? null,
+      gatewayRefundUpdatedAt: row.gatewayRefundUpdatedAt?.toISOString() ?? null,
+    })),
+  });
+});
+
 app.post("/admin/payments/refunds/:refundId/reconcile", async (c) => {
   await requireAdmin(c);
   const refundId = c.req.param("refundId");
