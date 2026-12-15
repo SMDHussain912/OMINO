@@ -169,7 +169,7 @@ app.use("*", async (c, next) => {
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(eq(sessions.tokenHash, hashValue(token)))
+      .where(and(eq(sessions.tokenHash, hashValue(token)), gte(sessions.expiresAt, new Date())))
       .limit(1);
     if (session) {
       user = {
@@ -728,7 +728,11 @@ app.post("/auth/otp/verify", async (c) => {
   }
 
   const token = randomToken();
-  await db.insert(sessions).values({ userId: user.id, tokenHash: hashValue(token) });
+  await db.insert(sessions).values({
+    userId: user.id,
+    tokenHash: hashValue(token),
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+  });
 
   const guestCartId = body.cartId ?? c.get("cartId");
   const userCartId = await ensureCart(null, user.id);
@@ -745,6 +749,15 @@ app.post("/auth/otp/verify", async (c) => {
     },
     cart,
   });
+});
+
+app.post("/auth/logout", async (c) => {
+  const auth = c.req.header("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (token) {
+    await db.delete(sessions).where(eq(sessions.tokenHash, hashValue(token)));
+  }
+  return c.json({ ok: true });
 });
 
 app.get("/me", async (c) => {
