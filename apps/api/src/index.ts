@@ -62,6 +62,7 @@ import {
   users,
   paymentIntents,
   paymentWebhookEvents,
+  paymentRefundAudits,
 } from "./db/schema";
 import {
   bestsellers,
@@ -552,9 +553,29 @@ app.get("/admin/payments/refunds", async (c) => {
     .orderBy(desc(paymentIntents.createdAt))
     .limit(200);
 
+  const auditRows = await db.select({
+    paymentIntentId: paymentRefundAudits.paymentIntentId,
+    adminId: paymentRefundAudits.adminId,
+    adminName: adminAccounts.name,
+    reason: paymentRefundAudits.reason,
+    auditStatus: paymentRefundAudits.gatewayRefundStatus,
+    auditCreatedAt: paymentRefundAudits.createdAt,
+    auditUpdatedAt: paymentRefundAudits.updatedAt,
+  }).from(paymentRefundAudits)
+    .leftJoin(adminAccounts, eq(paymentRefundAudits.adminId, adminAccounts.id));
+  const auditByIntent = new Map(auditRows.map((audit) => [audit.paymentIntentId, audit]));
+
   return c.json({
     refunds: rows.map((row) => ({
       ...row,
+      ...(auditByIntent.get(row.id) ? {
+        refundReason: auditByIntent.get(row.id)!.reason,
+        refundAdminName: auditByIntent.get(row.id)!.adminName,
+        refundAdminId: auditByIntent.get(row.id)!.adminId,
+        refundAuditStatus: auditByIntent.get(row.id)!.auditStatus,
+        refundAuditCreatedAt: auditByIntent.get(row.id)!.auditCreatedAt.toISOString(),
+        refundAuditUpdatedAt: auditByIntent.get(row.id)!.auditUpdatedAt.toISOString(),
+      } : {}),
       paidAt: row.paidAt?.toISOString() ?? null,
       refundedAt: row.refundedAt?.toISOString() ?? null,
       walletCreditedAt: row.walletCreditedAt?.toISOString() ?? null,
@@ -564,7 +585,12 @@ app.get("/admin/payments/refunds", async (c) => {
 });
 
 app.post("/admin/payments/intents/:intentId/refund", async (c) => {
-  await requireAdmin(c);
+  const admin = await requireAdmin(c);
+  const requestBody = await c.req.json().catch(() => ({})) as { reason?: unknown };
+  const reason = typeof requestBody.reason === "string" ? requestBody.reason.trim() : "";
+  if (reason.length < 5 || reason.length > 500) {
+    return c.json({ error: "Refund reason must be between 5 and 500 characters" }, 400);
+  }
   const intentId = c.req.param("intentId");
   const [intent] = await db.select().from(paymentIntents)
     .where(eq(paymentIntents.id, intentId)).limit(1);
@@ -612,9 +638,16 @@ app.post("/admin/payments/intents/:intentId/refund", async (c) => {
     }
   }
 
-  // The stable key is derived from the payment intent. If the network times out
-  // after Razorpay accepts the request, retrying sends the identical request/key.
+  // The stable key and audit row are reused for retries of this intent.
   const idempotencyKey = `omino-${intent.id}`;
+  await db.insert(paymentRefundAudits).values({
+    paymentIntentId: intent.id,
+    adminId: admin?.id ?? null,
+    idempotencyKey,
+    reason,
+    amountPaise,
+    gatewayRefundStatus: "requested",
+  }).onConflictDoNothing({ target: paymentRefundAudits.paymentIntentId });
   const refund = await createRazorpayRefund(
     intent.gatewayPaymentId,
     amountPaise,
@@ -632,6 +665,7 @@ app.post("/admin/payments/intents/:intentId/refund", async (c) => {
   }
 
   const now = new Date();
+  await db.update(paymentRefundAudits).set({ gatewayRefundId: refund.id, gatewayRefundStatus: refund.status, updatedAt: now }).where(eq(paymentRefundAudits.paymentIntentId, intent.id));
   await db.update(paymentIntents).set({
     gatewayRefundId: refund.id,
     gatewayRefundStatus: refund.status,
@@ -673,6 +707,7 @@ app.post("/admin/payments/refunds/:refundId/reconcile", async (c) => {
   }
 
   const now = new Date();
+  await db.update(paymentRefundAudits).set({ gatewayRefundStatus: refund.status, updatedAt: now }).where(eq(paymentRefundAudits.paymentIntentId, intent.id));
   await db.update(paymentIntents).set({
     gatewayRefundStatus: refund.status,
     gatewayRefundUpdatedAt: now,
