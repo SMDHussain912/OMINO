@@ -1,4 +1,4 @@
-import { randomUUID, createSign } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 type DriveToken = { value: string; expiresAt: number };
 let cachedToken: DriveToken | null = null;
