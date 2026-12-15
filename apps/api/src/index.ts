@@ -2062,82 +2062,47 @@ app.post("/requests", async (c) => {
 });
 
 app.get("/rider/requests", async (c) => {
-  requireRider(c);
-  const rows = await db
-    .select()
-    .from(customRequests)
-    .orderBy(desc(customRequests.createdAt))
-    .limit(40);
+  const rider = await requireRider(c);
+  const rows = await db.select().from(customRequests)
+    .where(or(eq(customRequests.status, "dispatched"), eq(customRequests.assignedRiderPhone, rider.phone)))
+    .orderBy(desc(customRequests.createdAt)).limit(40);
   return c.json({ requests: rows.map(serializeCustomRequest) });
 });
 
 app.patch("/rider/requests/:id/accept", async (c) => {
-  requireRider(c);
+  const rider = await requireRider(c);
   const id = c.req.param("id");
-  const payload = await c.req.json().catch(() => ({}));
-  const riderName =
-    typeof payload.riderName === "string" && payload.riderName.trim()
-      ? payload.riderName.trim()
-      : "Arjun K.";
-  const riderPhone =
-    typeof payload.riderPhone === "string" && payload.riderPhone.trim()
-      ? payload.riderPhone.trim()
-      : "+91 98450 11223";
-
-  const [existing] = await db
-    .select()
-    .from(customRequests)
-    .where(eq(customRequests.id, id))
-    .limit(1);
-  if (!existing) return c.json({ error: "Request not found" }, 404);
-
-  const [updated] = await db
-    .update(customRequests)
-    .set({
-      status: "accepted",
-      assignedRiderName: riderName,
-      assignedRiderPhone: riderPhone,
-    })
-    .where(eq(customRequests.id, id))
+  const [updated] = await db.update(customRequests)
+    .set({ status: "accepted", assignedRiderName: rider.name, assignedRiderPhone: rider.phone })
+    .where(and(eq(customRequests.id, id), eq(customRequests.status, "dispatched")))
     .returning();
-
+  if (!updated) return c.json({ error: "Request is no longer available" }, 409);
   if (updated.userId) {
     await pushNotification({
       userId: updated.userId,
       title: "Rider Accepted Your Request",
-      body: `${riderName} is on the way to fulfill your custom request.`,
+      body: `${rider.name} is on the way to fulfill your custom request.`,
       type: "order",
     });
   }
-
   return c.json({ request: serializeCustomRequest(updated) });
 });
 
 app.patch("/rider/requests/:id/complete", async (c) => {
-  requireRider(c);
+  const rider = await requireRider(c);
   const id = c.req.param("id");
-  const [existing] = await db
-    .select()
-    .from(customRequests)
-    .where(eq(customRequests.id, id))
-    .limit(1);
-  if (!existing) return c.json({ error: "Request not found" }, 404);
-
-  const [updated] = await db
-    .update(customRequests)
-    .set({ status: "completed" })
-    .where(eq(customRequests.id, id))
+  const [updated] = await db.update(customRequests).set({ status: "completed" })
+    .where(and(eq(customRequests.id, id), eq(customRequests.status, "accepted"), eq(customRequests.assignedRiderPhone, rider.phone)))
     .returning();
-
+  if (!updated) return c.json({ error: "Assigned request not found or already completed" }, 404);
   if (updated.userId) {
     await pushNotification({
       userId: updated.userId,
       title: "Custom Request Completed",
-      body: `Your custom request has been delivered by ${updated.assignedRiderName ?? "your OMINO rider"}.`,
+      body: `Your custom request has been delivered by ${updated.assignedRiderName ?? rider.name}.`,
       type: "order",
     });
   }
-
   return c.json({ request: serializeCustomRequest(updated) });
 });
 
