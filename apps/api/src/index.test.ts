@@ -315,18 +315,10 @@ describe("OMINO API endpoints", () => {
 
     const gpsRes = await app.request(`/rider/orders/${order.id}/location`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Rider-Key": "omino-rider-2026",
-      },
+      headers: { "Content-Type": "application/json", "X-Rider-Key": "legacy-shared-key" },
       body: JSON.stringify({ lat: 12.9501, lng: 77.6402 }),
     });
-    assert.equal(gpsRes.status, 200);
-    const gpsBody = (await gpsRes.json()) as {
-      order: { tracking?: { riderCoords: { lat: number; lng: number } } };
-    };
-    assert.equal(gpsBody.order.tracking?.riderCoords.lat, 12.9501);
-    assert.equal(gpsBody.order.tracking?.riderCoords.lng, 77.6402);
+    assert.equal(gpsRes.status, 401);
 
     const cancelRes = await app.request(`/orders/${order.id}/cancel`, {
       method: "POST",
