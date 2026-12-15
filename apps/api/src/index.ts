@@ -1698,10 +1698,11 @@ app.patch("/rider/orders/:id/status", async (c) => {
     return c.json({ error: "Invalid delivery status transition" }, 409);
   }
 
-  await db
-    .update(orders)
+  const [updatedOrder] = await db.update(orders)
     .set({ statusOverride: body.status })
-    .where(and(eq(orders.id, row.id), eq(orders.assignedRiderId, rider.id)));
+    .where(and(eq(orders.id, row.id), eq(orders.assignedRiderId, rider.id), eq(orders.statusOverride, currentStatus)))
+    .returning({ id: orders.id });
+  if (!updatedOrder) return c.json({ error: "Order status changed. Refresh and try again." }, 409);
 
   const titleMap: Record<string, string> = {
     packing: "Packing your crate",
@@ -2073,7 +2074,7 @@ app.patch("/rider/requests/:id/accept", async (c) => {
   const id = c.req.param("id");
   const [updated] = await db.update(customRequests)
     .set({ status: "accepted", assignedRiderName: rider.name, assignedRiderPhone: rider.phone })
-    .where(and(eq(customRequests.id, id), eq(customRequests.status, "dispatched")))
+    .where(and(eq(customRequests.id, id), eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode)))
     .returning();
   if (!updated) return c.json({ error: "Request is no longer available" }, 409);
   if (updated.userId) {
