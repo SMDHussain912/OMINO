@@ -1129,8 +1129,6 @@ export default function AdminPage() {
                     : "No inventory activity matches these filters."}
                 </p>
               ) : (
-                <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#7A8491]">No inventory activity recorded yet.</p>
-              ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[680px] text-left text-xs">
                     <thead className="text-[10px] uppercase text-[#7A8491]">
