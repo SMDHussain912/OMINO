@@ -15,8 +15,24 @@ concurrency:
 
 jobs:
   typecheck:
-    name: Typecheck workspace
+    name: Typecheck workspace and API tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: omino
+          POSTGRES_USER: omino
+          POSTGRES_PASSWORD: omino
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U omino -d omino"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://omino:omino@127.0.0.1:5432/omino
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,6 +56,15 @@ jobs:
 
       - name: Typecheck API
         run: pnpm --filter @omino/api typecheck
+
+      - name: Prepare test database
+        run: pnpm --filter @omino/api db:push
+
+      - name: Seed test catalog
+        run: pnpm --filter @omino/api db:seed
+
+      - name: Run API integration tests
+        run: pnpm --filter @omino/api test
 
       - name: Typecheck web app
         run: pnpm --filter @omino/web typecheck
