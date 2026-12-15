@@ -25,7 +25,7 @@ jobs:
 
       - name: Create encrypted backup and upload to Google Drive
         env:
-          OMINO_DATABASE_URL: ${{ secrets.OMINO_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           OMINO_BACKUP_ENCRYPTION_KEY: ${{ secrets.OMINO_BACKUP_ENCRYPTION_KEY }}
           GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
           GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
