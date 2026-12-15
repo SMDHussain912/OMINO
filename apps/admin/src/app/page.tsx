@@ -172,6 +172,7 @@ export default function AdminPage() {
   const [procurementLoading, setProcurementLoading] = useState(false);
   const [procurementError, setProcurementError] = useState<string | null>(null);
   const [supplierForm, setSupplierForm] = useState({ name: "", contactName: "", phone: "", email: "", address: "" });
+  const [supplierEditingId, setSupplierEditingId] = useState<string | null>(null);
   const [purchaseDraft, setPurchaseDraft] = useState({
     supplierId: "", reference: "", notes: "",
     items: [{ productId: "", quantity: "10", unitCostRupees: "0" }],
@@ -698,10 +699,31 @@ export default function AdminPage() {
   async function handleCreateSupplier(e: React.FormEvent) {
     e.preventDefault(); setProcurementBusy(true);
     try {
-      await adminFetch("/admin/suppliers", { method: "POST", body: JSON.stringify(supplierForm) });
+      await adminFetch(supplierEditingId ? `/admin/suppliers/${supplierEditingId}` : "/admin/suppliers", {
+        method: supplierEditingId ? "PATCH" : "POST",
+        body: JSON.stringify(supplierForm),
+      });
       setSupplierForm({ name: "", contactName: "", phone: "", email: "", address: "" });
-      notify("Supplier created"); await loadProcurement();
-    } catch (err) { notify(err instanceof Error ? err.message : "Could not create supplier"); }
+      setSupplierEditingId(null);
+      notify(supplierEditingId ? "Supplier updated" : "Supplier created");
+      await loadProcurement();
+    } catch (err) { notify(err instanceof Error ? err.message : "Could not save supplier"); }
+    finally { setProcurementBusy(false); }
+  }
+
+  async function toggleSupplierActive(supplier: ProcurementPayload["suppliers"][number]) {
+    setProcurementBusy(true);
+    try {
+      await adminFetch(`/admin/suppliers/${supplier.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isActive: !supplier.isActive }),
+      });
+      if (purchaseDraft.supplierId === supplier.id && supplier.isActive) {
+        setPurchaseDraft((previous) => ({ ...previous, supplierId: "" }));
+      }
+      notify(supplier.isActive ? "Supplier deactivated; purchase history retained" : "Supplier reactivated");
+      await loadProcurement();
+    } catch (err) { notify(err instanceof Error ? err.message : "Could not update supplier status"); }
     finally { setProcurementBusy(false); }
   }
 
@@ -1568,9 +1590,16 @@ export default function AdminPage() {
                   <input type="email" value={supplierForm.email} onChange={(e) => setSupplierForm({ ...supplierForm, email: e.target.value })} placeholder="Email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
                   <input value={supplierForm.address} onChange={(e) => setSupplierForm({ ...supplierForm, address: e.target.value })} placeholder="Address" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
                 </div>
-                <button disabled={procurementBusy} className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">Save supplier</button>
+                <div className="flex flex-wrap gap-2">
+                  <button disabled={procurementBusy} className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{supplierEditingId ? "Update supplier" : "Save supplier"}</button>
+                  {supplierEditingId && <button type="button" disabled={procurementBusy} onClick={() => { setSupplierEditingId(null); setSupplierForm({ name: "", contactName: "", phone: "", email: "", address: "" }); }} className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-bold">Cancel edit</button>}
+                </div>
                 <div className="border-t border-zinc-100 pt-3"><div className="mb-2 text-[11px] font-extrabold text-[#525C6A]">Saved suppliers ({procurement.suppliers.length})</div>
-                  <div className="max-h-40 space-y-2 overflow-y-auto">{procurement.suppliers.map((supplier) => <div key={supplier.id} className="flex items-center justify-between gap-2 rounded-lg bg-zinc-50 px-3 py-2 text-xs"><span className="font-bold">{supplier.name}</span><span className="text-[#7A8491]">{supplier.phone || supplier.email || "No contact"}</span></div>)}</div>
+                  <div className="max-h-64 space-y-2 overflow-y-auto">{procurement.suppliers.map((supplier) => <div key={supplier.id} className="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2"><div><span className="font-bold">{supplier.name}</span><span className={`ml-2 text-[10px] font-bold ${supplier.isActive ? "text-[#0C831F]" : "text-[#A16207]"}`}>{supplier.isActive ? "Active" : "Inactive"}</span><div className="mt-1 text-[#7A8491]">{supplier.phone || supplier.email || "No contact"}{supplier.contactName ? ` · ${supplier.contactName}` : ""}</div></div>
+                      <div className="flex gap-1"><button type="button" disabled={procurementBusy} onClick={() => { setSupplierEditingId(supplier.id); setSupplierForm({ name: supplier.name, contactName: supplier.contactName, phone: supplier.phone, email: supplier.email, address: supplier.address }); }} className="rounded-md border border-zinc-200 px-2 py-1 text-[10px] font-bold">Edit</button><button type="button" disabled={procurementBusy} onClick={() => void toggleSupplierActive(supplier)} className="rounded-md border border-zinc-200 px-2 py-1 text-[10px] font-bold">{supplier.isActive ? "Deactivate" : "Reactivate"}</button></div>
+                    </div>
+                  </div>)}</div>
                 </div>
               </form>
               <form onSubmit={handleCreatePurchaseOrder} className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
