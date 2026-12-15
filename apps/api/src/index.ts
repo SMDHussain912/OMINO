@@ -47,6 +47,9 @@ import {
   customRequests,
   inventory,
   inventoryMovements,
+  suppliers,
+  purchaseOrders,
+  purchaseOrderItems,
   notifications,
   orderItems,
   orders,
@@ -1765,6 +1768,201 @@ app.get("/admin/inventory/analytics", async (c) => {
     topSelling: sellingRows,
     topRestocked: restockRows,
   });
+});
+
+app.get("/admin/procurement", async (c) => {
+  await requireAdmin(c);
+  const [supplierRows, orderRows, itemRows] = await Promise.all([
+    db.select().from(suppliers).orderBy(desc(suppliers.createdAt)),
+    db.select({
+      id: purchaseOrders.id,
+      supplierId: purchaseOrders.supplierId,
+      supplierName: suppliers.name,
+      status: purchaseOrders.status,
+      reference: purchaseOrders.reference,
+      notes: purchaseOrders.notes,
+      totalCostPaise: purchaseOrders.totalCostPaise,
+      createdAt: purchaseOrders.createdAt,
+      updatedAt: purchaseOrders.updatedAt,
+      receivedAt: purchaseOrders.receivedAt,
+    }).from(purchaseOrders)
+      .innerJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
+      .orderBy(desc(purchaseOrders.createdAt)),
+    db.select({
+      id: purchaseOrderItems.id,
+      purchaseOrderId: purchaseOrderItems.purchaseOrderId,
+      productId: purchaseOrderItems.productId,
+      productName: products.name,
+      unit: products.unit,
+      quantityOrdered: purchaseOrderItems.quantityOrdered,
+      quantityReceived: purchaseOrderItems.quantityReceived,
+      unitCostPaise: purchaseOrderItems.unitCostPaise,
+    }).from(purchaseOrderItems)
+      .innerJoin(products, eq(purchaseOrderItems.productId, products.id)),
+  ]);
+  const itemsByOrder = new Map<string, typeof itemRows>();
+  for (const item of itemRows) {
+    const existing = itemsByOrder.get(item.purchaseOrderId) ?? [];
+    existing.push(item);
+    itemsByOrder.set(item.purchaseOrderId, existing);
+  }
+  return c.json({
+    suppliers: supplierRows,
+    purchaseOrders: orderRows.map((order) => ({
+      ...order,
+      createdAt: order.createdAt.toISOString(),
+      updatedAt: order.updatedAt.toISOString(),
+      receivedAt: order.receivedAt?.toISOString() ?? null,
+      items: itemsByOrder.get(order.id) ?? [],
+    })),
+  });
+});
+
+app.post("/admin/suppliers", async (c) => {
+  await requireAdmin(c);
+  const body = await c.req.json<{
+    name?: string; contactName?: string; phone?: string; email?: string;
+    address?: string; notes?: string;
+  }>();
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 160) return c.json({ error: "Supplier name is required (max 160 characters)" }, 400);
+  const [supplier] = await db.insert(suppliers).values({
+    name,
+    contactName: typeof body.contactName === "string" ? body.contactName.trim().slice(0, 160) : "",
+    phone: typeof body.phone === "string" ? body.phone.trim().slice(0, 40) : "",
+    email: typeof body.email === "string" ? body.email.trim().slice(0, 160) : "",
+    address: typeof body.address === "string" ? body.address.trim().slice(0, 500) : "",
+    notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : "",
+  }).returning();
+  return c.json({ supplier }, 201);
+});
+
+app.post("/admin/purchase-orders", async (c) => {
+  await requireAdmin(c);
+  const body = await c.req.json<{
+    supplierId?: string; reference?: string; notes?: string;
+    items?: { productId?: string; quantity?: number; unitCostPaise?: number }[];
+  }>();
+  if (typeof body.supplierId !== "string" || !Array.isArray(body.items) ||
+      body.items.length < 1 || body.items.length > 200) {
+    return c.json({ error: "Choose a supplier and add 1–200 product lines" }, 400);
+  }
+  const lines = body.items.map((item) => ({
+    productId: item.productId,
+    quantity: item.quantity,
+    unitCostPaise: item.unitCostPaise,
+  }));
+  if (lines.some((item) =>
+    typeof item.productId !== "string" ||
+    !Number.isSafeInteger(item.quantity) || (item.quantity ?? 0) <= 0 ||
+    !Number.isSafeInteger(item.unitCostPaise) || (item.unitCostPaise ?? -1) < 0
+  )) return c.json({ error: "Each line needs a product, positive whole quantity and non-negative unit cost" }, 400);
+  if (new Set(lines.map((item) => item.productId)).size !== lines.length) {
+    return c.json({ error: "A product can only appear once in a purchase order" }, 400);
+  }
+  const totalCostPaise = lines.reduce((sum, item) => sum + (item.quantity! * item.unitCostPaise!), 0);
+  if (!Number.isSafeInteger(totalCostPaise)) return c.json({ error: "Purchase order total is too large" }, 400);
+
+  const created = await db.transaction(async (tx) => {
+    const [supplier] = await tx.select({ id: suppliers.id }).from(suppliers)
+      .where(and(eq(suppliers.id, body.supplierId!), eq(suppliers.isActive, true))).limit(1);
+    if (!supplier) throw Object.assign(new Error("Supplier not found or inactive"), { status: 404 });
+    const productIds = lines.map((item) => item.productId!);
+    const foundProducts = await tx.select({ id: products.id }).from(products)
+      .where(sql`${products.id} in (${sql.join(productIds.map((value) => sql`${value}::uuid`), sql`, `)})`);
+    if (foundProducts.length !== productIds.length) {
+      throw Object.assign(new Error("One or more products were not found"), { status: 400 });
+    }
+    const [purchaseOrder] = await tx.insert(purchaseOrders).values({
+      supplierId: supplier.id,
+      reference: typeof body.reference === "string" ? body.reference.trim().slice(0, 120) : "",
+      notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : "",
+      totalCostPaise,
+      status: "ordered",
+    }).returning();
+    const createdItems = await tx.insert(purchaseOrderItems).values(lines.map((item) => ({
+      purchaseOrderId: purchaseOrder.id,
+      productId: item.productId!,
+      quantityOrdered: item.quantity!,
+      unitCostPaise: item.unitCostPaise!,
+    }))).returning();
+    return { purchaseOrder, items: createdItems };
+  });
+  return c.json(created, 201);
+});
+
+app.post("/admin/purchase-orders/:id/receive", async (c) => {
+  await requireAdmin(c);
+  const body = await c.req.json<{ items?: { itemId?: string; quantity?: number }[] }>();
+  if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 200 ||
+      body.items.some((item) => typeof item.itemId !== "string" ||
+        !Number.isSafeInteger(item.quantity) || (item.quantity ?? 0) <= 0) ||
+      new Set(body.items.map((item) => item.itemId)).size !== body.items.length) {
+    return c.json({ error: "Provide unique purchase-order lines with positive whole received quantities" }, 400);
+  }
+
+  const result = await db.transaction(async (tx) => {
+    const [purchaseOrder] = await tx.select().from(purchaseOrders)
+      .where(eq(purchaseOrders.id, c.req.param("id"))).for("update").limit(1);
+    if (!purchaseOrder) throw Object.assign(new Error("Purchase order not found"), { status: 404 });
+    if (purchaseOrder.status === "received" || purchaseOrder.status === "cancelled") {
+      throw Object.assign(new Error("This purchase order can no longer receive stock"), { status: 409 });
+    }
+
+    const receivedLines: { itemId: string; quantity: number; productName: string }[] = [];
+    for (const input of body.items!) {
+      const [line] = await tx.select({
+        id: purchaseOrderItems.id,
+        productId: purchaseOrderItems.productId,
+        quantityOrdered: purchaseOrderItems.quantityOrdered,
+        quantityReceived: purchaseOrderItems.quantityReceived,
+        productName: products.name,
+      }).from(purchaseOrderItems)
+        .innerJoin(products, eq(purchaseOrderItems.productId, products.id))
+        .where(and(
+          eq(purchaseOrderItems.id, input.itemId!),
+          eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id),
+        )).for("update").limit(1);
+      if (!line) throw Object.assign(new Error("Purchase-order item not found"), { status: 404 });
+      const quantity = input.quantity!;
+      if (line.quantityReceived + quantity > line.quantityOrdered) {
+        throw Object.assign(new Error(`Cannot receive more than ordered for ${line.productName}`), { status: 400 });
+      }
+      const [stockRow] = await tx.select({ quantity: inventory.quantity })
+        .from(inventory).where(eq(inventory.productId, line.productId)).for("update").limit(1);
+      if (!stockRow) throw Object.assign(new Error(`Inventory row missing for ${line.productName}`), { status: 409 });
+      const before = stockRow.quantity;
+      const after = before + quantity;
+      await tx.update(inventory).set({ quantity: after }).where(eq(inventory.productId, line.productId));
+      await tx.update(purchaseOrderItems).set({
+        quantityReceived: line.quantityReceived + quantity,
+      }).where(eq(purchaseOrderItems.id, line.id));
+      await tx.insert(inventoryMovements).values({
+        productId: line.productId,
+        movementType: "restock",
+        quantityDelta: quantity,
+        quantityBefore: before,
+        quantityAfter: after,
+        reason: `Purchase order ${purchaseOrder.id} received`,
+        actorLabel: "Admin · Purchase receiving",
+      });
+      receivedLines.push({ itemId: line.id, quantity, productName: line.productName });
+    }
+
+    const allLines = await tx.select({
+      quantityOrdered: purchaseOrderItems.quantityOrdered,
+      quantityReceived: purchaseOrderItems.quantityReceived,
+    }).from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id));
+    const fullyReceived = allLines.every((line) => line.quantityReceived >= line.quantityOrdered);
+    const hasReceived = allLines.some((line) => line.quantityReceived > 0);
+    const [updated] = await tx.update(purchaseOrders).set({
+      status: fullyReceived ? "received" : hasReceived ? "partially_received" : "ordered",
+      updatedAt: new Date(),
+      ...(fullyReceived ? { receivedAt: new Date() } : {}),
+    }).where(eq(purchaseOrders.id, purchaseOrder.id)).returning();
+    return { purchaseOrder: updated, receivedLines };
+  });
+  return c.json(result);
 });
 
 app.get("/admin/inventory/forecast", async (c) => {
