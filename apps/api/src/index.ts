@@ -579,16 +579,21 @@ app.post("/admin/payments/intents/:intentId/refund", async (c) => {
     return c.json({ error: "A Razorpay refund already exists for this payment", refundId: intent.gatewayRefundId }, 409);
   }
 
-  const payment = await fetchRazorpayPayment(intent.gatewayPaymentId);
-  if (
-    payment.id !== intent.gatewayPaymentId ||
-    payment.order_id !== intent.gatewayOrderId ||
-    payment.amount !== intent.amountPaise ||
-    payment.currency !== intent.currency ||
-    payment.status !== "captured" ||
-    payment.captured !== true
-  ) {
-    return c.json({ error: "Razorpay does not confirm this captured payment; refund was not issued" }, 409);
+  // Verify capture before the first request. A retry of an already-claimed
+  // refund must reuse the same provider idempotency key and payload even if
+  // Razorpay has already moved the payment into a refunded state.
+  if (intent.status === "paid") {
+    const payment = await fetchRazorpayPayment(intent.gatewayPaymentId);
+    if (
+      payment.id !== intent.gatewayPaymentId ||
+      payment.order_id !== intent.gatewayOrderId ||
+      payment.amount !== intent.amountPaise ||
+      payment.currency !== intent.currency ||
+      payment.status !== "captured" ||
+      payment.captured !== true
+    ) {
+      return c.json({ error: "Razorpay does not confirm this captured payment; refund was not issued" }, 409);
+    }
   }
 
   const amountPaise = intent.amountPaise;
