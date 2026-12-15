@@ -62,7 +62,7 @@ export function CartDrawer({
   const [addrBusy, setAddrBusy] = useState(false);
   const [addrError, setAddrError] = useState<string | null>(null);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("upi");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("razorpay");
   const [deliverySlot, setDeliverySlot] = useState<string>("express");
   const [upiId, setUpiId] = useState("omino@upi");
   const [cardLast4, setCardLast4] = useState("4242");
@@ -1053,12 +1053,10 @@ export function CartDrawer({
                       {(
                         [
                           { id: "razorpay", label: "Online Pay (Razorpay)" },
-                          { id: "upi", label: "UPI Instant / QR" },
                           {
                             id: "wallet",
                             label: `Wallet (${formatInr(user.walletBalancePaise)})`,
                           },
-                          { id: "card", label: "Card" },
                           { id: "cod", label: "Cash on Delivery" },
                         ] as const
                       ).map((method) => (
