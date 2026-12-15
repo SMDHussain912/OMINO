@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   doublePrecision,
   integer,
   pgTable,
@@ -87,12 +89,16 @@ export const products = pgTable("products", {
   isDeal: boolean("is_deal").notNull().default(false),
 });
 
-export const inventory = pgTable("inventory", {
-  productId: uuid("product_id")
-    .primaryKey()
-    .references(() => products.id),
-  quantity: integer("quantity").notNull().default(0),
-});
+export const inventory = pgTable(
+  "inventory",
+  {
+    productId: uuid("product_id")
+      .primaryKey()
+      .references(() => products.id),
+    quantity: integer("quantity").notNull().default(0),
+  },
+  (table) => [check("inventory_quantity_nonnegative", sql`${table.quantity} >= 0`)],
+);
 
 export const banners = pgTable("banners", {
   id: uuid("id").defaultRandom().primaryKey(),
