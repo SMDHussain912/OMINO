@@ -923,7 +923,10 @@ app.post("/orders", async (c) => {
       eq(paymentIntents.gatewayOrderId, body.gatewayOrderId),
       eq(paymentIntents.userId, user.id), eq(paymentIntents.purpose, "order"),
     )).limit(1);
-    if (!intent || intent.status !== "created" || intent.gatewayPaymentId) return c.json({ error: "Payment intent is invalid or already used" }, 409);
+    if (!intent || !["created", "paid"].includes(intent.status) ||
+        (intent.status === "paid" && intent.gatewayPaymentId !== body.gatewayPaymentId)) {
+      return c.json({ error: "Payment intent is invalid or already used" }, 409);
+    }
     if (intent.amountPaise !== bill.grandTotalPaise || intent.currency !== "INR") {
       return c.json({ error: "Paid amount does not match the server-calculated order total" }, 400);
     }
@@ -941,7 +944,15 @@ app.post("/orders", async (c) => {
         status: "paid", gatewayPaymentId: verifiedOrderPayment.paymentId, paidAt: new Date(),
       }).where(and(eq(paymentIntents.id, verifiedOrderPayment.intentId), eq(paymentIntents.status, "created")))
         .returning({ id: paymentIntents.id });
-      if (!claimed.length) throw Object.assign(new Error("Payment has already been processed"), { status: 409 });
+      if (!claimed.length) {
+        const [existing] = await tx.select({
+          status: paymentIntents.status,
+          gatewayPaymentId: paymentIntents.gatewayPaymentId,
+        }).from(paymentIntents).where(eq(paymentIntents.id, verifiedOrderPayment.intentId)).limit(1);
+        if (existing?.status !== "paid" || existing.gatewayPaymentId !== verifiedOrderPayment.paymentId) {
+          throw Object.assign(new Error("Payment has already been processed"), { status: 409 });
+        }
+      }
     }
     if (body.paymentMethod === "wallet") {
       const deducted = await tx
