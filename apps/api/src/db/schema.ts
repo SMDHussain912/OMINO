@@ -132,6 +132,7 @@ export const paymentIntents = pgTable("payment_intents", {
   orderId: uuid("order_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   paidAt: timestamp("paid_at", { withTimezone: true }),
+  refundedAt: timestamp("refunded_at", { withTimezone: true }),
 });
 
 export const orders = pgTable("orders", {
