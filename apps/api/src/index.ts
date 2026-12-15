@@ -1659,7 +1659,7 @@ app.get("/admin/inventory/movements", async (c) => {
   }
   if (type !== "all") conditions.push(eq(inventoryMovements.movementType, type));
   if (search) {
-    const pattern = `%${search.replace(/[\\%_]/g, "\\app.get("/admin/overview", async (c) => {")}%`;
+    const pattern = `%${search}%`;
     conditions.push(or(
       ilike(products.name, pattern),
       ilike(inventoryMovements.reason, pattern),
