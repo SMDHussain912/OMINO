@@ -73,3 +73,8 @@ node scripts/backup-retention-audit.mjs
 ```
 
 The audit lists only encrypted OMINO backup-shaped files in the configured folder. Its default policy marks files older than 30 days as candidates while always protecting the newest 7 valid backups. Override the policy with `OMINO_BACKUP_RETENTION_DAYS` and `OMINO_BACKUP_MINIMUM_KEEP`. It paginates Drive results and skips malformed dates, trashed files, and unrelated files. **This is intentionally report-only: the script contains no Drive delete request and cannot delete backups.** CI tests the selection rules using synthetic metadata; it does not access live Drive data. Review actual Drive inventory and restore health before any future deletion feature is designed.
+
+
+## Automated Drive backup health verification
+
+The **OMINO Backup Health Check** workflow runs daily at 21:00 UTC (02:30 IST), 30 minutes after the scheduled backup, and can be run manually. It checks that the newest encrypted backup in the configured folder is no older than 36 hours, downloads it to an isolated temporary directory, compares the downloaded byte size and MD5 transfer checksum with Drive metadata, authenticates and decrypts it using AES-256-GCM, and asks PostgreSQL 16 `pg_restore --list` to inspect the archive. The decrypted dump is never restored to a database by this workflow and all temporary files are removed. It requires the same Google Drive OAuth secrets, folder ID, and encryption key as the backup workflow. A failed check marks the workflow failed; it does not automatically delete or modify any Drive file or database.
