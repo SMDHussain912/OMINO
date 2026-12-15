@@ -26,6 +26,7 @@ import {
 type AdminTab =
   | "orders"
   | "products"
+  | "procurement"
   | "riders"
   | "coupons"
   | "claims"
@@ -84,6 +85,15 @@ type InventoryForecastPayload = {
     status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy";
   }[];
   summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number };
+};
+
+type ProcurementPayload = {
+  suppliers: { id: string; name: string; contactName: string; phone: string; email: string; address: string; isActive: boolean }[];
+  purchaseOrders: {
+    id: string; supplierId: string; supplierName: string; status: string; reference: string;
+    notes: string; totalCostPaise: number; createdAt: string; receivedAt: string | null;
+    items: { id: string; productId: string; productName: string; unit: string; quantityOrdered: number; quantityReceived: number; unitCostPaise: number }[];
+  }[];
 };
 
 type InventoryAnalyticsPayload = {
@@ -158,6 +168,15 @@ export default function AdminPage() {
   const [inventoryForecast, setInventoryForecast] = useState<InventoryForecastPayload | null>(null);
   const [inventoryForecastLoading, setInventoryForecastLoading] = useState(false);
   const [inventoryForecastError, setInventoryForecastError] = useState<string | null>(null);
+  const [procurement, setProcurement] = useState<ProcurementPayload>({ suppliers: [], purchaseOrders: [] });
+  const [procurementLoading, setProcurementLoading] = useState(false);
+  const [procurementError, setProcurementError] = useState<string | null>(null);
+  const [supplierForm, setSupplierForm] = useState({ name: "", contactName: "", phone: "", email: "", address: "" });
+  const [purchaseDraft, setPurchaseDraft] = useState({
+    supplierId: "", reference: "", notes: "",
+    items: [{ productId: "", quantity: "10", unitCostRupees: "0" }],
+  });
+  const [procurementBusy, setProcurementBusy] = useState(false);
   const [inventoryAnalyticsLoading, setInventoryAnalyticsLoading] = useState(false);
   const [inventoryAnalyticsError, setInventoryAnalyticsError] = useState<string | null>(null);
   const [showNewProd, setShowNewProd] = useState(false);
@@ -562,6 +581,30 @@ export default function AdminPage() {
     if (adminToken && tab === "products") void loadInventoryForecast();
   }, [adminToken, tab, loadInventoryForecast]);
 
+  const loadProcurement = useCallback(async () => {
+    setProcurementLoading(true);
+    setProcurementError(null);
+    try {
+      const result = await adminFetch<ProcurementPayload>("/admin/procurement");
+      setProcurement(result);
+      setPurchaseDraft((previous) => ({
+        ...previous,
+        supplierId: previous.supplierId || result.suppliers[0]?.id || "",
+        items: previous.items.map((item) => ({
+          ...item, productId: item.productId || data?.products[0]?.id || "",
+        })),
+      }));
+    } catch (err) {
+      setProcurementError(err instanceof Error ? err.message : "Could not load procurement data");
+    } finally {
+      setProcurementLoading(false);
+    }
+  }, [adminFetch, data?.products]);
+
+  useEffect(() => {
+    if (adminToken && tab === "procurement") void loadProcurement();
+  }, [adminToken, tab, loadProcurement]);
+
   const loadRefunds = useCallback(async () => {
     setRefundsLoading(true);
     setRefundsError(null);
@@ -644,6 +687,49 @@ export default function AdminPage() {
     }, 10000);
     return () => clearInterval(timer);
   }, [adminToken, loadOverview]);
+
+  async function handleCreateSupplier(e: React.FormEvent) {
+    e.preventDefault(); setProcurementBusy(true);
+    try {
+      await adminFetch("/admin/suppliers", { method: "POST", body: JSON.stringify(supplierForm) });
+      setSupplierForm({ name: "", contactName: "", phone: "", email: "", address: "" });
+      notify("Supplier created"); await loadProcurement();
+    } catch (err) { notify(err instanceof Error ? err.message : "Could not create supplier"); }
+    finally { setProcurementBusy(false); }
+  }
+
+  async function handleCreatePurchaseOrder(e: React.FormEvent) {
+    e.preventDefault(); setProcurementBusy(true);
+    try {
+      const items = purchaseDraft.items.map((item) => ({
+        productId: item.productId, quantity: Number(item.quantity),
+        unitCostPaise: Math.round(Number(item.unitCostRupees) * 100),
+      }));
+      await adminFetch("/admin/purchase-orders", { method: "POST", body: JSON.stringify({
+        supplierId: purchaseDraft.supplierId, reference: purchaseDraft.reference,
+        notes: purchaseDraft.notes, items,
+      }) });
+      setPurchaseDraft((previous) => ({ ...previous, reference: "", notes: "",
+        items: [{ productId: data?.products[0]?.id ?? "", quantity: "10", unitCostRupees: "0" }] }));
+      notify("Purchase order created"); await loadProcurement();
+    } catch (err) { notify(err instanceof Error ? err.message : "Could not create purchase order"); }
+    finally { setProcurementBusy(false); }
+  }
+
+  async function receivePurchaseOrder(order: ProcurementPayload["purchaseOrders"][number]) {
+    const outstanding = order.items.filter((item) => item.quantityOrdered > item.quantityReceived)
+      .map((item) => ({ itemId: item.id, quantity: item.quantityOrdered - item.quantityReceived }));
+    if (!outstanding.length) return;
+    setProcurementBusy(true);
+    try {
+      await adminFetch(`/admin/purchase-orders/${order.id}/receive`, {
+        method: "POST", body: JSON.stringify({ items: outstanding }),
+      });
+      notify(`Received stock for ${order.reference || order.id.slice(0, 8)}`);
+      await Promise.all([loadProcurement(), loadOverview()]);
+    } catch (err) { notify(err instanceof Error ? err.message : "Could not receive purchase order"); }
+    finally { setProcurementBusy(false); }
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -870,6 +956,7 @@ export default function AdminPage() {
                 id: "products",
                 label: `Products (${data?.products.length ?? 0})`,
               },
+              { id: "procurement", label: "Suppliers & Purchase Orders" },
               {
                 id: "riders",
                 label: `Riders (${data?.riders?.length ?? 0})`,
@@ -1451,6 +1538,49 @@ export default function AdminPage() {
                 </div>
               ))}
             </div>
+          </section>
+        ) : tab === "procurement" ? (
+          <section className="space-y-4">
+            {procurementError && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{procurementError}</p>}
+            <div className="grid gap-4 xl:grid-cols-2">
+              <form onSubmit={handleCreateSupplier} className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+                <div><h3 className="text-sm font-extrabold text-[#14181F]">Add supplier</h3><p className="mt-1 text-[11px] text-[#7A8491]">Save supplier contact details for future purchase orders.</p></div>
+                <input required value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Supplier / business name" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input value={supplierForm.contactName} onChange={(e) => setSupplierForm({ ...supplierForm, contactName: e.target.value })} placeholder="Contact person" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                  <input value={supplierForm.phone} onChange={(e) => setSupplierForm({ ...supplierForm, phone: e.target.value })} placeholder="Phone" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                  <input type="email" value={supplierForm.email} onChange={(e) => setSupplierForm({ ...supplierForm, email: e.target.value })} placeholder="Email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                  <input value={supplierForm.address} onChange={(e) => setSupplierForm({ ...supplierForm, address: e.target.value })} placeholder="Address" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                </div>
+                <button disabled={procurementBusy} className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">Save supplier</button>
+                <div className="border-t border-zinc-100 pt-3"><div className="mb-2 text-[11px] font-extrabold text-[#525C6A]">Saved suppliers ({procurement.suppliers.length})</div>
+                  <div className="max-h-40 space-y-2 overflow-y-auto">{procurement.suppliers.map((supplier) => <div key={supplier.id} className="flex items-center justify-between gap-2 rounded-lg bg-zinc-50 px-3 py-2 text-xs"><span className="font-bold">{supplier.name}</span><span className="text-[#7A8491]">{supplier.phone || supplier.email || "No contact"}</span></div>)}</div>
+                </div>
+              </form>
+              <form onSubmit={handleCreatePurchaseOrder} className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+                <div><h3 className="text-sm font-extrabold text-[#14181F]">Create purchase order</h3><p className="mt-1 text-[11px] text-[#7A8491]">Creating an order does not change stock. Stock changes only when received.</p></div>
+                <select required value={purchaseDraft.supplierId} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, supplierId: e.target.value })} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs"><option value="">Choose supplier</option>{procurement.suppliers.filter((supplier) => supplier.isActive).map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>
+                <input value={purchaseDraft.reference} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, reference: e.target.value })} placeholder="PO reference (optional)" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                {purchaseDraft.items.map((item, index) => <div key={index} className="grid gap-2 rounded-xl border border-zinc-100 p-3 sm:grid-cols-[1fr_90px_110px_auto]">
+                  <select required value={item.productId} onChange={(e) => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.map((line, lineIndex) => lineIndex === index ? { ...line, productId: e.target.value } : line) }))} className="min-w-0 rounded-lg border border-zinc-200 px-2 py-2 text-xs"><option value="">Product</option>{(data?.products ?? []).map((product) => <option key={product.id} value={product.id}>{product.name} ({product.unit})</option>)}</select>
+                  <input required type="number" min="1" step="1" value={item.quantity} aria-label="Quantity ordered" onChange={(e) => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.map((line, lineIndex) => lineIndex === index ? { ...line, quantity: e.target.value } : line) }))} className="rounded-lg border border-zinc-200 px-2 py-2 text-xs" />
+                  <input required type="number" min="0" step="0.01" value={item.unitCostRupees} aria-label="Unit cost in rupees" onChange={(e) => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.map((line, lineIndex) => lineIndex === index ? { ...line, unitCostRupees: e.target.value } : line) }))} className="rounded-lg border border-zinc-200 px-2 py-2 text-xs" placeholder="₹ / unit" />
+                  <button type="button" disabled={purchaseDraft.items.length === 1} onClick={() => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.filter((_, lineIndex) => lineIndex !== index) }))} className="rounded-lg border border-zinc-200 px-2 text-xs disabled:opacity-30">Remove</button>
+                </div>)}
+                <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPurchaseDraft((previous) => ({ ...previous, items: [...previous.items, { productId: data?.products[0]?.id ?? "", quantity: "10", unitCostRupees: "0" }] }))} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold">+ Add product</button><button disabled={procurementBusy || !procurement.suppliers.length || !data?.products.length} className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">Create purchase order</button></div>
+                <textarea value={purchaseDraft.notes} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, notes: e.target.value })} placeholder="Notes (optional)" rows={2} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              </form>
+            </div>
+            <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+              <div className="flex items-center justify-between"><div><h3 className="text-sm font-extrabold text-[#14181F]">Purchase orders</h3><p className="mt-1 text-[11px] text-[#7A8491]">Receiving creates stock movement audit entries.</p></div><button type="button" onClick={() => void loadProcurement()} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold">Refresh</button></div>
+              {procurementLoading ? <p className="text-xs text-[#7A8491]">Loading procurement…</p> : procurement.purchaseOrders.length === 0 ? <p className="py-8 text-center text-xs text-[#7A8491]">No purchase orders created yet.</p> : <div className="space-y-3">{procurement.purchaseOrders.map((order) => {
+                const remaining = order.items.reduce((sum, item) => sum + item.quantityOrdered - item.quantityReceived, 0);
+                return <div key={order.id} className="rounded-xl border border-zinc-100 p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-xs font-extrabold text-[#14181F]">{order.reference || `PO-${order.id.slice(0, 8)}`} · {order.supplierName}</div><div className="mt-1 text-[10px] text-[#7A8491]">{new Date(order.createdAt).toLocaleString()} · {order.status.replaceAll("_", " ")}</div></div><div className="text-right"><div className="text-xs font-black">{formatInr(order.totalCostPaise)}</div>{remaining > 0 && <button type="button" disabled={procurementBusy} onClick={() => void receivePurchaseOrder(order)} className="mt-2 rounded-lg bg-[#0C831F] px-3 py-1.5 text-[10px] font-extrabold text-white disabled:opacity-50">Receive remaining ({remaining})</button>}</div></div>
+                  <div className="mt-3 space-y-1">{order.items.map((item) => <div key={item.id} className="flex justify-between gap-2 text-[11px] text-[#525C6A]"><span>{item.productName} · {item.unit}</span><span className="shrink-0 font-bold">{item.quantityReceived}/{item.quantityOrdered} received</span></div>)}</div>
+                </div>;
+              })}</div>}
+            </section>
           </section>
         ) : tab === "riders" ? (
           <section className="space-y-4">
