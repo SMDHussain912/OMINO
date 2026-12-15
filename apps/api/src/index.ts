@@ -519,6 +519,41 @@ app.post("/payments/webhook", async (c) => {
   return c.json({ ok: true });
 });
 
+app.post("/admin/payments/refunds/:refundId/reconcile", async (c) => {
+  await requireAdmin(c);
+  const refundId = c.req.param("refundId");
+  const [intent] = await db.select().from(paymentIntents)
+    .where(eq(paymentIntents.gatewayRefundId, refundId)).limit(1);
+  if (!intent?.gatewayPaymentId) return c.json({ error: "Refund record not found" }, 404);
+
+  const refund = await fetchRazorpayRefund(refundId);
+  if (refund.id !== refundId || refund.payment_id !== intent.gatewayPaymentId ||
+      refund.currency !== intent.currency || refund.amount !== intent.gatewayRefundAmountPaise) {
+    return c.json({ error: "Razorpay refund does not match the stored refund record" }, 409);
+  }
+  if (!["pending", "processed", "failed"].includes(refund.status)) {
+    return c.json({ error: "Razorpay returned an unsupported refund status" }, 502);
+  }
+
+  const now = new Date();
+  await db.update(paymentIntents).set({
+    gatewayRefundStatus: refund.status,
+    gatewayRefundUpdatedAt: now,
+    ...(refund.status === "processed" ? { status: "refunded", refundedAt: now } : {}),
+  }).where(eq(paymentIntents.id, intent.id));
+
+  return c.json({
+    ok: true,
+    refund: {
+      id: refund.id,
+      paymentId: refund.payment_id,
+      amountPaise: refund.amount,
+      currency: refund.currency,
+      status: refund.status,
+    },
+  });
+});
+
 app.post("/auth/otp/verify", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`otp-ver:${ip}`, 10, 60_000);
