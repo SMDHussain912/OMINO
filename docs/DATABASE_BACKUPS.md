@@ -29,7 +29,9 @@ The OAuth identity must have access to the dedicated backup folder. The workflow
 
 The workflow runs daily at 20:30 UTC (02:00 IST). It can also be started from **GitHub → Actions → OMINO Encrypted Database Backup → Run workflow**.
 
-The workflow fails if any required secret is missing, `pg_dump` fails, encryption fails, or Google Drive rejects the upload. It never uploads the plaintext dump. Temporary local dump files are removed when the job finishes.
+The workflow fails if any required secret is missing, `pg_dump` fails, encryption fails, Google Drive rejects the upload, or the uploaded object fails verification. It never uploads the plaintext dump. Temporary local dump files are removed when the job finishes.
+
+After upload, the script fetches the Drive file metadata and verifies its ID, name, size, MD5 checksum, parent backup folder, and non-trashed state. A mismatch fails the workflow instead of reporting a successful backup.
 
 ## Decrypt and restore
 
@@ -51,6 +53,7 @@ A restore should first be tested against a separate staging database. Keep the e
 ## Security and current limits
 
 - Encryption: AES-256-GCM with a fresh random 96-bit nonce per backup; the authentication tag is verified during decryption.
+- Upload integrity: the stored Drive object is checked against the local encrypted file's byte size and MD5 checksum after upload. MD5 is used only for transfer-integrity comparison, not as the encryption or authentication mechanism.
 - Transport: HTTPS to Google OAuth and Drive APIs; use a PostgreSQL provider connection URL with TLS enabled.
 - The backup includes PostgreSQL data and schema in PostgreSQL custom dump format. It does not include Google Drive product-image objects themselves; those remain separate Drive assets referenced by database IDs.
 - This workflow does not configure Supabase. The currently deployed Render API was previously connected to Neon, not an OMINO Supabase project. Do not point it at another project's database.
