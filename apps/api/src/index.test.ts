@@ -267,6 +267,11 @@ describe("OMINO API endpoints", () => {
       assert.equal(createProdRes.status, 200);
       product = ((await createProdRes.json()) as { product: { id: string } }).product;
     }
+    const initialProductRes = await app.request(`/products/${product.id}`);
+    assert.equal(initialProductRes.status, 200);
+    const initialProductData = (await initialProductRes.json()) as { product: { stock: number } };
+    const initialProductStock = initialProductData.product.stock;
+
     const cartRes = await app.request("/cart", {
       method: "POST",
       headers: {
@@ -336,7 +341,7 @@ describe("OMINO API endpoints", () => {
     const restoredProductData = (await restoredProduct.json()) as {
       product: { stock: number };
     };
-    assert.equal(restoredProductData.product.stock, product.stock);
+    assert.equal(restoredProductData.product.stock, initialProductStock);
 
     const adminUnauth = await app.request("/admin/overview");
     assert.equal(adminUnauth.status, 401);
