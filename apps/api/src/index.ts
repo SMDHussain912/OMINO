@@ -1169,10 +1169,6 @@ app.post("/orders", async (c) => {
       })
       .returning();
 
-    if (verifiedOrderPayment) {
-      await tx.update(paymentIntents).set({ orderId: order.id }).where(eq(paymentIntents.id, verifiedOrderPayment.intentId));
-    }
-
     for (const item of cart.items) {
       const updatedInventory = await tx
         .update(inventory)
