@@ -18,6 +18,10 @@ The API validates that each submitted line belongs to the selected purchase orde
 
 The stock update, received quantity update, inventory movement, and purchase-order status update run in one database transaction. A failed validation rolls back the entire receiving batch. The status is `ordered`, `partially_received`, or `received` based on the quantities recorded.
 
+## Cancelling purchase orders
+
+An admin can cancel an `ordered` or `partially_received` purchase order. Cancellation is transactional and preserves all quantities already received in inventory. The API reports the received and outstanding unit totals; outstanding units are cancelled and cannot later be received. Fully received and already cancelled orders cannot be cancelled again. Cancellation does not create an inventory movement because it does not change physical stock.
+
 ## API endpoints
 
 All endpoints require an authenticated admin session:
@@ -28,6 +32,7 @@ All endpoints require an authenticated admin session:
 | POST | `/admin/suppliers` | Create a supplier |
 | POST | `/admin/purchase-orders` | Create a purchase order |
 | POST | `/admin/purchase-orders/:id/receive` | Record received line quantities |
+| POST | `/admin/purchase-orders/:id/cancel` | Cancel outstanding quantities; retain received stock |
 
 The receive endpoint accepts JSON in this shape:
 
