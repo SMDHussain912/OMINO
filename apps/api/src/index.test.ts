@@ -405,7 +405,25 @@ describe("OMINO API endpoints", () => {
       db.update(inventory)
         .set({ quantity: -1 })
         .where(eq(inventory.productId, product.id)),
-      /inventory_quantity_nonnegative|check constraint/i,
+      (error: unknown) => {
+        const containsConstraintViolation = (value: unknown): boolean => {
+          if (value === null || typeof value !== "object") return false;
+          const details = value as {
+            message?: unknown;
+            code?: unknown;
+            constraint?: unknown;
+            cause?: unknown;
+          };
+          return (
+            details.code === "23514" ||
+            details.constraint === "inventory_quantity_nonnegative" ||
+            (typeof details.message === "string" &&
+              /inventory_quantity_nonnegative|check constraint/i.test(details.message)) ||
+            containsConstraintViolation(details.cause)
+          );
+        };
+        return containsConstraintViolation(error);
+      },
     );
 
     const riderUnauth = await app.request("/rider/orders");
