@@ -302,3 +302,17 @@ export const adminSessions = pgTable("admin_sessions", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+
+export const paymentRefundAudits = pgTable("payment_refund_audits", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  paymentIntentId: uuid("payment_intent_id").notNull().unique().references(() => paymentIntents.id),
+  adminId: uuid("admin_id").references(() => adminAccounts.id),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  reason: text("reason").notNull(),
+  amountPaise: integer("amount_paise").notNull(),
+  gatewayRefundId: text("gateway_refund_id").unique(),
+  gatewayRefundStatus: text("gateway_refund_status").notNull().default("requested"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
