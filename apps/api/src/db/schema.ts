@@ -175,6 +175,9 @@ export const orders = pgTable("orders", {
   riderLat: doublePrecision("rider_lat"),
   riderLng: doublePrecision("rider_lng"),
   assignedRiderId: uuid("assigned_rider_id"),
+  codCollectedAt: timestamp("cod_collected_at", { withTimezone: true }),
+  codCollectedAmountPaise: integer("cod_collected_amount_paise"),
+  codCollectedByRiderId: uuid("cod_collected_by_rider_id"),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
