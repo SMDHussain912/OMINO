@@ -77,11 +77,6 @@ export function createApiClient(options: ClientOptions) {
         method: "PATCH",
         body: JSON.stringify({ name }),
       }),
-    topupWallet: (amountPaise: number) =>
-      request<{ user: User }>("/wallet/topup", {
-        method: "POST",
-        body: JSON.stringify({ amountPaise }),
-      }),
     subscribePass: () =>
       request<{ user: User }>("/pass/subscribe", { method: "POST" }),
     serviceability: (pincode: string) =>
@@ -168,12 +163,12 @@ export function createApiClient(options: ClientOptions) {
       request<{ razorpayConfigured: boolean; keyId: string | null }>(
         "/payments/config",
       ),
-    createPaymentOrder: (amountPaise: number, receipt?: string) =>
+    createPaymentOrder: (amountPaise: number, receipt?: string, purpose: "order" | "wallet" = "order") =>
       request<{ id: string; amount: number; currency: string; keyId: string }>(
         "/payments/create-order",
         {
           method: "POST",
-          body: JSON.stringify({ amountPaise, receipt }),
+          body: JSON.stringify({ amountPaise, receipt, purpose }),
         },
       ),
     verifyPayment: (payload: {

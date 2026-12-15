@@ -31,7 +31,6 @@ import {
   riderLocationSchema,
   supportClaimInputSchema,
   updateProfileSchema,
-  walletTopupSchema,
   type Address,
   type AdminOrder,
   type Order,
@@ -59,6 +58,7 @@ import {
   sessions,
   supportClaims,
   users,
+  paymentIntents,
 } from "./db/schema";
 import {
   bestsellers,
@@ -75,6 +75,7 @@ import { hashValue, randomOtp, randomToken, verifyPassword } from "./lib/crypto"
 import { dispatchOtp } from "./lib/messaging";
 import {
   createRazorpayOrder,
+  fetchRazorpayPayment,
   razorpayCredentials,
   verifyRazorpaySignature,
   verifyRazorpayWebhook,
@@ -354,37 +355,52 @@ app.post("/payments/create-order", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
     amountPaise?: number;
     receipt?: string;
+    purpose?: "order" | "wallet";
   };
-  const amountPaise = Math.round(Number(body.amountPaise ?? 0));
-  if (amountPaise < 100) {
+  const amountPaise = Number(body.amountPaise ?? 0);
+  const purpose = body.purpose === "wallet" ? "wallet" : "order";
+  if (!Number.isSafeInteger(amountPaise) || amountPaise < 100 || (purpose === "wallet" && amountPaise > 1000000)) {
     return c.json({ error: "Invalid payment amount" }, 400);
   }
-  const order = await createRazorpayOrder(
-    amountPaise,
-    body.receipt ?? `omino_${user.id.slice(0, 8)}_${Date.now()}`,
-  );
-  return c.json(order);
+  const gatewayOrder = await createRazorpayOrder(amountPaise, body.receipt ?? `omino_${user.id.slice(0, 8)}_${Date.now()}`);
+  await db.insert(paymentIntents).values({
+    userId: user.id, gatewayOrderId: gatewayOrder.id, amountPaise: gatewayOrder.amount,
+    currency: gatewayOrder.currency, purpose, status: "created",
+  });
+  return c.json(gatewayOrder);
 });
 
 app.post("/payments/verify", async (c) => {
   const user = requireUser(c.get("user"));
   const body = paymentVerifySchema.parse(await c.req.json());
-  const verified = verifyRazorpaySignature(
-    body.razorpay_order_id,
-    body.razorpay_payment_id,
-    body.razorpay_signature,
-  );
-  if (!verified) {
+  if (!verifyRazorpaySignature(body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature)) {
     return c.json({ error: "Payment signature verification failed" }, 400);
   }
-  if (body.purpose === "wallet" && body.amountPaise && body.amountPaise >= 100) {
-    await db
-      .update(users)
-      .set({
-        walletBalancePaise: sql`${users.walletBalancePaise} + ${body.amountPaise}`,
-      })
-      .where(eq(users.id, user.id));
+  const [intent] = await db.select().from(paymentIntents).where(and(
+    eq(paymentIntents.gatewayOrderId, body.razorpay_order_id),
+    eq(paymentIntents.userId, user.id), eq(paymentIntents.purpose, "wallet"),
+  )).limit(1);
+  if (!intent) return c.json({ error: "Payment intent not found" }, 404);
+  if (intent.status === "paid") {
+    if (intent.gatewayPaymentId === body.razorpay_payment_id) return c.json({ ok: true, verified: true, alreadyProcessed: true });
+    return c.json({ error: "Payment intent has already been used" }, 409);
   }
+  if (intent.status !== "created" || intent.gatewayPaymentId) return c.json({ error: "Payment intent is not payable" }, 409);
+  const payment = await fetchRazorpayPayment(body.razorpay_payment_id);
+  if (payment.order_id !== intent.gatewayOrderId || payment.amount !== intent.amountPaise ||
+      payment.currency !== intent.currency || payment.status !== "captured" || payment.captured !== true) {
+    return c.json({ error: "Razorpay payment does not match this wallet top-up" }, 400);
+  }
+  await db.transaction(async (tx) => {
+    const claimed = await tx.update(paymentIntents).set({
+      status: "paid", gatewayPaymentId: payment.id, paidAt: new Date(),
+    }).where(and(eq(paymentIntents.id, intent.id), eq(paymentIntents.status, "created")))
+      .returning({ id: paymentIntents.id });
+    if (!claimed.length) throw Object.assign(new Error("Payment has already been processed"), { status: 409 });
+    await tx.update(users).set({
+      walletBalancePaise: sql`${users.walletBalancePaise} + ${intent.amountPaise}`,
+    }).where(eq(users.id, user.id));
+  });
   return c.json({ ok: true, verified: true });
 });
 
@@ -467,24 +483,8 @@ app.patch("/me", async (c) => {
 });
 
 app.post("/wallet/topup", async (c) => {
-  const user = requireUser(c.get("user"));
-  const body = walletTopupSchema.parse(await c.req.json());
-  const [updated] = await db
-    .update(users)
-    .set({
-      walletBalancePaise: sql`${users.walletBalancePaise} + ${body.amountPaise}`,
-    })
-    .where(eq(users.id, user.id))
-    .returning();
-  return c.json({
-    user: {
-      id: updated.id,
-      phone: updated.phone,
-      name: updated.name,
-      walletBalancePaise: updated.walletBalancePaise,
-      hasOminoPass: updated.hasOminoPass,
-    },
-  });
+  requireUser(c.get("user"));
+  return c.json({ error: "Wallet top-ups must use a verified Razorpay payment" }, 410);
 });
 
 app.post("/pass/subscribe", async (c) => {
@@ -841,22 +841,36 @@ app.post("/orders", async (c) => {
       };
     }
   }
+  let verifiedOrderPayment: { intentId: string; paymentId: string } | null = null;
   if (body.paymentMethod === "razorpay") {
-    if (
-      !body.gatewayOrderId ||
-      !body.gatewayPaymentId ||
-      !body.gatewaySignature ||
-      !verifyRazorpaySignature(
-        body.gatewayOrderId,
-        body.gatewayPaymentId,
-        body.gatewaySignature,
-      )
-    ) {
+    if (!body.gatewayOrderId || !body.gatewayPaymentId || !body.gatewaySignature ||
+        !verifyRazorpaySignature(body.gatewayOrderId, body.gatewayPaymentId, body.gatewaySignature)) {
       return c.json({ error: "Online payment verification failed" }, 400);
     }
+    const [intent] = await db.select().from(paymentIntents).where(and(
+      eq(paymentIntents.gatewayOrderId, body.gatewayOrderId),
+      eq(paymentIntents.userId, user.id), eq(paymentIntents.purpose, "order"),
+    )).limit(1);
+    if (!intent || intent.status !== "created" || intent.gatewayPaymentId) return c.json({ error: "Payment intent is invalid or already used" }, 409);
+    if (intent.amountPaise !== bill.grandTotalPaise || intent.currency !== "INR") {
+      return c.json({ error: "Paid amount does not match the server-calculated order total" }, 400);
+    }
+    const payment = await fetchRazorpayPayment(body.gatewayPaymentId);
+    if (payment.order_id !== intent.gatewayOrderId || payment.amount !== intent.amountPaise ||
+        payment.currency !== intent.currency || payment.status !== "captured" || payment.captured !== true) {
+      return c.json({ error: "Razorpay payment is not captured or does not match this order" }, 400);
+    }
+    verifiedOrderPayment = { intentId: intent.id, paymentId: payment.id };
   }
 
   const orderId = await db.transaction(async (tx) => {
+    if (verifiedOrderPayment) {
+      const claimed = await tx.update(paymentIntents).set({
+        status: "paid", gatewayPaymentId: verifiedOrderPayment.paymentId, paidAt: new Date(),
+      }).where(and(eq(paymentIntents.id, verifiedOrderPayment.intentId), eq(paymentIntents.status, "created")))
+        .returning({ id: paymentIntents.id });
+      if (!claimed.length) throw Object.assign(new Error("Payment has already been processed"), { status: 409 });
+    }
     if (body.paymentMethod === "wallet") {
       const deducted = await tx
         .update(users)
@@ -904,6 +918,10 @@ app.post("/orders", async (c) => {
         etaMinutes: area.etaMinutes,
       })
       .returning();
+
+    if (verifiedOrderPayment) {
+      await tx.update(paymentIntents).set({ orderId: order.id }).where(eq(paymentIntents.id, verifiedOrderPayment.intentId));
+    }
 
     for (const item of cart.items) {
       const updatedInventory = await tx

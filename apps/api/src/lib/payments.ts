@@ -81,3 +81,35 @@ export function verifyRazorpayWebhook(
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
+
+
+export type RazorpayPayment = {
+  id: string;
+  order_id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  captured: boolean;
+};
+
+export async function fetchRazorpayPayment(paymentId: string): Promise<RazorpayPayment> {
+  const { keyId, keySecret } = razorpayCredentials();
+  if (!keyId || !keySecret) {
+    throw Object.assign(new Error("Razorpay payment gateway is not configured"), { status: 503 });
+  }
+  const response = await fetch(
+    `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`,
+    {
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`,
+      },
+    },
+  );
+  const data = (await response.json().catch(() => ({}))) as Partial<RazorpayPayment> & {
+    error?: { description?: string };
+  };
+  if (!response.ok || !data.id) {
+    throw Object.assign(new Error(data.error?.description ?? "Unable to verify payment with Razorpay"), { status: 502 });
+  }
+  return data as RazorpayPayment;
+}

@@ -32,7 +32,7 @@ export const cartItemInputSchema = z.object({
 
 export const placeOrderSchema = z.object({
   addressId: z.string().uuid(),
-  paymentMethod: z.enum(["upi", "wallet", "card", "cod", "razorpay"]),
+  paymentMethod: z.enum(["wallet", "cod", "razorpay"]),
   couponCode: z.string().trim().max(24).optional(),
   tipPaise: z.number().int().min(0).max(50000).optional(),
   gatewayOrderId: z.string().trim().max(80).optional(),
