@@ -106,6 +106,7 @@ export default function AdminPage() {
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
 
   const [prodSearch, setProdSearch] = useState("");
+  const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
   const [showNewProd, setShowNewProd] = useState(false);
   const [newProd, setNewProd] = useState({
     name: "",
@@ -547,17 +548,27 @@ export default function AdminPage() {
     return list;
   }, [data?.categories]);
 
+  const inventorySummary = useMemo(() => {
+    const products = data?.products ?? [];
+    return {
+      total: products.length,
+      low: products.filter((product) => product.stock > 0 && product.stock <= 10).length,
+      out: products.filter((product) => product.stock <= 0).length,
+    };
+  }, [data?.products]);
+
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
-    const list = data?.products ?? [];
-    if (!q) return list;
-    return list.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
-        p.categoryName.toLowerCase().includes(q),
-    );
-  }, [data?.products, prodSearch]);
+    const list = (data?.products ?? []).filter((product) => {
+      if (stockFilter === "low" && !(product.stock > 0 && product.stock <= 10)) return false;
+      if (stockFilter === "out" && product.stock > 0) return false;
+      return !q ||
+        product.name.toLowerCase().includes(q) ||
+        product.brand.toLowerCase().includes(q) ||
+        product.categoryName.toLowerCase().includes(q);
+    });
+    return list;
+  }, [data?.products, prodSearch, stockFilter]);
 
   if (!adminToken) {
     return (
@@ -831,13 +842,25 @@ export default function AdminPage() {
         ) : tab === "products" ? (
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <input
-                type="search"
-                value={prodSearch}
-                onChange={(e) => setProdSearch(e.target.value)}
-                placeholder="Search products by name, brand, or category..."
-                className="w-full max-w-md rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm focus:border-[#0C831F] focus:outline-none"
-              />
+              <div className="flex w-full flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={prodSearch}
+                  onChange={(e) => setProdSearch(e.target.value)}
+                  placeholder="Search products by name, brand, or category..."
+                  className="w-full min-w-[220px] max-w-md flex-1 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm focus:border-[#0C831F] focus:outline-none"
+                />
+                <select
+                  value={stockFilter}
+                  onChange={(e) => setStockFilter(e.target.value as "all" | "low" | "out")}
+                  aria-label="Filter products by stock level"
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold"
+                >
+                  <option value="all">All stock</option>
+                  <option value="low">Low stock (1–10)</option>
+                  <option value="out">Out of stock</option>
+                </select>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1018,6 +1041,20 @@ export default function AdminPage() {
               </form>
             )}
 
+            <div className="grid gap-2 sm:grid-cols-3">
+              <button type="button" onClick={() => setStockFilter("all")} className={`rounded-xl border p-3 text-left ${stockFilter === "all" ? "border-[#0C831F] bg-[#ECFDF3]" : "border-[#E7ECF0] bg-white"}`}>
+                <div className="text-[10px] font-extrabold uppercase text-[#525C6A]">Total products</div>
+                <div className="mt-1 text-xl font-black text-[#14181F]">{inventorySummary.total}</div>
+              </button>
+              <button type="button" onClick={() => setStockFilter("low")} className={`rounded-xl border p-3 text-left ${stockFilter === "low" ? "border-amber-400 bg-amber-50" : "border-[#E7ECF0] bg-white"}`}>
+                <div className="text-[10px] font-extrabold uppercase text-amber-700">Low stock · 1–10</div>
+                <div className="mt-1 text-xl font-black text-amber-800">{inventorySummary.low}</div>
+              </button>
+              <button type="button" onClick={() => setStockFilter("out")} className={`rounded-xl border p-3 text-left ${stockFilter === "out" ? "border-red-400 bg-red-50" : "border-[#E7ECF0] bg-white"}`}>
+                <div className="text-[10px] font-extrabold uppercase text-red-700">Out of stock</div>
+                <div className="mt-1 text-xl font-black text-red-700">{inventorySummary.out}</div>
+              </button>
+            </div>
             <div className="space-y-2">
               {filteredProducts.map((p) => (
                 <div
