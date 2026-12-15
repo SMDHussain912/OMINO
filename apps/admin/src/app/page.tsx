@@ -646,7 +646,7 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+      <main className="omino-page-enter mx-auto max-w-7xl space-y-6 px-4 py-6">
         {error && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-700">
             {error}
@@ -668,7 +668,7 @@ export default function AdminPage() {
             ].map((kpi) => (
               <div
                 key={kpi.label}
-                className="rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                className="omino-interactive-card rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
               >
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[#525C6A]">
                   {kpi.label}
