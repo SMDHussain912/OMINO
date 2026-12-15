@@ -396,19 +396,20 @@ describe("OMINO API endpoints", () => {
     };
     assert.ok(overview.stats.totalProducts >= 1);
 
+    const targetStock = initialProductStock + 5;
     const stockPatch = await app.request(`/admin/products/${product.id}`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         "X-Admin-Key": "omino-admin-2026",
       },
-      body: JSON.stringify({ stock: 15 }),
+      body: JSON.stringify({ stock: targetStock }),
     });
     assert.equal(stockPatch.status, 200);
     const patchedProd = (await stockPatch.json()) as {
       product: { stock: number };
     };
-    assert.equal(patchedProd.product.stock, 15);
+    assert.equal(patchedProd.product.stock, targetStock);
 
     const movementOverview = await app.request("/admin/overview", {
       headers: { "X-Admin-Key": "omino-admin-2026" },
@@ -426,9 +427,9 @@ describe("OMINO API endpoints", () => {
     assert.ok(movementPayload.inventoryMovements.some((movement) =>
       movement.productId === product.id &&
       movement.movementType === "restock" &&
-      movement.quantityDelta === 15 - initialProductStock &&
+      movement.quantityDelta === targetStock - initialProductStock &&
       movement.quantityBefore === initialProductStock &&
-      movement.quantityAfter === 15
+      movement.quantityAfter === targetStock
     ));
 
     await assert.rejects(
