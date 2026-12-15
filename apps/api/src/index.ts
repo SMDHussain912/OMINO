@@ -2221,14 +2221,14 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
     const [rider] = await db
       .select()
       .from(riders)
-      .where(eq(riders.id, body.riderId))
+      .where(and(eq(riders.id, body.riderId), eq(riders.isActive, true)))
       .limit(1);
-    if (!rider) return c.json({ error: "Rider not found" }, 404);
+    if (!rider) return c.json({ error: "Active rider not found" }, 404);
   }
 
   await db
     .update(orders)
-    .set({ assignedRiderId: body.riderId })
+    .set({ assignedRiderId: body.riderId, ...(body.riderId && !order.statusOverride ? { statusOverride: "packing" } : {}) })
     .where(eq(orders.id, orderId));
 
   return c.json({ order: await serializeOrder(orderId) });
