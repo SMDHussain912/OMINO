@@ -77,7 +77,7 @@ export default function RiderPanelPage() {
     try {
       const k = window.sessionStorage.getItem("omino_rider_token");
       if (k) {
-        setSavedKey(k);
+        setSavedToken(k);
         
         loadOrders(k);
       }
@@ -280,7 +280,13 @@ export default function RiderPanelPage() {
                 try {
                   window.sessionStorage.removeItem("omino_rider_token");
                 } catch {}
-                setSavedKey(null);
+                if (savedToken) {
+                  void fetch(`${API_URL}/rider/auth/logout`, {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${savedToken}` },
+                  });
+                }
+                setSavedToken(null);
               }}
               className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-bold"
             >
