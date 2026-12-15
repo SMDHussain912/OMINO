@@ -104,7 +104,10 @@ app.use(
   "*",
   cors({
     origin: (origin) => {
-      if (!allowedOrigins || allowedOrigins.length === 0) return origin || "*";
+      if (!origin) return process.env.NODE_ENV === "production" ? "" : "*";
+      if (!allowedOrigins || allowedOrigins.length === 0) {
+        return process.env.NODE_ENV === "production" ? "" : origin;
+      }
       return allowedOrigins.includes(origin) ? origin : "";
     },
     allowHeaders: [
@@ -355,64 +358,19 @@ app.post("/auth/otp/request", async (c) => {
   return c.json(payload);
 });
 
-app.get("/payments/config", (c) => {
-  const { keyId, configured } = razorpayCredentials();
-  return c.json({ razorpayConfigured: configured, keyId });
-});
+app.get("/payments/config", (c) => c.json({
+  availableMethods: ["cod"],
+  onlinePaymentsEnabled: false,
+  message: "Cash on Delivery is currently the only payment option.",
+}));
 
-app.post("/payments/create-order", async (c) => {
-  const user = requireUser(c.get("user"));
-  const body = (await c.req.json().catch(() => ({}))) as {
-    amountPaise?: number;
-    receipt?: string;
-    purpose?: "order" | "wallet";
-  };
-  const amountPaise = Number(body.amountPaise ?? 0);
-  const purpose = body.purpose === "wallet" ? "wallet" : "order";
-  if (!Number.isSafeInteger(amountPaise) || amountPaise < 100 || (purpose === "wallet" && amountPaise > 1000000)) {
-    return c.json({ error: "Invalid payment amount" }, 400);
-  }
-  const gatewayOrder = await createRazorpayOrder(amountPaise, body.receipt ?? `omino_${user.id.slice(0, 8)}_${Date.now()}`);
-  await db.insert(paymentIntents).values({
-    userId: user.id, gatewayOrderId: gatewayOrder.id, amountPaise: gatewayOrder.amount,
-    currency: gatewayOrder.currency, purpose, status: "created",
-  });
-  return c.json(gatewayOrder);
-});
+app.post("/payments/create-order", (c) =>
+  c.json({ error: "Online payments are temporarily disabled. Choose Cash on Delivery." }, 410),
+);
 
-app.post("/payments/verify", async (c) => {
-  const user = requireUser(c.get("user"));
-  const body = paymentVerifySchema.parse(await c.req.json());
-  if (!verifyRazorpaySignature(body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature)) {
-    return c.json({ error: "Payment signature verification failed" }, 400);
-  }
-  const [intent] = await db.select().from(paymentIntents).where(and(
-    eq(paymentIntents.gatewayOrderId, body.razorpay_order_id),
-    eq(paymentIntents.userId, user.id), eq(paymentIntents.purpose, "wallet"),
-  )).limit(1);
-  if (!intent) return c.json({ error: "Payment intent not found" }, 404);
-  if (intent.status === "paid") {
-    if (intent.gatewayPaymentId === body.razorpay_payment_id) return c.json({ ok: true, verified: true, alreadyProcessed: true });
-    return c.json({ error: "Payment intent has already been used" }, 409);
-  }
-  if (intent.status !== "created" || intent.gatewayPaymentId) return c.json({ error: "Payment intent is not payable" }, 409);
-  const payment = await fetchRazorpayPayment(body.razorpay_payment_id);
-  if (payment.order_id !== intent.gatewayOrderId || payment.amount !== intent.amountPaise ||
-      payment.currency !== intent.currency || payment.status !== "captured" || payment.captured !== true) {
-    return c.json({ error: "Razorpay payment does not match this wallet top-up" }, 400);
-  }
-  await db.transaction(async (tx) => {
-    const claimed = await tx.update(paymentIntents).set({
-      status: "paid", gatewayPaymentId: payment.id, paidAt: new Date(),
-    }).where(and(eq(paymentIntents.id, intent.id), eq(paymentIntents.status, "created")))
-      .returning({ id: paymentIntents.id });
-    if (!claimed.length) throw Object.assign(new Error("Payment has already been processed"), { status: 409 });
-    await tx.update(users).set({
-      walletBalancePaise: sql`${users.walletBalancePaise} + ${intent.amountPaise}`,
-    }).where(eq(users.id, user.id));
-  });
-  return c.json({ ok: true, verified: true });
-});
+app.post("/payments/verify", (c) =>
+  c.json({ error: "Online payments are temporarily disabled." }, 410),
+);
 
 app.post("/payments/webhook", async (c) => {
   const rawBody = await c.req.text();
@@ -1103,6 +1061,9 @@ app.delete("/addresses/:id", async (c) => {
 app.post("/orders", async (c) => {
   const user = requireUser(c.get("user"));
   const body = placeOrderSchema.parse(await c.req.json());
+  if (body.paymentMethod !== "cod") {
+    return c.json({ error: "Only Cash on Delivery is available right now." }, 400);
+  }
   const [address] = await db
     .select()
     .from(addresses)
@@ -1583,9 +1544,10 @@ async function requireAdmin(c: { req: { header: (name: string) => string | undef
     }
   }
 
-  const expected =
-    process.env.ADMIN_KEY ??
-    (process.env.NODE_ENV === "production" ? undefined : "omino-admin-2026");
+  if (process.env.NODE_ENV === "production") {
+    throw Object.assign(new Error("Admin session required"), { status: 401 });
+  }
+  const expected = process.env.ADMIN_KEY ?? "omino-admin-2026";
   const provided = c.req.header("x-admin-key");
   if (!safeKeyMatch(provided, expected)) {
     throw Object.assign(new Error("Unauthorized admin access"), { status: 401 });
