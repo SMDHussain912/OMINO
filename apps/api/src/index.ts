@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
-import { and, desc, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
@@ -1635,6 +1635,74 @@ app.post("/admin/auth/logout", async (c) => {
 app.get("/admin/auth/me", async (c) => {
   const admin = await requireAdmin(c);
   return c.json({ admin });
+});
+
+app.get("/admin/inventory/movements", async (c) => {
+  await requireAdmin(c);
+  const fromValue = c.req.query("from");
+  const toValue = c.req.query("to");
+  const type = c.req.query("type") ?? "all";
+  const search = c.req.query("search")?.trim();
+  const allowedTypes = new Set(["all", "restock", "adjustment", "sale", "return"]);
+  if (!allowedTypes.has(type)) return c.json({ error: "Invalid movement type" }, 400);
+
+  const conditions = [];
+  if (fromValue) {
+    const from = new Date(`${fromValue}T00:00:00.000Z`);
+    if (Number.isNaN(from.getTime())) return c.json({ error: "Invalid from date" }, 400);
+    conditions.push(gte(inventoryMovements.createdAt, from));
+  }
+  if (toValue) {
+    const to = new Date(`${toValue}T23:59:59.999Z`);
+    if (Number.isNaN(to.getTime())) return c.json({ error: "Invalid to date" }, 400);
+    conditions.push(lte(inventoryMovements.createdAt, to));
+  }
+  if (type !== "all") conditions.push(eq(inventoryMovements.movementType, type));
+  if (search) {
+    const pattern = `%${search.replace(/[\\%_]/g, "\\app.get("/admin/overview", async (c) => {")}%`;
+    conditions.push(or(
+      ilike(products.name, pattern),
+      ilike(inventoryMovements.reason, pattern),
+      ilike(inventoryMovements.actorLabel, pattern),
+    )!);
+  }
+
+  const where = conditions.length ? and(...conditions) : undefined;
+  const parsedLimit = Number(c.req.query("limit") ?? 100);
+  const parsedOffset = Number(c.req.query("offset") ?? 0);
+  const limit = Number.isFinite(parsedLimit) ? Math.min(500, Math.max(1, Math.floor(parsedLimit))) : 100;
+  const offset = Number.isFinite(parsedOffset) ? Math.max(0, Math.floor(parsedOffset)) : 0;
+
+  const [rows, countRows] = await Promise.all([
+    db.select({
+      id: inventoryMovements.id,
+      productId: inventoryMovements.productId,
+      productName: products.name,
+      movementType: inventoryMovements.movementType,
+      quantityDelta: inventoryMovements.quantityDelta,
+      quantityBefore: inventoryMovements.quantityBefore,
+      quantityAfter: inventoryMovements.quantityAfter,
+      reason: inventoryMovements.reason,
+      actorLabel: inventoryMovements.actorLabel,
+      createdAt: inventoryMovements.createdAt,
+    }).from(inventoryMovements)
+      .innerJoin(products, eq(inventoryMovements.productId, products.id))
+      .where(where)
+      .orderBy(desc(inventoryMovements.createdAt))
+      .limit(limit)
+      .offset(offset),
+    db.select({ total: sql<number>`count(*)::int` })
+      .from(inventoryMovements)
+      .innerJoin(products, eq(inventoryMovements.productId, products.id))
+      .where(where),
+  ]);
+
+  return c.json({
+    movements: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+    total: countRows[0]?.total ?? 0,
+    limit,
+    offset,
+  });
 });
 
 app.get("/admin/overview", async (c) => {
