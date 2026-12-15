@@ -23,7 +23,7 @@ export default function RiderApp() {
     setOrders(data.orders ?? []);
   }, []);
 
-  useEffect(() => { if (token) refreshOrders(token).catch(e => setError(e.message)); }, [token, refreshOrders]);
+  useEffect(() => { if (token) refreshOrders(token).catch(e => setError(e instanceof Error ? e.message : "Unable to refresh orders")); }, [token, refreshOrders]);
 
   async function requestOtp() {
     setBusy(true); setError("");
