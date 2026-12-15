@@ -331,9 +331,11 @@ app.post("/auth/otp/request", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`otp-req:${ip}`, 6, 60_000);
   const body = otpRequestSchema.parse(await c.req.json());
+  const normalizedPhone = normalizeIndianPhone(body.phone);
+  checkRateLimit(`otp-req-phone:${normalizedPhone}`, 3, 15 * 60_000);
   const code = randomOtp();
   await db.insert(otpChallenges).values({
-    phone: body.phone,
+    phone: normalizedPhone,
     codeHash: hashValue(code),
     expiresAt: new Date(Date.now() + 5 * 60_000),
   });
@@ -695,6 +697,7 @@ app.post("/auth/otp/verify", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`otp-ver:${ip}`, 10, 60_000);
   const body = otpVerifySchema.parse(await c.req.json());
+  checkRateLimit(`otp-ver-phone:${normalizeIndianPhone(body.phone)}`, 5, 5 * 60_000);
   const [challenge] = await db
     .select()
     .from(otpChallenges)
@@ -2053,6 +2056,8 @@ app.post("/rider/auth/verify-otp", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`rider-otp-ver:${ip}`, 8, 60_000);
   const payload = await c.req.json().catch(() => ({})) as { phone?: string; code?: string };
+  const requestedPhone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
+  checkRateLimit(`rider-otp-ver-phone:${requestedPhone}`, 5, 5 * 60_000);
   const phone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
   const code = typeof payload.code === "string" ? payload.code.trim() : "";
   if (!/^[6-9]\d{9}$/.test(phone) || !/^\d{6}$/.test(code)) {
