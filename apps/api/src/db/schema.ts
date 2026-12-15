@@ -77,6 +77,7 @@ export const products = pgTable("products", {
   emoji: text("emoji").notNull(),
   tint: text("tint").notNull(),
   imageDataUrl: text("image_data_url"),
+  imageDriveFileId: text("image_drive_file_id"),
   pricePaise: integer("price_paise").notNull(),
   mrpPaise: integer("mrp_paise").notNull(),
   categoryId: uuid("category_id")
