@@ -1141,47 +1141,8 @@ app.post("/orders", async (c) => {
       };
     }
   }
-  let verifiedOrderPayment: { intentId: string; paymentId: string } | null = null;
-  if (body.paymentMethod === "razorpay") {
-    if (!body.gatewayOrderId || !body.gatewayPaymentId || !body.gatewaySignature ||
-        !verifyRazorpaySignature(body.gatewayOrderId, body.gatewayPaymentId, body.gatewaySignature)) {
-      return c.json({ error: "Online payment verification failed" }, 400);
-    }
-    const [intent] = await db.select().from(paymentIntents).where(and(
-      eq(paymentIntents.gatewayOrderId, body.gatewayOrderId),
-      eq(paymentIntents.userId, user.id), eq(paymentIntents.purpose, "order"),
-    )).limit(1);
-    if (!intent || !["created", "paid"].includes(intent.status) ||
-        (intent.status === "paid" && intent.gatewayPaymentId !== body.gatewayPaymentId)) {
-      return c.json({ error: "Payment intent is invalid or already used" }, 409);
-    }
-    if (intent.amountPaise !== bill.grandTotalPaise || intent.currency !== "INR") {
-      return c.json({ error: "Paid amount does not match the server-calculated order total" }, 400);
-    }
-    const payment = await fetchRazorpayPayment(body.gatewayPaymentId);
-    if (payment.order_id !== intent.gatewayOrderId || payment.amount !== intent.amountPaise ||
-        payment.currency !== intent.currency || payment.status !== "captured" || payment.captured !== true) {
-      return c.json({ error: "Razorpay payment is not captured or does not match this order" }, 400);
-    }
-    verifiedOrderPayment = { intentId: intent.id, paymentId: payment.id };
-  }
-
   const orderId = await db.transaction(async (tx) => {
-    if (verifiedOrderPayment) {
-      const claimed = await tx.update(paymentIntents).set({
-        status: "paid", gatewayPaymentId: verifiedOrderPayment.paymentId, paidAt: new Date(),
-      }).where(and(eq(paymentIntents.id, verifiedOrderPayment.intentId), eq(paymentIntents.status, "created")))
-        .returning({ id: paymentIntents.id });
-      if (!claimed.length) {
-        const [existing] = await tx.select({
-          status: paymentIntents.status,
-          gatewayPaymentId: paymentIntents.gatewayPaymentId,
-        }).from(paymentIntents).where(eq(paymentIntents.id, verifiedOrderPayment.intentId)).limit(1);
-        if (existing?.status !== "paid" || existing.gatewayPaymentId !== verifiedOrderPayment.paymentId) {
-          throw Object.assign(new Error("Payment has already been processed"), { status: 409 });
-        }
-      }
-    }
+
     if (body.paymentMethod === "wallet") {
       const deducted = await tx
         .update(users)
