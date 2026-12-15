@@ -1417,10 +1417,12 @@ app.post("/orders/:id/cancel", async (c) => {
       .from(orderItems)
       .where(eq(orderItems.orderId, row.id));
     for (const item of items) {
-      await tx
-        .update(inventory)
-        .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
-        .where(eq(inventory.productId, item.productId));
+      await tx.insert(inventory)
+        .values({ productId: item.productId, quantity: item.quantity })
+        .onConflictDoUpdate({
+          target: inventory.productId,
+          set: { quantity: sql`${inventory.quantity} + ${item.quantity}` },
+        });
     }
 
     if (verifiedPaymentIntentId) {
@@ -1980,9 +1982,12 @@ app.patch("/admin/orders/:id/status", async (c) => {
 
       const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
       for (const item of items) {
-        await tx.update(inventory)
-          .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
-          .where(eq(inventory.productId, item.productId));
+        await tx.insert(inventory)
+          .values({ productId: item.productId, quantity: item.quantity })
+          .onConflictDoUpdate({
+            target: inventory.productId,
+            set: { quantity: sql`${inventory.quantity} + ${item.quantity}` },
+          });
       }
 
       if (row.paymentMethod !== "cod") {
