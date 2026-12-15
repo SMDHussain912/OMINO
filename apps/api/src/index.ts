@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
-import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
@@ -544,7 +544,7 @@ app.get("/admin/payments/refunds", async (c) => {
     .innerJoin(users, eq(paymentIntents.userId, users.id))
     .where(or(
       eq(paymentIntents.status, "wallet_credited"),
-      isNull(paymentIntents.gatewayRefundId) === false,
+      isNotNull(paymentIntents.gatewayRefundId),
     ))
     .orderBy(desc(paymentIntents.createdAt))
     .limit(200);
