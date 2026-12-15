@@ -169,6 +169,27 @@ describe("OMINO API endpoints", () => {
       cart: { id: string };
     };
 
+    const paymentConfig = await (await app.request("/payments/config")).json() as {
+      availableMethods: string[];
+      onlinePaymentsEnabled: boolean;
+    };
+    assert.deepEqual(paymentConfig.availableMethods, ["cod"]);
+    assert.equal(paymentConfig.onlinePaymentsEnabled, false);
+
+    const disabledGatewayOrder = await app.request("/payments/create-order", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ amountPaise: 5000 }),
+    });
+    assert.equal(disabledGatewayOrder.status, 410);
+
+    const disabledGatewayVerify = await app.request("/payments/verify", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(disabledGatewayVerify.status, 410);
+
     const queryTokenRes = await app.request(`/me?token=${encodeURIComponent(session.token)}`);
     assert.equal(queryTokenRes.status, 401);
 
@@ -297,7 +318,7 @@ describe("OMINO API endpoints", () => {
         Authorization: `Bearer ${session.token}`,
         "X-Cart-Id": session.cart.id,
       },
-      body: JSON.stringify({ addressId: address.id, paymentMethod: "wallet" }),
+      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
     });
     assert.equal(orderRes.status, 200);
     const { order } = (await orderRes.json()) as {
@@ -312,7 +333,7 @@ describe("OMINO API endpoints", () => {
       };
     };
     assert.ok(order.id);
-    assert.equal(order.paymentStatus, "paid");
+    assert.equal(order.paymentStatus, "pending");
     assert.ok(order.tracking);
     assert.ok(order.tracking.progressPercent >= 14);
     assert.ok(order.tracking.rider.name.length > 0);
@@ -334,7 +355,7 @@ describe("OMINO API endpoints", () => {
       order: { status: string; paymentStatus: string };
     };
     assert.equal(cancelled.order.status, "cancelled");
-    assert.equal(cancelled.order.paymentStatus, "refunded");
+    assert.equal(cancelled.order.paymentStatus, "pending");
 
     const restoredProduct = await app.request(`/products/${product.id}`);
     assert.equal(restoredProduct.status, 200);
