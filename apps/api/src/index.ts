@@ -712,14 +712,19 @@ app.post("/auth/otp/verify", async (c) => {
     return c.json({ error: "Invalid or expired OTP" }, 401);
   }
 
-  await db
+  const [consumedChallenge] = await db
     .update(otpChallenges)
     .set({ consumedAt: new Date() })
-    .where(eq(otpChallenges.id, challenge.id));
+    .where(and(eq(otpChallenges.id, challenge.id), isNull(otpChallenges.consumedAt)))
+    .returning({ id: otpChallenges.id });
+  if (!consumedChallenge) {
+    return c.json({ error: "Invalid or expired OTP" }, 401);
+  }
 
-  let [user] = await db.select().from(users).where(eq(users.phone, body.phone)).limit(1);
+  const normalizedPhone = normalizeIndianPhone(body.phone);
+  let [user] = await db.select().from(users).where(eq(users.phone, normalizedPhone)).limit(1);
   if (!user) {
-    [user] = await db.insert(users).values({ phone: body.phone }).returning();
+    [user] = await db.insert(users).values({ phone: normalizedPhone }).returning();
   }
 
   const token = randomToken();
