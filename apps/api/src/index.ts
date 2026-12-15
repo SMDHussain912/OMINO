@@ -267,28 +267,33 @@ function toAddress(row: typeof addresses.$inferSelect): Address {
 async function serializeOrder(orderId: string): Promise<Order | null> {
   const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!order) return null;
-  const [address] = await db
-    .select()
-    .from(addresses)
-    .where(eq(addresses.id, order.addressId))
-    .limit(1);
-  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, order.id));
-  let assignedRider: { name: string; phone: string; vehicle: string; rating: string } | null = null;
-  if (order.assignedRiderId) {
-    const [r] = await db
+  // These records are independent once the order is loaded. Fetch them
+  // together so order serialization does not add avoidable database latency.
+  const [addressRows, items, riderRows] = await Promise.all([
+    db
       .select()
-      .from(riders)
-      .where(eq(riders.id, order.assignedRiderId))
-      .limit(1);
-    if (r) {
-      assignedRider = {
-        name: r.name,
-        phone: r.phone,
-        vehicle: r.vehicle,
-        rating: r.rating,
-      };
-    }
-  }
+      .from(addresses)
+      .where(eq(addresses.id, order.addressId))
+      .limit(1),
+    db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
+    order.assignedRiderId
+      ? db
+          .select()
+          .from(riders)
+          .where(eq(riders.id, order.assignedRiderId))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+  const address = addressRows[0];
+  const rider = riderRows[0];
+  const assignedRider = rider
+    ? {
+        name: rider.name,
+        phone: rider.phone,
+        vehicle: rider.vehicle,
+        rating: rider.rating,
+      }
+    : null;
   const status = statusFromAge(
     order.createdAt,
     new Date(),
