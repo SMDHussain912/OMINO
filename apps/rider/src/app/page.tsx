@@ -10,8 +10,11 @@ import {
 } from "@/lib/sound";
 
 export default function RiderPanelPage() {
-  const [riderKey, setRiderKey] = useState("");
-  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [savedToken, setSavedToken] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
   const [gpsActive, setGpsActive] = useState(false);
   const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
@@ -30,18 +33,18 @@ export default function RiderPanelPage() {
     }, 2800);
   }, []);
 
-  const loadOrders = useCallback(async (keyOverride?: string) => {
-    const key = keyOverride ?? savedKey;
-    if (!key) return;
+  const loadOrders = useCallback(async (tokenOverride?: string) => {
+    const token = tokenOverride ?? savedToken;
+    if (!token) return;
     setLoading(true);
     setError(null);
     try {
       const [res, reqRes] = await Promise.all([
         fetch(`${API_URL}/rider/orders`, {
-          headers: { "X-Rider-Key": key },
+          headers: { Authorization: `Bearer ${token}` },
         }),
         fetch(`${API_URL}/rider/requests`, {
-          headers: { "X-Rider-Key": key },
+          headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
       const json = await res.json().catch(() => ({}));
@@ -68,14 +71,14 @@ export default function RiderPanelPage() {
     } finally {
       setLoading(false);
     }
-  }, [savedKey]);
+  }, [savedToken]);
 
   useEffect(() => {
     try {
-      const k = window.sessionStorage.getItem("omino_rider_key");
+      const k = window.sessionStorage.getItem("omino_rider_token");
       if (k) {
         setSavedKey(k);
-        setRiderKey(k);
+        
         loadOrders(k);
       }
     } catch {
@@ -84,32 +87,68 @@ export default function RiderPanelPage() {
   }, [loadOrders]);
 
   useEffect(() => {
-    if (!savedKey || !online) return;
+    if (!savedToken || !online) return;
     const timer = setInterval(() => loadOrders(), 5000);
     return () => clearInterval(timer);
-  }, [savedKey, online, loadOrders]);
+  }, [savedToken, online, loadOrders]);
 
-  function handleLogin(key: string) {
-    const clean = key.trim();
-    if (!clean) return;
-    try {
-      window.sessionStorage.setItem("omino_rider_key", clean);
-    } catch {
-      // ignore
+  async function requestOtp() {
+    const cleanPhone = phone.replace(/\\D/g, "").slice(-10);
+    if (!/^[6-9]\\d{9}$/.test(cleanPhone)) {
+      setError("Enter a valid 10-digit Indian mobile number");
+      return;
     }
-    void requestNotificationPermission();
-    setSavedKey(clean);
-    loadOrders(clean);
+    setLoginLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_URL}/rider/auth/request-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: cleanPhone }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Unable to send OTP");
+      setPhone(cleanPhone);
+      setOtpSent(true);
+      if (json.devOtp) setOtp(json.devOtp);
+      notify("OTP sent to your registered mobile number");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to send OTP");
+    } finally {
+      setLoginLoading(false);
+    }
+  }
+
+  async function verifyOtp() {
+    setLoginLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_URL}/rider/auth/verify-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, code: otp }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.token) throw new Error(json.error ?? "Invalid OTP");
+      window.sessionStorage.setItem("omino_rider_token", json.token);
+      setSavedToken(json.token);
+      void requestNotificationPermission();
+      await loadOrders(json.token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to verify OTP");
+    } finally {
+      setLoginLoading(false);
+    }
   }
 
   const pushGps = useCallback(
     async (orderId: string, lat: number, lng: number) => {
-      if (!savedKey) return;
+      if (!savedToken) return;
       const res = await fetch(`${API_URL}/rider/orders/${orderId}/location`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Rider-Key": savedKey,
+          Authorization: `Bearer ${savedToken}`,
         },
         body: JSON.stringify({ lat, lng }),
       });
@@ -118,16 +157,16 @@ export default function RiderPanelPage() {
         notify(`📡 GPS broadcast (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
       }
     },
-    [savedKey, notify],
+    [savedToken, notify],
   );
 
   async function updateStatus(orderId: string, status: string) {
-    if (!savedKey) return;
+    if (!savedToken) return;
     const res = await fetch(`${API_URL}/rider/orders/${orderId}/status`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        "X-Rider-Key": savedKey,
+        Authorization: `Bearer ${savedToken}`,
       },
       body: JSON.stringify({ status }),
     });
@@ -148,7 +187,7 @@ export default function RiderPanelPage() {
   const earningsPaise = completedCount * 4000;
 
   useEffect(() => {
-    if (!gpsActive || !savedKey || activeDeliveries.length === 0) return;
+    if (!gpsActive || !savedToken || activeDeliveries.length === 0) return;
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
       return;
     }
@@ -163,9 +202,9 @@ export default function RiderPanelPage() {
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [gpsActive, savedKey, activeDeliveries, pushGps]);
+  }, [gpsActive, savedToken, activeDeliveries, pushGps]);
 
-  if (!savedKey) {
+  if (!savedToken) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
         <div className="w-full max-w-md rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-lg">
@@ -177,32 +216,32 @@ export default function RiderPanelPage() {
               Delivery App
             </span>
           </div>
-          <h1 className="mt-4 text-xl font-extrabold text-[#14181F]">
-            Delivery Partner Login
-          </h1>
+          <h1 className="mt-4 text-xl font-extrabold text-[#14181F]">Delivery Partner Login</h1>
           <p className="mt-1 text-xs text-[#525C6A]">
-            View active crate pickups, navigate to customers, and mark deliveries complete.
+            Sign in using the mobile number registered by your OMINO administrator.
           </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleLogin(riderKey);
-            }}
-            className="mt-4 space-y-3"
-          >
+          <form onSubmit={(e) => { e.preventDefault(); void (otpSent ? verifyOtp() : requestOtp()); }} className="mt-4 space-y-3">
             <input
-              type="password"
-              value={riderKey}
-              onChange={(e) => setRiderKey(e.target.value)}
-              placeholder="Enter Rider Key"
+              type="tel" inputMode="numeric" autoComplete="tel" value={phone}
+              onChange={(e) => setPhone(e.target.value.replace(/\\D/g, "").slice(0, 10))}
+              placeholder="Registered 10-digit mobile number" disabled={otpSent}
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
             />
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-[#0C831F] py-2.5 text-sm font-extrabold text-white"
-            >
-              Go Online
+            {otpSent && (
+              <input
+                type="text" inputMode="numeric" autoComplete="one-time-code" value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\\D/g, "").slice(0, 6))}
+                placeholder="Enter 6-digit OTP"
+                className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+              />
+            )}
+            {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
+            <button type="submit" disabled={loginLoading || (otpSent && otp.length !== 6)}
+              className="w-full rounded-xl bg-[#0C831F] py-2.5 text-sm font-extrabold text-white disabled:opacity-50">
+              {loginLoading ? "Please wait..." : otpSent ? "Verify OTP & Go Online" : "Send Login OTP"}
             </button>
+            {otpSent && <button type="button" onClick={() => { setOtpSent(false); setOtp(""); setError(null); }}
+              className="w-full py-2 text-xs font-bold text-[#525C6A]">Change mobile number</button>}
           </form>
         </div>
       </div>
@@ -239,7 +278,7 @@ export default function RiderPanelPage() {
               type="button"
               onClick={() => {
                 try {
-                  window.sessionStorage.removeItem("omino_rider_key");
+                  window.sessionStorage.removeItem("omino_rider_token");
                 } catch {}
                 setSavedKey(null);
               }}
@@ -356,14 +395,14 @@ export default function RiderPanelPage() {
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!savedKey) return;
+                          if (!savedToken) return;
                           const r = await fetch(
                             `${API_URL}/rider/requests/${req.id}/accept`,
                             {
                               method: "PATCH",
                               headers: {
                                 "Content-Type": "application/json",
-                                "X-Rider-Key": savedKey,
+                                Authorization: `Bearer ${savedToken}`,
                               },
                               body: JSON.stringify({}),
                             },
@@ -382,12 +421,12 @@ export default function RiderPanelPage() {
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!savedKey) return;
+                          if (!savedToken) return;
                           const r = await fetch(
                             `${API_URL}/rider/requests/${req.id}/complete`,
                             {
                               method: "PATCH",
-                              headers: { "X-Rider-Key": savedKey },
+                              headers: { Authorization: `Bearer ${savedToken}` },
                             },
                           );
                           if (r.ok) {
