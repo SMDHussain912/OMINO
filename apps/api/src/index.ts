@@ -79,6 +79,7 @@ import { dispatchOtp } from "./lib/messaging";
 import {
   createRazorpayOrder,
   fetchRazorpayPayment,
+  fetchRazorpayRefund,
   razorpayCredentials,
   verifyRazorpaySignature,
   verifyRazorpayWebhook,
@@ -419,14 +420,23 @@ app.post("/payments/webhook", async (c) => {
 
   let payload: {
     event?: string;
-    payload?: { payment?: { entity?: {
-      id?: string;
-      order_id?: string;
-      amount?: number;
-      currency?: string;
-      status?: string;
-      captured?: boolean;
-    } } };
+    payload?: {
+      payment?: { entity?: {
+        id?: string;
+        order_id?: string;
+        amount?: number;
+        currency?: string;
+        status?: string;
+        captured?: boolean;
+      } };
+      refund?: { entity?: {
+        id?: string;
+        payment_id?: string;
+        amount?: number;
+        currency?: string;
+        status?: string;
+      } };
+    };
   };
   try {
     payload = JSON.parse(rawBody);
@@ -436,6 +446,7 @@ app.post("/payments/webhook", async (c) => {
 
   const eventId = c.req.header("x-razorpay-event-id");
   const payment = payload.payload?.payment?.entity;
+  const refund = payload.payload?.refund?.entity;
   if (!eventId || !payload.event) {
     return c.json({ error: "Missing Razorpay event ID or type" }, 400);
   }
@@ -478,10 +489,33 @@ app.post("/payments/webhook", async (c) => {
     }
   }
 
+  if (["refund.created", "refund.processed", "refund.failed"].includes(payload.event) &&
+      refund?.id && refund.payment_id && Number.isSafeInteger(refund.amount)) {
+    const [intent] = await db.select().from(paymentIntents)
+      .where(eq(paymentIntents.gatewayPaymentId, refund.payment_id)).limit(1);
+    if (intent && intent.purpose === "order" &&
+        (refund.currency ?? intent.currency) === intent.currency &&
+        refund.amount! > 0 && refund.amount! <= intent.amountPaise) {
+      const providerStatus = payload.event === "refund.processed"
+        ? "processed"
+        : payload.event === "refund.failed"
+          ? "failed"
+          : "pending";
+      const now = new Date();
+      await db.update(paymentIntents).set({
+        gatewayRefundId: refund.id,
+        gatewayRefundStatus: providerStatus,
+        gatewayRefundAmountPaise: refund.amount!,
+        gatewayRefundUpdatedAt: now,
+        ...(providerStatus === "processed" ? { status: "refunded", refundedAt: now } : {}),
+      }).where(eq(paymentIntents.id, intent.id));
+    }
+  }
+
   await db.insert(paymentWebhookEvents).values({
     gatewayEventId: eventId,
     eventType: payload.event,
-  });
+  }).onConflictDoNothing({ target: paymentWebhookEvents.gatewayEventId });
   return c.json({ ok: true });
 });
 
@@ -1102,7 +1136,7 @@ app.post("/orders/:id/cancel", async (c) => {
   }
 
   // Razorpay orders must have a provider-confirmed captured payment before
-  // cancellation can issue the OMINO Wallet credit.
+  // cancellation can issue the OMINO Wallet credit. This is not a Razorpay refund.
   let verifiedPaymentIntentId: string | null = null;
   if (row.paymentMethod === "razorpay") {
     const [intent] = await db
@@ -1153,16 +1187,16 @@ app.post("/orders/:id/cancel", async (c) => {
     }
 
     if (verifiedPaymentIntentId) {
-      const refunded = await tx
+      const walletCredit = await tx
         .update(paymentIntents)
-        .set({ status: "refunded", refundedAt: new Date() })
+        .set({ status: "wallet_credited", walletCreditedAt: new Date() })
         .where(and(
           eq(paymentIntents.id, verifiedPaymentIntentId),
           eq(paymentIntents.status, "paid"),
         ))
         .returning({ id: paymentIntents.id });
-      if (!refunded.length) {
-        throw Object.assign(new Error("Payment refund was already processed or is no longer eligible"), {
+      if (!walletCredit.length) {
+        throw Object.assign(new Error("Payment return was already processed or is no longer eligible"), {
           status: 409,
         });
       }
