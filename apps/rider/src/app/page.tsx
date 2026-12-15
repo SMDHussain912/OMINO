@@ -162,7 +162,7 @@ export default function RiderPanelPage() {
     [savedToken, notify],
   );
 
-  async function updateStatus(orderId: string, status: string) {
+  async function updateStatus(orderId: string, status: string, cashCollected = false) {
     if (!savedToken) return;
     const res = await fetch(`${API_URL}/rider/orders/${orderId}/status`, {
       method: "PATCH",
@@ -170,7 +170,7 @@ export default function RiderPanelPage() {
         "Content-Type": "application/json",
         Authorization: `Bearer ${savedToken}`,
       },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(cashCollected ? { cashCollected: true } : {}) }),
     });
     if (res.ok) {
       notify(`Order #${orderId.slice(0, 8)} → ${status.replaceAll("_", " ")}`);
@@ -556,10 +556,14 @@ export default function RiderPanelPage() {
                     )}
                     <button
                       type="button"
-                      onClick={() => updateStatus(order.id, "delivered")}
+                      onClick={() => {
+                        const amount = order.bill.grandTotalPaise;
+                        const confirmed = order.paymentMethod !== "cod" || window.confirm(`Confirm you received ₹${(amount / 100).toFixed(2)} in cash from the customer? This records the full COD collection.`);
+                        if (confirmed) void updateStatus(order.id, "delivered", order.paymentMethod === "cod");
+                      }}
                       className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
                     >
-                      ✅ Mark Delivered
+                      {order.paymentMethod === "cod" ? `💵 Collect ₹${(order.bill.grandTotalPaise / 100).toFixed(2)} & Deliver` : "✅ Mark Delivered"}
                     </button>
                   </div>
                 </div>
