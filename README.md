@@ -76,3 +76,27 @@ ALLOWED_ORIGINS=https://shop.example.com,https://admin.example.com,https://rider
 ```
 
 In production, the API denies browser CORS access when this allowlist is missing or an origin is not listed. Native mobile requests do not rely on browser CORS. Use HTTPS for all three web apps and the API, keep admin/rider credentials out of client bundles, and use individual accounts rather than sharing login credentials. Configure production OTP delivery before allowing real customer or rider sign-in; development OTP fallbacks are not production authentication.
+
+### WhatsApp OTP delivery
+
+WhatsApp is the primary OTP channel for both customers and riders. The API attempts Meta WhatsApp Cloud API first, then Twilio WhatsApp. SMS is used only as a fallback if WhatsApp delivery is unavailable. The API response reports the channel actually used so the client can show an accurate message.
+
+For Meta WhatsApp Cloud API, configure an approved WhatsApp Business sender, an access token, and an approved authentication/OTP template (the default template name is `omino_otp`, language `en`, with the OTP as the first body parameter). Set these variables on the API service only:
+
+```env
+WHATSAPP_PHONE_NUMBER_ID=your_meta_phone_number_id
+WHATSAPP_ACCESS_TOKEN=your_meta_access_token
+WHATSAPP_OTP_TEMPLATE=omino_otp
+```
+
+Alternatively configure Twilio WhatsApp:
+
+```env
+TWILIO_ACCOUNT_SID=your_twilio_account_sid
+TWILIO_AUTH_TOKEN=your_twilio_auth_token
+TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
+```
+
+The sender must be approved and able to message the target users. Complete Meta business verification/template approval and comply with WhatsApp opt-in and messaging rules before production launch. Never expose these credentials in customer, admin, rider or mobile builds. Test delivery to real opted-in numbers before opening registration.
+
+OTP requests are throttled by IP and phone number. The current rate limiter is in-memory per API process; use a shared Redis-backed limiter before running multiple API instances so limits are consistent across replicas.
