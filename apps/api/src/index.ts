@@ -1737,7 +1737,8 @@ app.get("/admin/inventory/analytics", async (c) => {
       restocked: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'restock' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
     }).from(inventoryMovements).where(where)
       .groupBy(sql`date_trunc('day', ${inventoryMovements.createdAt})`)
-      .orderBy(sql`date_trunc('day', ${inventoryMovements.createdAt})`),
+      .orderBy(desc(sql`date_trunc('day', ${inventoryMovements.createdAt})`))
+      .limit(30),
     db.select({
       name: products.name,
       quantity: sql<number>`sum(abs(${inventoryMovements.quantityDelta}))::int`,
