@@ -126,16 +126,55 @@ app.use("*", async (c, next) => {
 });
 
 const rateBuckets = new Map<string, number[]>();
+const RATE_BUCKET_RETENTION_MS = 15 * 60_000;
+const MAX_RATE_BUCKETS = 20_000;
+let rateLimitChecksSinceSweep = 0;
+
+function pruneRateBuckets(now: number) {
+  for (const [bucketKey, timestamps] of rateBuckets) {
+    const activeTimestamps = timestamps.filter(
+      (timestamp) => now - timestamp < RATE_BUCKET_RETENTION_MS,
+    );
+    if (activeTimestamps.length === 0) {
+      rateBuckets.delete(bucketKey);
+    } else if (activeTimestamps.length !== timestamps.length) {
+      rateBuckets.set(bucketKey, activeTimestamps);
+    }
+  }
+}
+
 function checkRateLimit(key: string, maxRequests: number, windowMs: number) {
   if (process.env.NODE_ENV === "test") return;
   const now = Date.now();
-  const timestamps = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+
+  // Periodic sweeping prevents abandoned IP/phone keys from accumulating forever.
+  rateLimitChecksSinceSweep += 1;
+  if (rateLimitChecksSinceSweep >= 256) {
+    pruneRateBuckets(now);
+    rateLimitChecksSinceSweep = 0;
+  }
+
+  const existingTimestamps = rateBuckets.get(key);
+  const timestamps = (existingTimestamps ?? []).filter(
+    (timestamp) => now - timestamp < windowMs,
+  );
   if (timestamps.length >= maxRequests) {
     throw Object.assign(
       new Error("Too many requests. Please wait a moment and try again."),
       { status: 429 },
     );
   }
+
+  if (!existingTimestamps && rateBuckets.size >= MAX_RATE_BUCKETS) {
+    pruneRateBuckets(now);
+    if (rateBuckets.size >= MAX_RATE_BUCKETS) {
+      throw Object.assign(
+        new Error("Rate limiter is busy. Please try again shortly."),
+        { status: 429 },
+      );
+    }
+  }
+
   timestamps.push(now);
   rateBuckets.set(key, timestamps);
 }
