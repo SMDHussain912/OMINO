@@ -54,6 +54,8 @@ import {
   productReviews,
   products,
   riders,
+  riderAuthChallenges,
+  riderSessions,
   serviceAreas,
   sessions,
   supportClaims,
@@ -1586,52 +1588,121 @@ app.delete("/admin/service-areas/:id", async (c) => {
 // Delivery Boy / Rider Panel API
 // ---------------------------------------------------------------------------
 
-function requireRider(c: { req: { header: (name: string) => string | undefined } }) {
-  const expected =
-    process.env.RIDER_KEY ??
-    (process.env.NODE_ENV === "production" ? undefined : "omino-rider-2026");
-  const provided = c.req.header("x-rider-key");
-  if (!safeKeyMatch(provided, expected)) {
-    throw Object.assign(new Error("Invalid rider key"), { status: 401 });
+async function requireRider(c: { req: { header: (name: string) => string | undefined } }) {
+  const auth = c.req.header("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) throw Object.assign(new Error("Rider login required"), { status: 401 });
+  const [session] = await db
+    .select({
+      id: riders.id, name: riders.name, phone: riders.phone, vehicle: riders.vehicle,
+      pincode: riders.pincode, isActive: riders.isActive, expiresAt: riderSessions.expiresAt,
+    })
+    .from(riderSessions)
+    .innerJoin(riders, eq(riderSessions.riderId, riders.id))
+    .where(eq(riderSessions.tokenHash, hashValue(token)))
+    .limit(1);
+  if (!session || !session.isActive || session.expiresAt.getTime() <= Date.now()) {
+    throw Object.assign(new Error("Rider session expired. Please log in again."), { status: 401 });
   }
+  return session;
 }
 
+app.post("/rider/auth/request-otp", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`rider-otp-req:${ip}`, 5, 60_000);
+  const payload = await c.req.json().catch(() => ({})) as { phone?: string };
+  const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
+  if (!/^[6-9]\\d{9}$/.test(phone)) return c.json({ error: "Enter a valid 10-digit Indian mobile number" }, 400);
+  const [rider] = await db.select().from(riders).where(eq(riders.phone, phone)).limit(1);
+  if (!rider || !rider.isActive) return c.json({ error: "No active rider account found for this number" }, 404);
+  const code = randomOtp();
+  await db.insert(riderAuthChallenges).values({
+    riderId: rider.id, codeHash: hashValue(code), expiresAt: new Date(Date.now() + 5 * 60_000),
+  });
+  const dispatch = await dispatchOtp(phone, code);
+  if (!dispatch.delivered && process.env.NODE_ENV === "production") {
+    return c.json({ error: "OTP delivery is unavailable. Contact your OMINO administrator." }, 503);
+  }
+  const response: { ok: boolean; channel: string; devOtp?: string } = { ok: true, channel: dispatch.channel };
+  if (process.env.NODE_ENV !== "production") response.devOtp = code;
+  return c.json(response);
+});
+
+app.post("/rider/auth/verify-otp", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`rider-otp-ver:${ip}`, 8, 60_000);
+  const payload = await c.req.json().catch(() => ({})) as { phone?: string; code?: string };
+  const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
+  const code = typeof payload.code === "string" ? payload.code.trim() : "";
+  if (!/^[6-9]\\d{9}$/.test(phone) || !/^\\d{6}$/.test(code)) {
+    return c.json({ error: "Enter a valid phone number and 6-digit OTP" }, 400);
+  }
+  const [rider] = await db.select().from(riders).where(and(eq(riders.phone, phone), eq(riders.isActive, true))).limit(1);
+  if (!rider) return c.json({ error: "Rider account is inactive or unavailable" }, 401);
+  const [challenge] = await db.select().from(riderAuthChallenges)
+    .where(and(eq(riderAuthChallenges.riderId, rider.id), eq(riderAuthChallenges.codeHash, hashValue(code)), isNull(riderAuthChallenges.consumedAt)))
+    .orderBy(desc(riderAuthChallenges.createdAt)).limit(1);
+  if (!challenge || challenge.expiresAt.getTime() <= Date.now()) {
+    return c.json({ error: "Invalid or expired OTP" }, 401);
+  }
+  const token = randomToken();
+  await db.transaction(async (tx) => {
+    const consumed = await tx.update(riderAuthChallenges).set({ consumedAt: new Date() })
+      .where(and(eq(riderAuthChallenges.id, challenge.id), isNull(riderAuthChallenges.consumedAt)))
+      .returning({ id: riderAuthChallenges.id });
+    if (!consumed.length) throw Object.assign(new Error("OTP has already been used"), { status: 409 });
+    await tx.insert(riderSessions).values({
+      riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000),
+    });
+  });
+  return c.json({ token, rider: { id: rider.id, name: rider.name, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode } });
+});
+
+app.post("/rider/auth/logout", async (c) => {
+  const auth = c.req.header("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (token) await db.delete(riderSessions).where(eq(riderSessions.tokenHash, hashValue(token)));
+  return c.json({ ok: true });
+});
+
 app.get("/rider/orders", async (c) => {
-  requireRider(c);
-  const [orderRows, userRows] = await Promise.all([
-    db.select().from(orders).orderBy(desc(orders.createdAt)),
-    db.select().from(users),
-  ]);
-  const userMap = new Map(userRows.map((u) => [u.id, u]));
+  const rider = await requireRider(c);
+  const orderRows = await db.select().from(orders)
+    .where(eq(orders.assignedRiderId, rider.id)).orderBy(desc(orders.createdAt));
   const serialized: AdminOrder[] = [];
   for (const row of orderRows) {
     const order = await serializeOrder(row.id);
     if (!order) continue;
-    const customer = userMap.get(row.userId);
-    serialized.push({
-      ...order,
-      customerPhone: customer?.phone ?? "unknown",
-      customerName: customer?.name ?? null,
-    });
+    const [customer] = await db.select({ phone: users.phone, name: users.name })
+      .from(users).where(eq(users.id, row.userId)).limit(1);
+    serialized.push({ ...order, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
   }
   return c.json({ orders: serialized });
 });
 
 app.patch("/rider/orders/:id/status", async (c) => {
-  requireRider(c);
+  const rider = await requireRider(c);
   const orderId = c.req.param("id");
   const body = adminOrderStatusSchema.parse(await c.req.json());
+  if (body.status !== "out_for_delivery" && body.status !== "delivered") {
+    return c.json({ error: "Riders can only start delivery or confirm delivery" }, 400);
+  }
   const [row] = await db
     .select()
     .from(orders)
-    .where(eq(orders.id, orderId))
+    .where(and(eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id)))
     .limit(1);
-  if (!row) return c.json({ error: "Order not found" }, 404);
+  if (!row) return c.json({ error: "Assigned order not found" }, 404);
+  const currentStatus = statusFromAge(row.createdAt, new Date(), row.cancelledAt, row.statusOverride);
+  if ((body.status === "out_for_delivery" && currentStatus !== "packing") ||
+      (body.status === "delivered" && currentStatus !== "out_for_delivery")) {
+    return c.json({ error: "Invalid delivery status transition" }, 409);
+  }
 
   await db
     .update(orders)
     .set({ statusOverride: body.status })
-    .where(eq(orders.id, row.id));
+    .where(and(eq(orders.id, row.id), eq(orders.assignedRiderId, rider.id)));
 
   const titleMap: Record<string, string> = {
     packing: "Packing your crate",
@@ -1652,21 +1723,15 @@ app.patch("/rider/orders/:id/status", async (c) => {
 });
 
 app.post("/rider/orders/:id/location", async (c) => {
-  requireRider(c);
+  const rider = await requireRider(c);
   const orderId = c.req.param("id");
   const body = riderLocationSchema.parse(await c.req.json());
-  const [row] = await db
-    .select()
-    .from(orders)
-    .where(eq(orders.id, orderId))
-    .limit(1);
-  if (!row) return c.json({ error: "Order not found" }, 404);
-
-  await db
-    .update(orders)
-    .set({ riderLat: body.lat, riderLng: body.lng })
-    .where(eq(orders.id, row.id));
-
+  const [row] = await db.select().from(orders).where(and(
+    eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id), eq(orders.statusOverride, "out_for_delivery"),
+  )).limit(1);
+  if (!row) return c.json({ error: "Active assigned delivery not found" }, 404);
+  await db.update(orders).set({ riderLat: body.lat, riderLng: body.lng })
+    .where(and(eq(orders.id, row.id), eq(orders.assignedRiderId, rider.id)));
   return c.json({ order: await serializeOrder(row.id) });
 });
 
