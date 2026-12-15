@@ -1637,7 +1637,7 @@ app.post("/rider/auth/verify-otp", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`rider-otp-ver:${ip}`, 8, 60_000);
   const payload = await c.req.json().catch(() => ({})) as { phone?: string; code?: string };
-  const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
+  const phone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
   const code = typeof payload.code === "string" ? payload.code.trim() : "";
   if (!/^[6-9]\d{9}$/.test(phone) || !/^\d{6}$/.test(code)) {
     return c.json({ error: "Enter a valid phone number and 6-digit OTP" }, 400);
