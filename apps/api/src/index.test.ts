@@ -514,6 +514,87 @@ describe("OMINO API endpoints", () => {
     assert.ok(forecastProduct.averageDailySales > 0);
     assert.ok(forecastProduct.recommendedReorder >= 0);
     assert.ok(forecastPayload.summary.recommendedUnits >= forecastProduct.recommendedReorder);
+    const supplierResponse = await app.request("/admin/suppliers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+      body: JSON.stringify({ name: "Integration Test Supplier", phone: "9876501234" }),
+    });
+    assert.equal(supplierResponse.status, 201);
+    const supplierPayload = await supplierResponse.json() as { supplier: { id: string; name: string } };
+    assert.equal(supplierPayload.supplier.name, "Integration Test Supplier");
+
+    const purchaseOrderResponse = await app.request("/admin/purchase-orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+      body: JSON.stringify({
+        supplierId: supplierPayload.supplier.id,
+        reference: "PO-TEST-001",
+        items: [{ productId: product.id, quantity: 8, unitCostPaise: 2500 }],
+      }),
+    });
+    assert.equal(purchaseOrderResponse.status, 201);
+    const purchaseOrderPayload = await purchaseOrderResponse.json() as {
+      purchaseOrder: { id: string; status: string };
+      items: { id: string; quantityOrdered: number; quantityReceived: number }[];
+    };
+    assert.equal(purchaseOrderPayload.purchaseOrder.status, "ordered");
+    assert.equal(purchaseOrderPayload.items[0]?.quantityReceived, 0);
+
+    const stockBeforeReceiving = (await db.select({ quantity: inventory.quantity })
+      .from(inventory).where(eq(inventory.productId, product.id)).limit(1))[0]!.quantity;
+    const partialReceive = await app.request(
+      `/admin/purchase-orders/${purchaseOrderPayload.purchaseOrder.id}/receive`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+        body: JSON.stringify({ items: [{ itemId: purchaseOrderPayload.items[0]!.id, quantity: 3 }] }),
+      },
+    );
+    assert.equal(partialReceive.status, 200);
+    const partialPayload = await partialReceive.json() as { purchaseOrder: { status: string } };
+    assert.equal(partialPayload.purchaseOrder.status, "partially_received");
+    const stockAfterPartial = (await db.select({ quantity: inventory.quantity })
+      .from(inventory).where(eq(inventory.productId, product.id)).limit(1))[0]!.quantity;
+    assert.equal(stockAfterPartial, stockBeforeReceiving + 3);
+
+    const overReceive = await app.request(
+      `/admin/purchase-orders/${purchaseOrderPayload.purchaseOrder.id}/receive`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+        body: JSON.stringify({ items: [{ itemId: purchaseOrderPayload.items[0]!.id, quantity: 6 }] }),
+      },
+    );
+    assert.equal(overReceive.status, 400);
+
+    const finalReceive = await app.request(
+      `/admin/purchase-orders/${purchaseOrderPayload.purchaseOrder.id}/receive`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+        body: JSON.stringify({ items: [{ itemId: purchaseOrderPayload.items[0]!.id, quantity: 5 }] }),
+      },
+    );
+    assert.equal(finalReceive.status, 200);
+    const finalPayload = await finalReceive.json() as { purchaseOrder: { status: string } };
+    assert.equal(finalPayload.purchaseOrder.status, "received");
+    const stockAfterFinal = (await db.select({ quantity: inventory.quantity })
+      .from(inventory).where(eq(inventory.productId, product.id)).limit(1))[0]!.quantity;
+    assert.equal(stockAfterFinal, stockBeforeReceiving + 8);
+
+    const procurementResponse = await app.request("/admin/procurement", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(procurementResponse.status, 200);
+    const procurementPayload = await procurementResponse.json() as {
+      suppliers: { id: string }[];
+      purchaseOrders: { id: string; status: string; items: { quantityReceived: number }[] }[];
+    };
+    assert.ok(procurementPayload.suppliers.some((item) => item.id === supplierPayload.supplier.id));
+    const listedOrder = procurementPayload.purchaseOrders.find((item) => item.id === purchaseOrderPayload.purchaseOrder.id);
+    assert.equal(listedOrder?.status, "received");
+    assert.equal(listedOrder?.items[0]?.quantityReceived, 8);
+
 
 
     await assert.rejects(
