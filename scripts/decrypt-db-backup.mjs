@@ -13,7 +13,7 @@ const key = Buffer.from(encodedKey, "base64");
 if (key.length !== 32) throw new Error("OMINO_BACKUP_ENCRYPTION_KEY must decode to exactly 32 bytes");
 
 const input = await readFile(resolve(inputArg));
-const magic = Buffer.from("OMINO-DB-BACKUP-V1\\n");
+const magic = Buffer.from("OMINO-DB-BACKUP-V1\n");
 const minimumLength = magic.length + 12 + 16;
 if (input.length <= minimumLength || !input.subarray(0, magic.length).equals(magic)) {
   throw new Error("Invalid or unsupported OMINO backup file");
