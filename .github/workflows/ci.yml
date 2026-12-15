@@ -41,6 +41,7 @@ jobs:
         run: |
           node --check scripts/backup-db-to-drive.mjs
           node --check scripts/decrypt-db-backup.mjs
+          node --test tests/backup-decryption.test.mjs
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
