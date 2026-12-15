@@ -200,6 +200,16 @@ describe("OMINO API endpoints", () => {
     const queryTokenRes = await app.request(`/me?token=${encodeURIComponent(session.token)}`);
     assert.equal(queryTokenRes.status, 401);
 
+    const logoutResponse = await app.request("/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(logoutResponse.status, 200);
+    const revokedResponse = await app.request("/me", {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(revokedResponse.status, 401);
+
     const mePatch = await app.request("/me", {
       method: "PATCH",
       headers: {
