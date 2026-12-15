@@ -177,6 +177,7 @@ export default function AdminPage() {
     items: [{ productId: "", quantity: "10", unitCostRupees: "0" }],
   });
   const [procurementBusy, setProcurementBusy] = useState(false);
+  const [receiveQuantities, setReceiveQuantities] = useState<Record<string, string>>({});
   const [inventoryAnalyticsLoading, setInventoryAnalyticsLoading] = useState(false);
   const [inventoryAnalyticsError, setInventoryAnalyticsError] = useState<string | null>(null);
   const [showNewProd, setShowNewProd] = useState(false);
@@ -590,16 +591,22 @@ export default function AdminPage() {
       setPurchaseDraft((previous) => ({
         ...previous,
         supplierId: previous.supplierId || result.suppliers[0]?.id || "",
-        items: previous.items.map((item) => ({
-          ...item, productId: item.productId || data?.products[0]?.id || "",
-        })),
       }));
     } catch (err) {
       setProcurementError(err instanceof Error ? err.message : "Could not load procurement data");
     } finally {
       setProcurementLoading(false);
     }
-  }, [adminFetch, data?.products]);
+  }, [adminFetch]);
+
+  useEffect(() => {
+    const firstProductId = data?.products[0]?.id;
+    if (!firstProductId) return;
+    setPurchaseDraft((previous) => ({
+      ...previous,
+      items: previous.items.map((item) => ({ ...item, productId: item.productId || firstProductId })),
+    }));
+  }, [data?.products]);
 
   useEffect(() => {
     if (adminToken && tab === "procurement") void loadProcurement();
@@ -717,15 +724,24 @@ export default function AdminPage() {
   }
 
   async function receivePurchaseOrder(order: ProcurementPayload["purchaseOrders"][number]) {
-    const outstanding = order.items.filter((item) => item.quantityOrdered > item.quantityReceived)
-      .map((item) => ({ itemId: item.id, quantity: item.quantityOrdered - item.quantityReceived }));
-    if (!outstanding.length) return;
+    const received = order.items
+      .map((item) => ({ itemId: item.id, quantity: Number(receiveQuantities[item.id] ?? 0) }))
+      .filter((item) => Number.isSafeInteger(item.quantity) && item.quantity > 0);
+    if (!received.length) {
+      notify("Enter a received quantity for at least one product");
+      return;
+    }
     setProcurementBusy(true);
     try {
       await adminFetch(`/admin/purchase-orders/${order.id}/receive`, {
-        method: "POST", body: JSON.stringify({ items: outstanding }),
+        method: "POST", body: JSON.stringify({ items: received }),
       });
-      notify(`Received stock for ${order.reference || order.id.slice(0, 8)}`);
+      setReceiveQuantities((previous) => {
+        const next = { ...previous };
+        for (const item of received) delete next[item.itemId];
+        return next;
+      });
+      notify(`Recorded ${received.reduce((sum, item) => sum + item.quantity, 0)} received units`);
       await Promise.all([loadProcurement(), loadOverview()]);
     } catch (err) { notify(err instanceof Error ? err.message : "Could not receive purchase order"); }
     finally { setProcurementBusy(false); }
@@ -1576,8 +1592,16 @@ export default function AdminPage() {
               {procurementLoading ? <p className="text-xs text-[#7A8491]">Loading procurement…</p> : procurement.purchaseOrders.length === 0 ? <p className="py-8 text-center text-xs text-[#7A8491]">No purchase orders created yet.</p> : <div className="space-y-3">{procurement.purchaseOrders.map((order) => {
                 const remaining = order.items.reduce((sum, item) => sum + item.quantityOrdered - item.quantityReceived, 0);
                 return <div key={order.id} className="rounded-xl border border-zinc-100 p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-xs font-extrabold text-[#14181F]">{order.reference || `PO-${order.id.slice(0, 8)}`} · {order.supplierName}</div><div className="mt-1 text-[10px] text-[#7A8491]">{new Date(order.createdAt).toLocaleString()} · {order.status.replaceAll("_", " ")}</div></div><div className="text-right"><div className="text-xs font-black">{formatInr(order.totalCostPaise)}</div>{remaining > 0 && <button type="button" disabled={procurementBusy} onClick={() => void receivePurchaseOrder(order)} className="mt-2 rounded-lg bg-[#0C831F] px-3 py-1.5 text-[10px] font-extrabold text-white disabled:opacity-50">Receive remaining ({remaining})</button>}</div></div>
-                  <div className="mt-3 space-y-1">{order.items.map((item) => <div key={item.id} className="flex justify-between gap-2 text-[11px] text-[#525C6A]"><span>{item.productName} · {item.unit}</span><span className="shrink-0 font-bold">{item.quantityReceived}/{item.quantityOrdered} received</span></div>)}</div>
+                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-xs font-extrabold text-[#14181F]">{order.reference || `PO-${order.id.slice(0, 8)}`} · {order.supplierName}</div><div className="mt-1 text-[10px] text-[#7A8491]">{new Date(order.createdAt).toLocaleString()} · {order.status.replaceAll("_", " ")}</div></div><div className="text-right"><div className="text-xs font-black">{formatInr(order.totalCostPaise)}</div></div></div>
+                  <div className="mt-3 space-y-2">{order.items.map((item) => {
+                    const remainingForItem = item.quantityOrdered - item.quantityReceived;
+                    return <div key={item.id} className="grid grid-cols-[1fr_84px_auto] items-center gap-2 text-[11px] text-[#525C6A]">
+                      <span className="min-w-0">{item.productName} · {item.unit}<span className="ml-1 font-bold">{item.quantityReceived}/{item.quantityOrdered}</span></span>
+                      {remainingForItem > 0 ? <input type="number" min="0" max={remainingForItem} step="1" value={receiveQuantities[item.id] ?? ""} onChange={(e) => setReceiveQuantities((previous) => ({ ...previous, [item.id]: e.target.value }))} aria-label={`Received quantity for ${item.productName}`} placeholder={`Max ${remainingForItem}`} className="w-full rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /> : <span className="text-right text-[10px] font-bold text-[#0C831F]">Complete</span>}
+                      {remainingForItem > 0 && <span className="text-[10px] text-[#7A8491]">left</span>}
+                    </div>;
+                  })}</div>
+                  {remaining > 0 && <button type="button" disabled={procurementBusy || !order.items.some((item) => Number(receiveQuantities[item.id] ?? 0) > 0)} onClick={() => void receivePurchaseOrder(order)} className="mt-3 rounded-lg bg-[#0C831F] px-3 py-2 text-[10px] font-extrabold text-white disabled:opacity-50">Record received quantities</button>}
                 </div>;
               })}</div>}
             </section>
