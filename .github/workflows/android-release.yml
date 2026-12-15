@@ -66,6 +66,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Generate native Android project
         working-directory: apps/mobile
         env:
@@ -99,7 +102,9 @@ jobs:
           AAB="apps/mobile/android/app/build/outputs/bundle/release/app-release.aab"
           test -s "$APK"
           test -s "$AAB"
-          apksigner verify --verbose "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
           jarsigner -verify -strict "$AAB"
 
       - name: Prepare release files
