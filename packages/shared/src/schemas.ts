@@ -6,6 +6,9 @@ export const phoneSchema = z
 
 export const pincodeSchema = z.string().regex(/^\d{6}$/, "Enter a 6-digit pincode");
 
+export const legacyPhoneOtpRequestSchema = z.object({ phone: phoneSchema, cartId: z.string().uuid().optional() });
+export const legacyPhoneOtpVerifySchema = z.object({ phone: phoneSchema, code: z.string().regex(/^\\d{6}$/, "Enter the 6-digit OTP"), cartId: z.string().uuid().optional() });
+
 export const emailSchema = z.string().trim().email().max(254).transform((value) => value.toLowerCase());
 export const registerSchema = z.object({ email: emailSchema, password: z.string().min(10).max(128), name: z.string().trim().min(1).max(60).optional() });
 export const emailOtpRequestSchema = z.object({ email: emailSchema });
