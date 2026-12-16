@@ -79,6 +79,10 @@ after(async () => {
   await db.delete(otpChallenges).where(eq(otpChallenges.phone, "9876509876"));
   const [legacyTestUser] = await db.select({ id: users.id }).from(users).where(eq(users.email, "legacy-customer@example.com")).limit(1);
   if (legacyTestUser) {
+    const legacyCarts = await db.select({ id: carts.id }).from(carts).where(eq(carts.userId, legacyTestUser.id));
+    for (const cart of legacyCarts) await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+    await db.delete(carts).where(eq(carts.userId, legacyTestUser.id));
+    await db.delete(addresses).where(eq(addresses.userId, legacyTestUser.id));
     await db.delete(sessions).where(eq(sessions.userId, legacyTestUser.id));
     await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, legacyTestUser.id));
     await db.delete(users).where(eq(users.id, legacyTestUser.id));
