@@ -146,16 +146,15 @@ export default function AdminApp() {
     const index = ordered.findIndex(item => item.id === banner.id);
     const target = index + direction;
     if (index < 0 || target < 0 || target >= ordered.length) return;
-    const current = ordered[index], other = ordered[target];
+    ordered.splice(index, 1);
+    ordered.splice(target, 0, banner);
     setBusy(true); setError("");
     try {
-      const update = async (item: AdminBanner, sortOrder: number) => {
-        const response = await fetch(API_URL + "/admin/banners/" + item.id, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ sortOrder }) });
+      for (let position = 0; position < ordered.length; position++) {
+        const response = await fetch(API_URL + "/admin/banners/" + ordered[position].id, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ sortOrder: (position + 1) * 10 }) });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error ?? "Unable to reorder banners");
-      };
-      await update(current, other.sortOrder);
-      await update(other, current.sortOrder);
+      }
       await loadOverview(token);
     } catch (e) { setError(e instanceof Error ? e.message : "Banner reorder failed"); await loadOverview(token); }
     finally { setBusy(false); }
