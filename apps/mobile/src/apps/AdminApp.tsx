@@ -25,13 +25,15 @@ type InventoryMovement = {
 type AdminClaim = { id: string; orderId: string; userId: string; reason: string; amountPaise: number; status: "open" | "approved" | "rejected"; createdAt: string; };
 type Overview = {
   claims: AdminClaim[];
+  banners: AdminBanner[];
   stats: { revenuePaise: number; totalOrders: number; activeOrders: number; totalProducts: number; outOfStockCount: number; serviceAreasCount: number };
   orders: AdminOrder[];
   products: AdminProduct[];
   inventoryMovements: InventoryMovement[];
 };
 type AdminCoupon = { id: string; code: string; label: string; description: string; discountType: "flat" | "percent" | "free_delivery"; discountValue: number; maxDiscountPaise: number; minOrderPaise: number; isActive: boolean; };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support";
+type AdminBanner = { id: string; title: string; subtitle: string; tint: string; emoji: string; sortOrder: number };
+type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support" | "banners";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -62,6 +64,11 @@ export default function AdminApp() {
   const [couponValue, setCouponValue] = useState("");
   const [couponMinimum, setCouponMinimum] = useState("0");
   const [couponMaximum, setCouponMaximum] = useState("50");
+  const [bannerTitle, setBannerTitle] = useState("");
+  const [bannerSubtitle, setBannerSubtitle] = useState("");
+  const [bannerEmoji, setBannerEmoji] = useState("🧺");
+  const [bannerTint, setBannerTint] = useState("#1f4d3a");
+  const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -87,6 +94,72 @@ export default function AdminApp() {
     if (!response.ok) throw new Error(data.error ?? "Unable to load coupons");
     setCoupons((data.coupons ?? []) as AdminCoupon[]);
   }, []);
+
+  async function saveBanner() {
+    if (!token) return;
+    if (bannerTitle.trim().length < 2 || bannerSubtitle.trim().length < 2 || !/^#[0-9a-fA-F]{6}$/.test(bannerTint) || !bannerEmoji.trim()) {
+      setError("Enter a title, subtitle, emoji and a valid six-digit hex colour.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const editing = editingBannerId ? overview?.banners.find(b => b.id === editingBannerId) : undefined;
+      const response = await fetch(editingBannerId ? API_URL + "/admin/banners/" + editingBannerId : API_URL + "/admin/banners", {
+        method: editingBannerId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ title: bannerTitle.trim(), subtitle: bannerSubtitle.trim(), emoji: bannerEmoji.trim(), tint: bannerTint, ...(editing ? { sortOrder: editing.sortOrder } : {}) }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to save banner");
+      setBannerTitle(""); setBannerSubtitle(""); setBannerEmoji("🧺"); setBannerTint("#1f4d3a"); setEditingBannerId(null);
+      await loadOverview(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Banner save failed"); }
+    finally { setBusy(false); }
+  }
+
+  function editBanner(banner: AdminBanner) {
+    setEditingBannerId(banner.id); setBannerTitle(banner.title); setBannerSubtitle(banner.subtitle);
+    setBannerEmoji(banner.emoji); setBannerTint(banner.tint);
+  }
+
+  async function deleteBanner(banner: AdminBanner) {
+    if (!token) return;
+    Alert.alert("Delete homepage banner?", '"' + banner.title + '" will be removed from the customer storefront.', [
+      { text: "Keep banner", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => { void (async () => {
+        setBusy(true); setError("");
+        try {
+          const response = await fetch(API_URL + "/admin/banners/" + banner.id, { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Unable to delete banner");
+          if (editingBannerId === banner.id) { setEditingBannerId(null); setBannerTitle(""); setBannerSubtitle(""); }
+          await loadOverview(token);
+        } catch (e) { setError(e instanceof Error ? e.message : "Banner deletion failed"); }
+        finally { setBusy(false); }
+      })(); } },
+    ]);
+  }
+
+  async function moveBanner(banner: AdminBanner, direction: -1 | 1) {
+    if (!token || !overview) return;
+    const ordered = [...overview.banners].sort((a, b) => a.sortOrder - b.sortOrder);
+    const index = ordered.findIndex(item => item.id === banner.id);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= ordered.length) return;
+    const current = ordered[index], other = ordered[target];
+    setBusy(true); setError("");
+    try {
+      const update = async (item: AdminBanner, sortOrder: number) => {
+        const response = await fetch(API_URL + "/admin/banners/" + item.id, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ sortOrder }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error ?? "Unable to reorder banners");
+      };
+      await update(current, other.sortOrder);
+      await update(other, current.sortOrder);
+      await loadOverview(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Banner reorder failed"); await loadOverview(token); }
+    finally { setBusy(false); }
+  }
 
   async function resolveClaim(claim: AdminClaim, status: "approved" | "rejected") {
     if (!token || claim.status !== "open") return;
@@ -313,6 +386,7 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("riders")} style={[styles.tab, activeTab === "riders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "riders" && styles.tabTextActive]}>Riders</Text></Pressable>
               <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
               <Pressable onPress={() => openTab("support")} style={[styles.tab, activeTab === "support" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "support" && styles.tabTextActive]}>Support</Text></Pressable>
+              <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
             </View>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
@@ -434,6 +508,42 @@ export default function AdminApp() {
                 ))}
                 {!overview?.inventoryMovements?.length && <Text style={styles.muted}>No inventory movements recorded yet.</Text>}
               </>
+            ) : activeTab === "banners" ? (
+              <>
+                <Text style={styles.sectionHint}>Manage homepage banners shown to customers. Updates flow through the existing home feed. The current banner model supports emoji and colour, not uploaded images.</Text>
+                <View style={styles.panel}>
+                  <Text style={styles.orderTitle}>{editingBannerId ? "Edit homepage banner" : "Create homepage banner"}</Text>
+                  <TextInput value={bannerTitle} onChangeText={setBannerTitle} placeholder="Banner title" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
+                  <TextInput value={bannerSubtitle} onChangeText={setBannerSubtitle} placeholder="Banner subtitle" placeholderTextColor="#8b95a5" style={styles.input} maxLength={100} />
+                  <View style={styles.productFields}>
+                    <TextInput value={bannerEmoji} onChangeText={setBannerEmoji} placeholder="Emoji" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} maxLength={8} />
+                    <TextInput value={bannerTint} onChangeText={setBannerTint} autoCapitalize="none" placeholder="#1f4d3a" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} maxLength={7} />
+                  </View>
+                  <View style={[styles.bannerPreview, { backgroundColor: /^#[0-9a-fA-F]{6}$/.test(bannerTint) ? bannerTint : "#1f4d3a" }]}>
+                    <Text style={styles.bannerEmoji}>{bannerEmoji || "🧺"}</Text>
+                    <View style={{ flex: 1 }}><Text style={styles.bannerTitle}>{bannerTitle || "Your banner title"}</Text><Text style={styles.bannerSubtitle}>{bannerSubtitle || "Your customer-facing message"}</Text></View>
+                  </View>
+                  <Pressable disabled={busy || bannerTitle.trim().length < 2 || bannerSubtitle.trim().length < 2} onPress={saveBanner} style={styles.primary}><Text style={styles.primaryText}>{editingBannerId ? "Save banner" : "Create banner"}</Text></Pressable>
+                  {editingBannerId && <Pressable onPress={() => { setEditingBannerId(null); setBannerTitle(""); setBannerSubtitle(""); setBannerEmoji("🧺"); setBannerTint("#1f4d3a"); }} style={styles.secondary}><Text style={styles.secondaryText}>Cancel editing</Text></Pressable>}
+                </View>
+                <View style={styles.grid}><Metric label="Homepage banners" value={String(overview?.banners?.length ?? 0)} /></View>
+                {[...(overview?.banners ?? [])].sort((a, b) => a.sortOrder - b.sortOrder).map((banner, index, ordered) => (
+                  <View key={banner.id} style={styles.productCard}>
+                    <View style={[styles.bannerPreview, { backgroundColor: banner.tint }]}>
+                      <Text style={styles.bannerEmoji}>{banner.emoji}</Text>
+                      <View style={{ flex: 1 }}><Text style={styles.bannerTitle}>{banner.title}</Text><Text style={styles.bannerSubtitle}>{banner.subtitle}</Text></View>
+                    </View>
+                    <Text style={styles.muted}>Display position {index + 1} · Sort order {banner.sortOrder}</Text>
+                    <View style={styles.actionRow}>
+                      <Pressable disabled={busy || index === 0} onPress={() => moveBanner(banner, -1)} style={styles.action}><Text style={styles.actionText}>Move up</Text></Pressable>
+                      <Pressable disabled={busy || index === ordered.length - 1} onPress={() => moveBanner(banner, 1)} style={styles.action}><Text style={styles.actionText}>Move down</Text></Pressable>
+                      <Pressable disabled={busy} onPress={() => editBanner(banner)} style={styles.secondary}><Text style={styles.secondaryText}>Edit</Text></Pressable>
+                      <Pressable disabled={busy} onPress={() => deleteBanner(banner)} style={styles.cancelAction}><Text style={styles.cancelText}>Delete</Text></Pressable>
+                    </View>
+                  </View>
+                ))}
+                {!overview?.banners?.length && !busy && <Text style={styles.muted}>No homepage banners created yet.</Text>}
+              </>
             ) : activeTab === "support" ? (
               <>
                 <Text style={styles.sectionHint}>Review customer support claims. Approving a claim credits its requested amount to the customer wallet and sends an in-app notification.</Text>
@@ -547,7 +657,7 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: "row", gap: 8, backgroundColor: "#171f2b", padding: 5, borderRadius: 13 }, tab: { flex: 1, padding: 11, borderRadius: 9, alignItems: "center" }, tabActive: { backgroundColor: "#b6f36b" }, tabText: { color: "#9aa5b4", fontWeight: "800" }, tabTextActive: { color: "#111820" },
   sectionHint: { color: "#9aa5b4", fontSize: 12 }, filters: { gap: 8, paddingVertical: 2 }, filter: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, backgroundColor: "#171f2b", borderWidth: 1, borderColor: "#303b4b" }, filterActive: { backgroundColor: "#263b2a", borderColor: "#b6f36b" }, filterText: { color: "#9aa5b4", fontSize: 11, fontWeight: "700", textTransform: "capitalize" }, filterTextActive: { color: "#b6f36b" },
   orderCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#283443" },
-  productCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 12, borderWidth: 1, borderColor: "#283443" }, productFields: { flexDirection: "row", gap: 10 }, fieldLabel: { color: "#9aa5b4", fontSize: 11, marginBottom: 6 }, smallInput: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 9, padding: 10, color: "#fff" }, stockBadge: { overflow: "hidden", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8, fontSize: 11, fontWeight: "800" }, stockEmpty: { color: "#ff9da5", backgroundColor: "#381d25" }, stockLow: { color: "#f6ce75", backgroundColor: "#3a3020" }, stockGood: { color: "#b6f36b", backgroundColor: "#263b2a" }, movementRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#171f2b", borderRadius: 11 }, orderTop: { flexDirection: "row", alignItems: "center", gap: 8 }, itemSummary: { color: "#d2d9e1", fontSize: 12, lineHeight: 18 }, statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#303b4b", paddingTop: 9 }, statusLabel: { color: "#b6f36b", fontWeight: "900", textTransform: "capitalize" }, actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" }, action: { backgroundColor: "#b6f36b", borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, actionText: { color: "#111820", fontSize: 12, fontWeight: "900" }, cancelAction: { borderColor: "#85434a", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, cancelText: { color: "#ff9da5", fontSize: 12, fontWeight: "800" },
+  productCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 12, borderWidth: 1, borderColor: "#283443" }, bannerPreview: { borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }, bannerEmoji: { fontSize: 30 }, bannerTitle: { color: "#fff", fontWeight: "900", fontSize: 16 }, bannerSubtitle: { color: "#f0f4f0", fontSize: 12, marginTop: 4 }, productFields: { flexDirection: "row", gap: 10 }, fieldLabel: { color: "#9aa5b4", fontSize: 11, marginBottom: 6 }, smallInput: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 9, padding: 10, color: "#fff" }, stockBadge: { overflow: "hidden", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8, fontSize: 11, fontWeight: "800" }, stockEmpty: { color: "#ff9da5", backgroundColor: "#381d25" }, stockLow: { color: "#f6ce75", backgroundColor: "#3a3020" }, stockGood: { color: "#b6f36b", backgroundColor: "#263b2a" }, movementRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#171f2b", borderRadius: 11 }, orderTop: { flexDirection: "row", alignItems: "center", gap: 8 }, itemSummary: { color: "#d2d9e1", fontSize: 12, lineHeight: 18 }, statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#303b4b", paddingTop: 9 }, statusLabel: { color: "#b6f36b", fontWeight: "900", textTransform: "capitalize" }, actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" }, action: { backgroundColor: "#b6f36b", borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, actionText: { color: "#111820", fontSize: 12, fontWeight: "900" }, cancelAction: { borderColor: "#85434a", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, cancelText: { color: "#ff9da5", fontSize: 12, fontWeight: "800" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 }, metric: { width: "48%", flexGrow: 1, backgroundColor: "#171f2b", borderRadius: 14, padding: 15, gap: 8 },
   metricValue: { color: "#fff", fontSize: 21, fontWeight: "900" }, muted: { color: "#9aa5b4", fontSize: 12 },
   order: { backgroundColor: "#171f2b", borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 10 },
