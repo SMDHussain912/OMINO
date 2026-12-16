@@ -558,6 +558,8 @@ app.post("/auth/login", async (c) => {
 app.post("/auth/password/forgot", async (c) => {
   const body = forgotPasswordSchema.parse(await c.req.json());
   checkRateLimit(`password-forgot:${body.email}`, 3, 15 * 60_000);
+  const baseUrl = process.env.WEB_APP_URL?.trim();
+  if (!baseUrl) return c.json({ error: "Password reset is temporarily unavailable" }, 503);
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
   if (user?.emailVerifiedAt) {
     const rawToken = randomToken();
@@ -566,13 +568,11 @@ app.post("/auth/password/forgot", async (c) => {
       tokenHash: hashValue(rawToken),
       expiresAt: new Date(Date.now() + 15 * 60_000),
     });
-    const baseUrl = process.env.WEB_APP_URL?.trim();
-    if (baseUrl) {
-      const resetUrl = new URL("/reset-password", baseUrl);
-      resetUrl.searchParams.set("token", rawToken);
-      try { await sendPasswordReset(body.email, resetUrl.toString()); } catch {
-        return c.json({ error: "Password reset email could not be sent" }, 503);
-      }
+    const resetUrl = new URL("/reset-password", baseUrl);
+    resetUrl.searchParams.set("token", rawToken);
+    try { await sendPasswordReset(body.email, resetUrl.toString()); } catch {
+      await db.delete(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, hashValue(rawToken)));
+      return c.json({ error: "Password reset email could not be sent" }, 503);
     }
   }
   return c.json({ ok: true, message: "If the account exists, password reset instructions will be sent." });
