@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
+import * as Location from "expo-location";
 import {
   Pressable,
   ScrollView,
@@ -26,6 +27,7 @@ export default function CartScreen() {
     addresses,
     pincode,
     serviceability,
+    checkPincode,
     couponCode,
     setCouponCode,
     tipPaise,
@@ -44,9 +46,14 @@ export default function CartScreen() {
 
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [addingAddr, setAddingAddr] = useState(false);
+  const [label, setLabel] = useState("Home");
   const [line1, setLine1] = useState("");
+  const [line2, setLine2] = useState("");
+  const [landmark, setLandmark] = useState("");
   const [addrPin, setAddrPin] = useState(pincode);
+  const [addrCity, setAddrCity] = useState(serviceability?.city ?? "");
   const [addrError, setAddrError] = useState<string | null>(null);
+  const [locatingAddress, setLocatingAddress] = useState(false);
 
   const [deliverySlot, setDeliverySlot] = useState("express");
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -99,21 +106,57 @@ export default function CartScreen() {
     }
   }
 
+  async function fillAddressFromLocation() {
+    setAddrError(null);
+    setLocatingAddress(true);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted") throw new Error("Location permission denied. Enter your address manually.");
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const [place] = await Location.reverseGeocodeAsync({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+      if (!place) throw new Error("Could not read this location. Enter your address manually.");
+      const detectedPin = place.postalCode?.replace(/\D/g, "").slice(0, 6) ?? "";
+      const street = [place.name, place.street].filter((part, index, all) => part && all.indexOf(part) === index).join(", ");
+      setLine1(street || place.subregion || place.district || "");
+      setLine2([place.subregion, place.district].filter(Boolean).filter((part) => part !== street).join(", "));
+      setLandmark(place.name && place.name !== street ? place.name : "");
+      if (detectedPin.length === 6) {
+        setAddrPin(detectedPin);
+        const availability = await checkPincode(detectedPin);
+        setAddrCity(availability.city ?? place.city ?? place.district ?? "");
+        if (!availability.serviceable) setAddrError(availability.message || "OMINO is not serving this location yet.");
+      } else {
+        setAddrCity(place.city ?? place.district ?? "");
+        setAddrError("Location found, but no pincode was returned. Please enter it manually.");
+      }
+    } catch (e) {
+      setAddrError(e instanceof Error ? e.message : "Unable to detect address.");
+    } finally {
+      setLocatingAddress(false);
+    }
+  }
+
   async function handleSaveAddress() {
     setAddrError(null);
     setBusy(true);
     try {
+      if (addrPin.trim().length !== 6) throw new Error("Enter a valid 6-digit pincode.");
+      const availability = await checkPincode(addrPin.trim());
+      if (!availability.serviceable) throw new Error(availability.message || "This pincode is outside the OMINO delivery area.");
       const addr = await saveAddress({
-        label: "Home",
+        label: label.trim() || "Home",
         line1: line1.trim(),
-        line2: "",
-        landmark: "",
+        line2: line2.trim(),
+        landmark: landmark.trim(),
         pincode: addrPin.trim(),
-        city: serviceability?.city ?? "Bengaluru",
+        city: addrCity.trim() || availability.city || "Kakinada",
       });
       setSelectedAddressId(addr.id);
       setAddingAddr(false);
       setLine1("");
+      setLine2("");
+      setLandmark("");
+      setLabel("Home");
     } catch (e) {
       setAddrError(e instanceof Error ? e.message : "Invalid address");
     } finally {
@@ -472,29 +515,20 @@ export default function CartScreen() {
 
                 {addingAddr || addresses.length === 0 ? (
                   <View style={{ gap: 8 }}>
-                    <TextInput
-                      value={line1}
-                      onChangeText={setLine1}
-                      placeholder="Flat / House / Building"
-                      style={styles.input}
-                    />
-                    <TextInput
-                      value={addrPin}
-                      onChangeText={(t) => setAddrPin(t.replace(/\D/g, ""))}
-                      maxLength={6}
-                      keyboardType="number-pad"
-                      placeholder="Pincode (e.g. 560034)"
-                      style={styles.input}
-                    />
-                    {addrError && (
-                      <Text style={styles.errText}>{addrError}</Text>
-                    )}
-                    <Pressable
-                      onPress={handleSaveAddress}
-                      disabled={busy}
-                      style={styles.primaryBtn}
-                    >
-                      <Text style={styles.primaryBtnText}>Save address</Text>
+                    <Pressable onPress={fillAddressFromLocation} disabled={locatingAddress || busy} style={styles.locationBtn}>
+                      <Text style={styles.locationBtnText}>{locatingAddress ? "Detecting address…" : "◎ Use current location to fill address"}</Text>
+                    </Pressable>
+                    <TextInput value={label} onChangeText={setLabel} placeholder="Address label (Home / Work)" style={styles.input} />
+                    <TextInput value={line1} onChangeText={setLine1} placeholder="Flat / House / Building / Street" style={styles.input} />
+                    <TextInput value={line2} onChangeText={setLine2} placeholder="Area / Locality (optional)" style={styles.input} />
+                    <TextInput value={landmark} onChangeText={setLandmark} placeholder="Landmark (optional)" style={styles.input} />
+                    <View style={styles.inputRow}>
+                      <TextInput value={addrPin} onChangeText={(t) => setAddrPin(t.replace(/\D/g, "").slice(0, 6))} maxLength={6} keyboardType="number-pad" placeholder="6-digit pincode" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={addrCity} onChangeText={setAddrCity} placeholder="City" style={[styles.input, { flex: 1 }]} />
+                    </View>
+                    {addrError && <Text style={styles.errText}>{addrError}</Text>}
+                    <Pressable onPress={handleSaveAddress} disabled={busy || locatingAddress || !line1.trim() || addrPin.length !== 6 || !addrCity.trim()} style={styles.primaryBtn}>
+                      <Text style={styles.primaryBtnText}>{busy ? "Saving…" : "Save delivery address"}</Text>
                     </Pressable>
                   </View>
                 ) : (
@@ -720,6 +754,8 @@ const styles = StyleSheet.create({
   },
   errText: { color: "#dc2626", fontSize: 12, fontWeight: "600" },
   linkText: { color: "#0C831F", fontSize: 13, fontWeight: "800" },
+  locationBtn: { backgroundColor: "#E8F5E9", borderRadius: 10, padding: 12, alignItems: "center" },
+  locationBtnText: { color: "#0C831F", fontSize: 13, fontWeight: "800" },
   addrItem: {
     borderWidth: 1,
     borderColor: "#e4e4e7",

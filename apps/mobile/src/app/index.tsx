@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
+import * as Location from "expo-location";
 import {
   ActivityIndicator,
   Modal,
@@ -45,6 +46,8 @@ export default function HomeScreen() {
   const [pinInput, setPinInput] = useState(pincode);
   const [showPinEditor, setShowPinEditor] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [locating, setLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState("");
 
   const filteredShelves = useMemo(() => {
     const shelves = home?.shelves ?? [];
@@ -61,6 +64,44 @@ export default function HomeScreen() {
       .filter((shelf) => shelf.products.length > 0);
   }, [home, quickFilter]);
 
+  async function useCurrentLocation() {
+    setLocating(true);
+    setLocationMessage("");
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted") {
+        setLocationMessage("Location permission denied. Enter your pincode manually.");
+        return;
+      }
+
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const [place] = await Location.reverseGeocodeAsync({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      });
+      const detectedPin = place?.postalCode?.replace(/\\D/g, "").slice(0, 6) ?? "";
+      if (detectedPin.length !== 6) {
+        setLocationMessage("Couldn't detect a 6-digit pincode. Please enter it manually.");
+        return;
+      }
+
+      setPinInput(detectedPin);
+      const result = await checkPincode(detectedPin);
+      if (!result.serviceable) {
+        setLocationMessage(result.message || `OMINO is not serving ${detectedPin} yet.`);
+        return;
+      }
+      setLocationMessage(`Location detected: ${place?.city || place?.district || "Nearby area"} · ${detectedPin}`);
+      setShowPinEditor(false);
+    } catch (e) {
+      setLocationMessage(e instanceof Error ? e.message : "Unable to detect your location.");
+    } finally {
+      setLocating(false);
+    }
+  }
+
   async function applyPincode(nextPin: string) {
     setPinInput(nextPin);
     try {
@@ -74,7 +115,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.topYellow}>
+        <View style={styles.brandHeader}>
           <View style={styles.header}>
             <View>
               <Text style={styles.brandSub}>OMINO in</Text>
@@ -158,6 +199,18 @@ export default function HomeScreen() {
 
           {showPinEditor && (
             <View style={styles.pinBox}>
+              <Pressable
+                onPress={useCurrentLocation}
+                disabled={locating}
+                style={styles.currentLocationBtn}
+              >
+                <Text style={styles.currentLocationText}>
+                  {locating ? "Detecting your location…" : "◎ Use my current location"}
+                </Text>
+              </Pressable>
+              {!!locationMessage && (
+                <Text style={styles.locationMessage}>{locationMessage}</Text>
+              )}
               <View style={styles.pinRow}>
                 <TextInput
                   value={pinInput}
@@ -207,7 +260,7 @@ export default function HomeScreen() {
           {loading ? (
             <ActivityIndicator
               size="large"
-              color="#0C831F"
+              color={OminoTheme.primary}
               style={{ marginTop: 40 }}
             />
           ) : error ? (
@@ -497,14 +550,14 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: OminoTheme.yellow,
+    backgroundColor: OminoTheme.midnight,
   },
   scrollContent: {
     paddingBottom: 140,
     backgroundColor: OminoTheme.canvas,
   },
-  topYellow: {
-    backgroundColor: OminoTheme.yellow,
+  brandHeader: {
+    backgroundColor: OminoTheme.midnight,
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 16,
@@ -520,20 +573,20 @@ const styles = StyleSheet.create({
   brandSub: {
     fontSize: 11,
     fontWeight: "800",
-    color: "#1C1C1C",
+    color: "#FFFFFF",
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },
   brandEta: {
     fontSize: 22,
     fontWeight: "900",
-    color: "#1C1C1C",
+    color: "#FFFFFF",
     lineHeight: 26,
   },
   locationText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#27272A",
+    color: "#E4E0FF",
     marginTop: 1,
   },
   avatarBtn: {
@@ -572,10 +625,10 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   liveOrderBanner: {
-    backgroundColor: "#F1FBF3",
+    backgroundColor: "#EFEDFF",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#C6E9CE",
+    borderColor: "#D7D1FF",
     paddingHorizontal: 14,
     paddingVertical: 10,
     flexDirection: "row",
@@ -585,12 +638,12 @@ const styles = StyleSheet.create({
   liveOrderTitle: {
     fontSize: 12,
     fontWeight: "800",
-    color: "#0C831F",
+    color: OminoTheme.primary,
   },
   liveOrderCta: {
     fontSize: 12,
     fontWeight: "800",
-    color: "#0C831F",
+    color: "#6554D9",
   },
   pinBox: {
     backgroundColor: "#ffffff",
@@ -600,6 +653,14 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 10,
   },
+  currentLocationBtn: {
+    backgroundColor: "#EFEDFF",
+    borderRadius: 10,
+    padding: 12,
+    alignItems: "center",
+  },
+  currentLocationText: { color: "#6554D9", fontWeight: "800" },
+  locationMessage: { color: "#444", fontSize: 12 },
   pinRow: {
     flexDirection: "row",
     gap: 8,
@@ -614,7 +675,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   pinBtn: {
-    backgroundColor: "#0C831F",
+    backgroundColor: "#6554D9",
     borderRadius: 10,
     paddingHorizontal: 16,
     justifyContent: "center",
@@ -638,8 +699,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#f4f4f5",
   },
   pinChipActive: {
-    borderColor: "#0C831F",
-    backgroundColor: "#F7FFF9",
+    borderColor: "#6554D9",
+    backgroundColor: "#EFEDFF",
   },
   pinChipText: {
     fontSize: 12,
@@ -647,7 +708,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   pinChipTextActive: {
-    color: "#0C831F",
+    color: "#6554D9",
   },
   warningBox: {
     backgroundColor: "#fef3c7",
@@ -718,7 +779,7 @@ const styles = StyleSheet.create({
   seeAll: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#0C831F",
+    color: "#6554D9",
   },
   flashBadge: {
     fontSize: 10,
@@ -789,7 +850,7 @@ const styles = StyleSheet.create({
     color: OminoTheme.ink,
   },
   comboBtn: {
-    backgroundColor: OminoTheme.green,
+    backgroundColor: OminoTheme.primary,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -811,8 +872,8 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   filterChipActive: {
-    borderColor: OminoTheme.green,
-    backgroundColor: OminoTheme.green,
+    borderColor: OminoTheme.primary,
+    backgroundColor: OminoTheme.primary,
   },
   filterChipText: {
     fontSize: 12,
@@ -843,11 +904,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#14181F",
+    backgroundColor: "#17152B",
     borderRadius: 12,
     padding: 12,
   },
-  toastTitle: { color: "#F8CB46", fontSize: 12, fontWeight: "800" },
+  toastTitle: { color: "#B7ADFF", fontSize: 12, fontWeight: "800" },
   toastBody: { color: "#FFFFFF", fontSize: 11, marginTop: 1 },
   toastClose: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
   modalBackdrop: {
@@ -869,7 +930,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   notifRowUnread: {
-    backgroundColor: "#ECFDF3",
+    backgroundColor: "#EFEDFF",
     borderColor: "#BCEAD0",
   },
   notifTitle: { fontSize: 13, fontWeight: "800", color: "#14181F" },

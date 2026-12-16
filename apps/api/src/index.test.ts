@@ -1022,6 +1022,7 @@ describe("OMINO API endpoints", () => {
         imageDataUrl: "data:image/png;base64,iVBORw0KGgo=",
         pincode: "533001",
         addressLine: "12th Main Indiranagar",
+        contactPhone: "+91 98765 43210",
       }),
     });
     assert.equal(customReqRes.status, 200);
@@ -1031,6 +1032,22 @@ describe("OMINO API endpoints", () => {
     };
     assert.equal(customReqBody.request.status, "dispatched");
     assert.ok(customReqBody.nearbyRiders.length >= 3);
+
+    const anonymousCustomRequests = await app.request("/requests");
+    assert.equal(anonymousCustomRequests.status, 200);
+    assert.deepEqual(
+      (await anonymousCustomRequests.json() as { requests: unknown[] }).requests,
+      [],
+    );
+
+    const ownCustomRequests = await app.request("/requests", {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(ownCustomRequests.status, 200);
+    const ownCustomRequestRows = (await ownCustomRequests.json() as {
+      requests: { id: string; customerPhone: string | null; addressLine: string | null }[];
+    }).requests;
+    assert.ok(ownCustomRequestRows.some((row) => row.id === customReqBody.request.id));
 
     const legacyRequestAccess = await app.request("/rider/requests", {
       headers: { "X-Rider-Key": "omino-rider-2026" },
@@ -1074,6 +1091,173 @@ describe("OMINO API endpoints", () => {
     assert.equal(riderOtpVerify.status, 200);
     const riderSession = (await riderOtpVerify.json()) as { token: string; rider: { id: string } };
     assert.equal(riderSession.rider.id, createdRider.id);
+
+    const dispatchedRequests = await app.request("/rider/requests", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(dispatchedRequests.status, 200);
+    const dispatchedRequestRows = (await dispatchedRequests.json() as {
+      requests: { id: string; addressLine: string | null; customerPhone: string | null; imageDataUrl: string | null }[];
+    }).requests;
+    const dispatchedRequest = dispatchedRequestRows.find(
+      (row) => row.id === customReqBody.request.id,
+    );
+    assert.ok(dispatchedRequest);
+    assert.equal(dispatchedRequest.addressLine, null);
+    assert.equal(dispatchedRequest.customerPhone, null);
+    assert.equal(dispatchedRequest.imageDataUrl, null);
+
+    const prematureCompletion = await app.request(
+      `/rider/requests/${customReqBody.request.id}/complete`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${riderSession.token}` },
+      },
+    );
+    assert.equal(prematureCompletion.status, 404);
+
+    const acceptCustomRequest = await app.request(
+      `/rider/requests/${customReqBody.request.id}/accept`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${riderSession.token}` },
+      },
+    );
+    assert.equal(acceptCustomRequest.status, 200);
+
+    const acceptedRequests = await app.request("/rider/requests", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    const acceptedRequestRows = (await acceptedRequests.json() as {
+      requests: { id: string; addressLine: string | null; customerPhone: string | null; imageDataUrl: string | null }[];
+    }).requests;
+    const acceptedRequest = acceptedRequestRows.find(
+      (row) => row.id === customReqBody.request.id,
+    );
+    assert.ok(acceptedRequest);
+    assert.equal(acceptedRequest.addressLine, "12th Main Indiranagar");
+    assert.ok(acceptedRequest.customerPhone);
+    assert.ok(acceptedRequest.imageDataUrl);
+
+    const customerChatSend = await app.request(
+      `/requests/${customReqBody.request.id}/messages`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ message: "Please call me when you arrive." }),
+      },
+    );
+    assert.equal(customerChatSend.status, 201);
+
+    const riderChatRead = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(riderChatRead.status, 200);
+    const riderChatBody = await riderChatRead.json() as {
+      messages: { message: string; senderRole: string }[];
+    };
+    assert.ok(riderChatBody.messages.some(
+      (message) => message.message === "Please call me when you arrive." &&
+        message.senderRole === "customer",
+    ));
+
+    const riderMarkRead = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages/read`,
+      { method: "POST", headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(riderMarkRead.status, 200);
+
+    const customerReadReceipt = await app.request(
+      `/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    const customerReadReceiptBody = await customerReadReceipt.json() as {
+      messages: { message: string; readAt: string | null }[];
+    };
+    assert.ok(customerReadReceiptBody.messages.some(
+      (message) => message.message === "Please call me when you arrive." && message.readAt,
+    ));
+
+    const riderChatSend = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ message: "I am at the pickup point." }),
+      },
+    );
+    assert.equal(riderChatSend.status, 201);
+
+    const customerChatRead = await app.request(
+      `/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    assert.equal(customerChatRead.status, 200);
+    const customerChatBody = await customerChatRead.json() as {
+      messages: { message: string; senderRole: string }[];
+    };
+    assert.ok(customerChatBody.messages.some(
+      (message) => message.message === "I am at the pickup point." &&
+        message.senderRole === "rider",
+    ));
+
+    const customerMarkRead = await app.request(
+      `/requests/${customReqBody.request.id}/messages/read`,
+      { method: "POST", headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    assert.equal(customerMarkRead.status, 200);
+
+    const riderReadReceipt = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    const riderReadReceiptBody = await riderReadReceipt.json() as {
+      messages: { message: string; readAt: string | null }[];
+    };
+    assert.ok(riderReadReceiptBody.messages.some(
+      (message) => message.message === "I am at the pickup point." && message.readAt,
+    ));
+
+    const completeCustomRequest = await app.request(
+      `/rider/requests/${customReqBody.request.id}/complete`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${riderSession.token}` },
+      },
+    );
+    assert.equal(completeCustomRequest.status, 200);
+
+    const completedCustomerChatRead = await app.request(
+      `/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    assert.equal(completedCustomerChatRead.status, 409);
+
+    const completedRiderChatRead = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(completedRiderChatRead.status, 409);
+
+    const completedRiderChatSend = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ message: "This should be blocked after completion." }),
+      },
+    );
+    assert.equal(completedRiderChatSend.status, 409);
 
     const riderOrdersAuthed = await app.request("/rider/orders", {
       headers: { Authorization: `Bearer ${riderSession.token}` },

@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as Location from "expo-location";
+import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL } from "@/lib/api";
 
-type RiderOrder = { id: string; status: string; paymentMethod: string; bill: { grandTotalPaise: number }; address: { line1: string; city: string; pincode: string }; customerPhone?: string; customerName?: string | null };
+type RiderOrder = {
+  id: string; status: string; paymentMethod: string; paymentStatus?: string;
+  etaMinutes?: number; bill: { grandTotalPaise: number };
+  address: { label?: string; line1: string; city: string; pincode: string };
+  customerPhone?: string; customerName?: string | null;
+  items?: Array<{ productId: string; name: string; emoji?: string; unit?: string; quantity: number }>;
+};
+type RiderRequest = {
+  id: string; status: string; pincode: string; description: string;
+  imageDataUrl?: string | null; addressLine?: string | null;
+  customerPhone?: string | null; createdAt: string;
+};
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
 
@@ -12,18 +24,38 @@ export default function RiderApp() {
   const [token, setToken] = useState<string | null>(null);
   const [riderName, setRiderName] = useState("");
   const [orders, setOrders] = useState<RiderOrder[]>([]);
+  const [requests, setRequests] = useState<RiderRequest[]>([]);
+  const [activeTab, setActiveTab] = useState<"orders" | "requests">("orders");
+  const [online, setOnline] = useState(true);
   const [otpRequested, setOtpRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [gpsStatus, setGpsStatus] = useState("Waiting for an active delivery");
+  const [lastLocationAt, setLastLocationAt] = useState<string | null>(null);
 
-  const refreshOrders = useCallback(async (auth: string) => {
-    const response = await fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Unable to load assigned orders");
-    setOrders(data.orders ?? []);
+  const refreshWorkspace = useCallback(async (auth: string) => {
+    const [orderResponse, requestResponse] = await Promise.all([
+      fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } }),
+      fetch(`${API_URL}/rider/requests`, { headers: { Authorization: `Bearer ${auth}` } }),
+    ]);
+    const orderData = await orderResponse.json().catch(() => ({}));
+    if (!orderResponse.ok) throw new Error(orderData.error ?? "Unable to load assigned orders");
+    setOrders(orderData.orders ?? []);
+    if (requestResponse.ok) {
+      const requestData = await requestResponse.json().catch(() => ({}));
+      setRequests(requestData.requests ?? []);
+    }
   }, []);
 
-  useEffect(() => { if (token) refreshOrders(token).catch(e => setError(e instanceof Error ? e.message : "Unable to refresh orders")); }, [token, refreshOrders]);
+  useEffect(() => {
+    if (token) refreshWorkspace(token).catch(e => setError(e instanceof Error ? e.message : "Unable to refresh workspace"));
+  }, [token, refreshWorkspace]);
+
+  useEffect(() => {
+    if (!token || !online) return;
+    const timer = setInterval(() => refreshWorkspace(token).catch(e => setError(e instanceof Error ? e.message : "Refresh failed")), 5000);
+    return () => clearInterval(timer);
+  }, [token, online, refreshWorkspace]);
 
   async function requestOtp() {
     setBusy(true); setError("");
@@ -56,9 +88,9 @@ export default function RiderApp() {
           method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({ status, ...(status === "delivered" && order.paymentMethod === "cod" ? { cashCollected: true } : {}) }),
         });
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error ?? "Unable to update order");
-        await refreshOrders(token!);
+        await refreshWorkspace(token!);
       } catch (e) { setError(e instanceof Error ? e.message : "Order update failed"); }
       finally { setBusy(false); }
     };
@@ -67,10 +99,114 @@ export default function RiderApp() {
     } else await perform();
   }
 
+  async function updateRequest(request: RiderRequest, action: "accept" | "complete") {
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/rider/requests/${request.id}/${action}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        ...(action === "accept" ? { body: JSON.stringify({}) } : {}),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? `Unable to ${action} request`);
+      await refreshWorkspace(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Request update failed"); }
+    finally { setBusy(false); }
+  }
+
   async function signOut() {
     if (token) await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
-    setToken(null); setOrders([]); setOtp(""); setOtpRequested(false);
+    setToken(null); setOrders([]); setRequests([]); setOtp(""); setOtpRequested(false); setRiderName("");
   }
+
+  const activeOrders = orders.filter(order => order.status !== "delivered" && order.status !== "cancelled");
+  const activeDeliveryIds = activeOrders
+    .filter(order => order.status === "out_for_delivery")
+    .map(order => order.id)
+    .join(",");
+
+  useEffect(() => {
+    if (!token) {
+      setGpsStatus("Sign in to enable delivery location sharing");
+      return;
+    }
+    if (!online) {
+      setGpsStatus("Location sharing paused while offline");
+      return;
+    }
+    if (!activeDeliveryIds) {
+      setGpsStatus("Waiting for an active delivery");
+      return;
+    }
+    if (Platform.OS === "web") {
+      setGpsStatus("Live GPS tracking is available in the Android and iOS app");
+      return;
+    }
+
+    let cancelled = false;
+    let subscription: Location.LocationSubscription | null = null;
+
+    async function startLocationSharing() {
+      setGpsStatus("Requesting location permission…");
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted") {
+        setGpsStatus("Location permission denied — enable it in device settings");
+        return;
+      }
+      if (cancelled) return;
+
+      subscription = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 10000,
+          distanceInterval: 25,
+        },
+        async position => {
+          if (cancelled) return;
+          setLastLocationAt(new Date(position.timestamp).toLocaleTimeString());
+          const coordinates = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          };
+          try {
+            const deliveryIds = activeDeliveryIds.split(",");
+            const responses = await Promise.all(deliveryIds.map(orderId =>
+              fetch(`${API_URL}/rider/orders/${orderId}/location`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify(coordinates),
+              }),
+            ));
+            const failed = responses.find(response => !response.ok);
+            if (failed) {
+              const data = await failed.json().catch(() => ({}));
+              throw new Error(data.error ?? "Unable to share rider location");
+            }
+            if (!cancelled) setGpsStatus("Sharing live location with the customer");
+          } catch (e) {
+            if (!cancelled) {
+              setGpsStatus(e instanceof Error ? e.message : "Location update failed");
+            }
+          }
+        },
+      );
+      if (cancelled) subscription.remove();
+      else setGpsStatus("GPS active — waiting for first location fix");
+    }
+
+    void startLocationSharing().catch(e => {
+      if (!cancelled) setGpsStatus(e instanceof Error ? e.message : "Unable to start GPS tracking");
+    });
+
+    return () => {
+      cancelled = true;
+      subscription?.remove();
+    };
+  }, [token, online, activeDeliveryIds]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -83,43 +219,81 @@ export default function RiderApp() {
             <TextInput value={phone} onChangeText={v => setPhone(v.replace(/\D/g, "").slice(0, 10))} keyboardType="phone-pad" placeholder="10-digit mobile number" placeholderTextColor="#8b95a5" style={styles.input} />
             {otpRequested && <TextInput value={otp} onChangeText={v => setOtp(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="6-digit OTP" placeholderTextColor="#8b95a5" style={styles.input} />}
             <Pressable disabled={busy || phone.length !== 10 || (otpRequested && otp.length !== 6)} onPress={otpRequested ? verifyOtp : requestOtp} style={styles.primary}>
-              {busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>{otpRequested ? "Verify OTP" : "Send WhatsApp OTP"}</Text>}
+              {busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>{otpRequested ? "Verify OTP" : "Send OTP"}</Text>}
             </Pressable>
             {otpRequested && <Pressable onPress={() => { setOtpRequested(false); setOtp(""); }}><Text style={styles.link}>Change phone number</Text></Pressable>}
           </View>
         ) : (
           <>
-            <View style={styles.toolbar}><View><Text style={styles.heading}>Hello, {riderName}</Text><Text style={styles.muted}>Your assigned deliveries</Text></View><Pressable onPress={() => refreshOrders(token).catch(e => setError(e.message))}><Text style={styles.link}>Refresh</Text></Pressable></View>
-            {orders.length === 0 ? <Text style={styles.empty}>No assigned orders right now.</Text> : orders.map(order => (
-              <View key={order.id} style={styles.order}>
-                <Text style={styles.orderTitle}>Order #{order.id.slice(0, 8)}</Text>
-                <Text style={styles.muted}>{order.status.replaceAll("_", " ").toUpperCase()} · {order.paymentMethod.toUpperCase()}</Text>
-                <Text style={styles.address}>{order.address.line1}, {order.address.city} - {order.address.pincode}</Text>
-                <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
-                {order.status === "packing" && <Pressable disabled={busy} onPress={() => updateStatus(order, "out_for_delivery")} style={styles.primary}><Text style={styles.primaryText}>Start delivery</Text></Pressable>}
-                {order.status === "out_for_delivery" && <Pressable disabled={busy} onPress={() => updateStatus(order, "delivered")} style={styles.primary}><Text style={styles.primaryText}>{order.paymentMethod === "cod" ? "Collect cash & deliver" : "Confirm delivery"}</Text></Pressable>}
+            <View style={styles.toolbar}>
+              <View><Text style={styles.heading}>Hello, {riderName}</Text><Text style={styles.muted}>Your delivery workspace</Text></View>
+              <View style={styles.toolbarActions}>
+                <Pressable onPress={() => setOnline(v => !v)}><Text style={[styles.link, { color: online ? "#b6f36b" : "#9aa5b4" }]}>{online ? "● Online" : "○ Offline"}</Text></Pressable>
+                <Pressable onPress={() => refreshWorkspace(token).catch(e => setError(e.message))}><Text style={styles.link}>Refresh</Text></Pressable>
               </View>
-            ))}
+            </View>
+            <View style={styles.gpsPanel}>
+              <Text style={styles.gpsText}>📍 {gpsStatus}</Text>
+              {!!lastLocationAt && <Text style={styles.gpsTime}>Last location update: {lastLocationAt}</Text>}
+            </View>
+            <View style={styles.tabs}>
+              <Pressable onPress={() => setActiveTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>📦 Deliveries ({activeOrders.length})</Text></Pressable>
+              <Pressable onPress={() => setActiveTab("requests")} style={[styles.tab, activeTab === "requests" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "requests" && styles.tabTextActive]}>⚡ Requests ({requests.filter(r => r.status !== "completed").length})</Text></Pressable>
+            </View>
+            {activeTab === "requests" ? (
+              requests.length === 0 ? <Text style={styles.empty}>No custom requests right now.</Text> :
+              requests.map(request => (
+                <View key={request.id} style={styles.order}>
+                  <Text style={styles.requestBadge}>⚡ {request.status.toUpperCase()} · PIN {request.pincode}</Text>
+                  <Text style={styles.address}>{request.description}</Text>
+                  {request.imageDataUrl ? <Image source={{ uri: request.imageDataUrl }} style={styles.requestImage} resizeMode="contain" /> : null}
+                  {!!request.addressLine && <Text style={styles.muted}>📍 {request.addressLine}</Text>}
+                  {!!request.customerPhone && <Pressable onPress={() => Linking.openURL(`tel:${request.customerPhone}`)}><Text style={styles.link}>📞 {request.customerPhone}</Text></Pressable>}
+                  <Text style={styles.muted}>{new Date(request.createdAt).toLocaleString()}</Text>
+                  <View style={styles.requestActions}>
+                    {request.status === "dispatched" && <Pressable disabled={busy} onPress={() => updateRequest(request, "accept")} style={styles.requestAccept}><Text style={styles.primaryText}>Accept request</Text></Pressable>}
+                    {request.status !== "completed" && <Pressable disabled={busy} onPress={() => updateRequest(request, "complete")} style={styles.primary}><Text style={styles.primaryText}>Mark completed</Text></Pressable>}
+                  </View>
+                </View>
+              ))
+            ) : activeOrders.length === 0 ? <Text style={styles.empty}>No active deliveries right now.</Text> :
+              activeOrders.map(order => (
+                <View key={order.id} style={styles.order}>
+                  <Text style={styles.orderTitle}>Order #{order.id.slice(0, 8)} · {order.customerName ?? "OMINO customer"}</Text>
+                  <Text style={styles.muted}>{order.status.replaceAll("_", " ").toUpperCase()} · {order.paymentMethod.toUpperCase()} · {order.paymentStatus ?? "payment status unavailable"}</Text>
+                  <Text style={styles.address}>{order.address.label ? `${order.address.label}: ` : ""}{order.address.line1}, {order.address.city} - {order.address.pincode}</Text>
+                  {(order.items ?? []).map(item => <Text key={item.productId} style={styles.muted}>{item.emoji ?? "•"} {item.name} ({item.unit ?? "unit"}) × {item.quantity}</Text>)}
+                  {!!order.customerPhone && <Pressable onPress={() => Linking.openURL(`tel:${order.customerPhone}`)}><Text style={styles.link}>📞 Call customer · {order.customerPhone}</Text></Pressable>}
+                  <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${order.address.line1}, ${order.address.city}, ${order.address.pincode}`)}`)}><Text style={styles.link}>🗺️ Navigate to customer</Text></Pressable>
+                  <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
+                  {order.status === "packing" && <Pressable disabled={busy} onPress={() => updateStatus(order, "out_for_delivery")} style={styles.primary}><Text style={styles.primaryText}>📦 Pick up crate / Start delivery</Text></Pressable>}
+                  {order.status === "out_for_delivery" && <Pressable disabled={busy} onPress={() => updateStatus(order, "delivered")} style={styles.primary}><Text style={styles.primaryText}>{order.paymentMethod === "cod" ? `Collect ${money(order.bill.grandTotalPaise)} & deliver` : "Confirm delivery"}</Text></Pressable>}
+                </View>
+              ))
+            }
             <Pressable onPress={signOut} style={styles.secondary}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
           </>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
-        <Text style={styles.footer}>Production app · OMINO · ArcOrganization</Text>
+        <Text style={styles.footer}>OMINO · ArcOrganization</Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0c1118" }, content: { padding: 22, paddingBottom: 48, gap: 16 },
+  safe: { flex: 1, backgroundColor: "#0c1118" }, content: { flexGrow: 1, padding: 22, paddingBottom: 48, gap: 16 },
   brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1 }, accent: { color: "#b6f36b" },
   sub: { color: "#9aa5b4", marginTop: -12 }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24 },
   heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff" },
   primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 14, alignItems: "center", marginTop: 8 }, primaryText: { color: "#111820", fontWeight: "900" },
-  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, link: { color: "#b6f36b", fontWeight: "800" },
+  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, toolbarActions: { flexDirection: "row", gap: 12 },
+  gpsPanel: { backgroundColor: "#14231b", borderColor: "#355a3d", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 }, gpsText: { color: "#b6f36b", fontSize: 12, fontWeight: "800" }, gpsTime: { color: "#9aa5b4", fontSize: 11 }, link: { color: "#b6f36b", fontWeight: "800", fontSize: 12 },
   muted: { color: "#9aa5b4", fontSize: 12, marginTop: 5 }, order: { backgroundColor: "#171f2b", borderRadius: 14, padding: 16, gap: 8 },
   orderTitle: { color: "#fff", fontSize: 17, fontWeight: "900" }, address: { color: "#dce3ec", lineHeight: 20 }, amount: { color: "#b6f36b", fontSize: 20, fontWeight: "900" },
   empty: { color: "#dce3ec", backgroundColor: "#171f2b", padding: 20, borderRadius: 14, textAlign: "center" },
+  tabs: { flexDirection: "row", gap: 8 }, tab: { flex: 1, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: "#465365", alignItems: "center" }, tabActive: { backgroundColor: "#b6f36b", borderColor: "#b6f36b" }, tabText: { color: "#dce3ec", fontSize: 12, fontWeight: "800" }, tabTextActive: { color: "#111820" },
+  requestBadge: { color: "#b6f36b", fontWeight: "900", fontSize: 11 }, requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: "#0c1118" }, requestActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, requestAccept: { backgroundColor: "#17152B", borderRadius: 12, padding: 14, alignItems: "center" },
   secondary: { borderWidth: 1, borderColor: "#465365", padding: 14, borderRadius: 12, alignItems: "center" }, secondaryText: { color: "#fff", fontWeight: "800" },
   error: { color: "#ff8c8c", backgroundColor: "#381d25", padding: 12, borderRadius: 10 }, footer: { color: "#657184", textAlign: "center", marginTop: 22, fontSize: 11 },
 });

@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     bottom: 66,
   },
   bar: {
-    backgroundColor: "#0C831F",
+    backgroundColor: "#6554D9",
     borderRadius: 16,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -110,12 +110,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
-    borderColor: "#0C831F",
+    borderColor: "#6554D9",
   },
   count: {
     fontSize: 10,
     fontWeight: "800",
-    color: "#D1FAE5",
+    color: "#E9E5FF",
     letterSpacing: 0.4,
   },
   total: {

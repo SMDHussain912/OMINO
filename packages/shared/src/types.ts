@@ -146,6 +146,7 @@ export type OrderTracking = {
   storeCoords: LatLng;
   customerCoords: LatLng;
   riderCoords: LatLng;
+  riderLocationLive: boolean;
   rider: {
     name: string;
     phone: string;
@@ -269,6 +270,16 @@ export type CustomRequest = {
   nearbyRidersCount: number;
   assignedRiderName: string | null;
   assignedRiderPhone: string | null;
+  createdAt: string;
+};
+
+export type CustomRequestMessage = {
+  id: string;
+  requestId: string;
+  senderRole: "customer" | "rider";
+  senderId: string;
+  message: string;
+  readAt: string | null;
   createdAt: string;
 };
 

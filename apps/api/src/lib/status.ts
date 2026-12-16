@@ -137,6 +137,7 @@ export function trackingFromOrder(
     storeCoords,
     customerCoords,
     riderCoords,
+    riderLocationLive: overrideCoords?.lat != null && overrideCoords?.lng != null && status === "out_for_delivery",
     rider,
   };
 }

@@ -268,11 +268,11 @@ const styles = StyleSheet.create({
     width: 156,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#E7EEE8",
+    borderColor: "#E8E5F2",
     backgroundColor: "#ffffff",
     padding: 10,
     justifyContent: "space-between",
-    shadowColor: "#16351D",
+    shadowColor: "#251D63",
     shadowOpacity: 0.07,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
@@ -395,21 +395,21 @@ const styles = StyleSheet.create({
   addBtn: {
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: "#0C831F",
-    backgroundColor: "#F7FFF9",
+    borderColor: "#6554D9",
+    backgroundColor: "#EFEDFF",
     paddingHorizontal: 14,
     paddingVertical: 6,
   },
   addBtnText: {
     fontSize: 12,
     fontWeight: "800",
-    color: "#0C831F",
+    color: "#6554D9",
   },
   stepper: {
     flexDirection: "row",
     alignItems: "center",
     borderRadius: 6,
-    backgroundColor: "#0C831F",
+    backgroundColor: "#6554D9",
   },
   stepBtn: {
     paddingHorizontal: 9,
@@ -464,7 +464,7 @@ const styles = StyleSheet.create({
   modalCat: {
     fontSize: 11,
     fontWeight: "800",
-    color: "#0C831F",
+    color: "#6554D9",
     textTransform: "uppercase",
   },
   modalTitle: {
@@ -497,7 +497,7 @@ const styles = StyleSheet.create({
     color: "#1F1F1F",
   },
   modalAddBtn: {
-    backgroundColor: "#0C831F",
+    backgroundColor: "#6554D9",
     borderRadius: 10,
     paddingHorizontal: 20,
     paddingVertical: 10,
@@ -516,8 +516,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   variantChipActive: {
-    borderColor: "#0C831F",
-    backgroundColor: "#ECFDF3",
+    borderColor: "#6554D9",
+    backgroundColor: "#EFEDFF",
   },
   variantText: {
     fontSize: 11,
@@ -525,6 +525,6 @@ const styles = StyleSheet.create({
     color: "#3f3f46",
   },
   variantTextActive: {
-    color: "#0C831F",
+    color: "#6554D9",
   },
 });

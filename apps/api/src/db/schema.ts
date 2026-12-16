@@ -332,6 +332,16 @@ export const customRequests = pgTable("custom_requests", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const customRequestMessages = pgTable("custom_request_messages", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  requestId: uuid("request_id").notNull().references(() => customRequests.id, { onDelete: "cascade" }),
+  senderRole: text("sender_role").notNull(),
+  senderId: uuid("sender_id").notNull(),
+  message: text("message").notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const riders = pgTable("riders", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),

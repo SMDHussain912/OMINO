@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { formatInr, type OrderStatus } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
+import { api } from "@/lib/api";
 
 const STEPS: { id: OrderStatus; label: string }[] = [
   { id: "placed", label: "Placed" },
@@ -33,19 +34,16 @@ export default function OrdersScreen() {
     register,
     verifyEmailOtp,
     login,
-    legacyRequestPhoneOtp,
-    legacyVerifyPhoneOtp,
     forgotPassword,
     requestLegacyEmailMigration,
     verifyLegacyEmailMigration,
   } = useOmino();
 
-  const [legacyPhone, setLegacyPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
-  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot" | "legacy-phone" | "legacy-verify">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot">("login");
   const [migrationEmail, setMigrationEmail] = useState("");
   const [migrationPassword, setMigrationPassword] = useState("");
   const [migrationCode, setMigrationCode] = useState("");
@@ -54,6 +52,11 @@ export default function OrdersScreen() {
   const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
+  const [ratings, setRatings] = useState<Record<string, number>>({});
+  const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
+  const [submittedReviews, setSubmittedReviews] = useState<Record<string, boolean>>({});
+  const [reviewBusy, setReviewBusy] = useState<Record<string, boolean>>({});
+  const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setNameInput(user?.name ?? "");
@@ -75,13 +78,6 @@ export default function OrdersScreen() {
         const result = await register(email.trim(), password, fullName.trim() || undefined);
         setOtp(result.devOtp ?? "");
         setAuthMode("verify");
-      } else if (authMode === "legacy-phone") {
-        const result = await legacyRequestPhoneOtp(legacyPhone.trim());
-        setOtp(result.devOtp ?? "");
-        setAuthMode("legacy-verify");
-      } else if (authMode === "legacy-verify") {
-        await legacyVerifyPhoneOtp(legacyPhone.trim(), otp.trim());
-        setOtp("");
       } else if (authMode === "forgot") {
         await forgotPassword(email.trim());
         setErr("If that account exists, password reset instructions will be sent.");
@@ -142,29 +138,24 @@ export default function OrdersScreen() {
         )}
         {!user ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : authMode.startsWith("legacy-") ? "Existing customer sign in" : "Login to OMINO"}</Text>
+            <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : "Login to OMINO"}</Text>
             {authMode === "register" && (
               <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
             )}
-            {authMode.startsWith("legacy-") ? (
-              <TextInput value={legacyPhone} onChangeText={(v) => setLegacyPhone(v.replace(/\\D/g, ""))} maxLength={10} keyboardType="phone-pad" placeholder="Existing 10-digit mobile number" style={styles.input} />
-            ) : (
-              <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
-            )}
-            {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") ? (
+            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
+            {authMode !== "verify" && authMode !== "forgot" ? (
               <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} style={styles.input} />
-            ) : (authMode === "verify" || authMode === "legacy-verify") ? (
+            ) : authMode === "verify" ? (
               <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit verification code" style={styles.input} />
             ) : null}
             <Pressable onPress={handleAuth} style={styles.btn}>
-              <Text style={styles.btnText}>{authMode === "legacy-phone" ? "Send SMS / WhatsApp OTP" : authMode === "legacy-verify" ? "Verify existing account" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
+              <Text style={styles.btnText}>{authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
             </Pressable>
             <View style={{ flexDirection: "row", gap: 16 }}>
               {authMode === "login" ? (
                 <>
                   <Pressable onPress={() => setAuthMode("register")}><Text style={styles.linkText}>Create an account</Text></Pressable>
                   <Pressable onPress={() => setAuthMode("forgot")}><Text style={styles.linkText}>Forgot password?</Text></Pressable>
-                  <Pressable onPress={() => setAuthMode("legacy-phone")}><Text style={styles.linkText}>Existing customer? Phone OTP</Text></Pressable>
                 </>
               ) : (
                 <Pressable onPress={() => setAuthMode("login")}><Text style={styles.linkText}>Back to login</Text></Pressable>
@@ -252,7 +243,7 @@ export default function OrdersScreen() {
                 <View style={styles.mapBox}>
                   <View style={styles.mapLabels}>
                     <Text style={styles.mapPoint}>🏪 Store</Text>
-                    {order.tracking?.riderCoords && (
+                    {order.tracking?.riderLocationLive && order.tracking.riderCoords && (
                       <Pressable
                         onPress={() => {
                           const c = order.tracking!.riderCoords;
@@ -268,6 +259,15 @@ export default function OrdersScreen() {
                       📍 {order.address.label}
                     </Text>
                   </View>
+                  <Text style={styles.locationStatus}>
+                    {order.status === "out_for_delivery"
+                      ? order.tracking?.riderLocationLive
+                        ? "● Live rider GPS · refreshes automatically"
+                        : "Waiting for the rider's first GPS update…"
+                      : order.status === "delivered"
+                        ? "Delivery completed"
+                        : "Live rider tracking starts when the order is out for delivery."}
+                  </Text>
                   <View style={styles.routeTrack}>
                     <View
                       style={[styles.routeFill, { width: `${progress}%` }]}
@@ -327,6 +327,47 @@ export default function OrdersScreen() {
                   ))}
                 </View>
 
+                {order.status === "delivered" && (
+                  <View style={styles.feedbackCard}>
+                    <Text style={styles.feedbackTitle}>Delivery completed 🎉</Text>
+                    <Text style={styles.feedbackHint}>How were the products in this order? Your ratings help improve OMINO.</Text>
+                    {order.items.map((item) => (
+                      <View key={item.productId} style={styles.feedbackItem}>
+                        <Text style={styles.feedbackName}>{item.emoji} {item.name}</Text>
+                        {submittedReviews[item.productId] ? (
+                          <Text style={styles.feedbackDone}>✓ Feedback submitted</Text>
+                        ) : (
+                          <>
+                            <View style={styles.ratingRow}>
+                              {[1, 2, 3, 4, 5].map((rating) => (
+                                <Pressable key={rating} onPress={() => setRatings((prev) => ({ ...prev, [item.productId]: rating }))} style={[styles.ratingButton, ratings[item.productId] === rating && styles.ratingButtonActive]}>
+                                  <Text style={[styles.ratingText, ratings[item.productId] === rating && styles.ratingTextActive]}>{rating} ★</Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                            <TextInput value={reviewComments[item.productId] ?? ""} onChangeText={(value) => setReviewComments((prev) => ({ ...prev, [item.productId]: value.slice(0, 280) }))} placeholder="Optional product feedback" maxLength={280} style={styles.reviewInput} />
+                            <Pressable disabled={!ratings[item.productId] || reviewBusy[item.productId]} onPress={async () => {
+                              setReviewBusy((prev) => ({ ...prev, [item.productId]: true }));
+                              setReviewErrors((prev) => ({ ...prev, [item.productId]: "" }));
+                              try {
+                                await api.submitReview(item.productId, ratings[item.productId], reviewComments[item.productId] ?? "");
+                                setSubmittedReviews((prev) => ({ ...prev, [item.productId]: true }));
+                              } catch (error) {
+                                setReviewErrors((prev) => ({ ...prev, [item.productId]: error instanceof Error ? error.message : "Could not submit feedback" }));
+                              } finally {
+                                setReviewBusy((prev) => ({ ...prev, [item.productId]: false }));
+                              }
+                            }} style={[styles.feedbackSubmit, (!ratings[item.productId] || reviewBusy[item.productId]) && styles.feedbackSubmitDisabled]}>
+                              <Text style={styles.feedbackSubmitText}>{reviewBusy[item.productId] ? "Submitting…" : "Submit rating"}</Text>
+                            </Pressable>
+                            {!!reviewErrors[item.productId] && <Text style={styles.err}>{reviewErrors[item.productId]}</Text>}
+                          </>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                )}
+
                 <View style={styles.actionRow}>
                   {order.status === "placed" && (
                     <Pressable
@@ -358,7 +399,7 @@ export default function OrdersScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#fafafa" },
-  content: { padding: 16, paddingBottom: 110, gap: 14 },
+  content: { flexGrow: 1, padding: 20, paddingBottom: 110, gap: 14, justifyContent: "center", alignItems: "center" },
   headerRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -375,29 +416,36 @@ const styles = StyleSheet.create({
   },
   logoutText: { fontSize: 12, fontWeight: "700", color: "#3f3f46" },
   card: {
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
     backgroundColor: "#ffffff",
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 18,
+    padding: 18,
     borderWidth: 1,
     borderColor: "#e4e4e7",
     gap: 10,
   },
   cardTitle: { fontSize: 15, fontWeight: "700", color: "#18181b" },
-  linkText: { color: "#047857", fontSize: 12, fontWeight: "700" },
+  linkText: { color: "#0C831F", fontSize: 13, fontWeight: "800" },
   row: { flexDirection: "row", gap: 8 },
   input: {
     flex: 1,
     borderWidth: 1,
     borderColor: "#d4d4d8",
     borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 14,
+    width: "100%",
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    fontSize: 15,
   },
   btn: {
-    backgroundColor: "#047857",
-    borderRadius: 10,
+    width: "100%",
+    minHeight: 48,
+    backgroundColor: "#0C831F",
+    borderRadius: 12,
     paddingHorizontal: 16,
+    alignItems: "center",
     justifyContent: "center",
   },
   btnText: { color: "#fff", fontWeight: "700", fontSize: 13 },
@@ -429,6 +477,22 @@ const styles = StyleSheet.create({
   orderId: { fontSize: 15, fontWeight: "800", color: "#18181b" },
   subtext: { fontSize: 11, color: "#71717a", marginTop: 1 },
   orderTotal: { fontSize: 15, fontWeight: "800", color: "#18181b" },
+  feedbackCard: { backgroundColor: "#F0FDF4", borderColor: "#BBF7D0", borderWidth: 1, borderRadius: 12, padding: 12, gap: 10 },
+  feedbackTitle: { fontSize: 14, fontWeight: "800", color: "#166534" },
+  feedbackHint: { fontSize: 12, color: "#4B5563" },
+  feedbackItem: { borderTopWidth: 1, borderTopColor: "#D1FAE5", paddingTop: 10, gap: 8 },
+  feedbackName: { fontSize: 13, fontWeight: "700", color: "#18181B" },
+  ratingRow: { flexDirection: "row", gap: 6 },
+  ratingButton: { flex: 1, paddingVertical: 8, borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 8, alignItems: "center" },
+  ratingButtonActive: { backgroundColor: "#166534", borderColor: "#166534" },
+  ratingText: { color: "#374151", fontSize: 12, fontWeight: "700" },
+  ratingTextActive: { color: "#FFFFFF" },
+  reviewInput: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 8, padding: 10, fontSize: 12, backgroundColor: "#FFFFFF" },
+  feedbackSubmit: { backgroundColor: "#166534", borderRadius: 8, padding: 10, alignItems: "center" },
+  feedbackSubmitDisabled: { opacity: 0.45 },
+  feedbackSubmitText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
+  feedbackDone: { color: "#166534", fontSize: 12, fontWeight: "700" },
+  locationStatus: { fontSize: 11, color: "#0C831F", fontWeight: "700", marginTop: 6 },
   mapBox: {
     backgroundColor: "#f1f5f9",
     borderRadius: 12,

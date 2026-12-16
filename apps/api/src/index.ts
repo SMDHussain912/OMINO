@@ -2,12 +2,14 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { and, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { logger } from "hono/logger";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import {
   addressInputSchema,
   adminAssignRiderSchema,
   adminBannerInputSchema,
+  adminBannerPatchSchema,
   adminBroadcastSchema,
   adminBulkProductsSchema,
   adminBulkRidersSchema,
@@ -53,6 +55,7 @@ import {
   categories,
   coupons,
   customRequests,
+  customRequestMessages,
   inventory,
   inventoryMovements,
   suppliers,
@@ -107,6 +110,10 @@ type Variables = {
 };
 
 const app = new Hono<{ Variables: Variables }>();
+
+// Morgan-style request logging for Hono: method, path, status, and duration.
+// Hono is not Express, so its native logger middleware is the compatible choice.
+app.use("*", logger((message) => console.info(`[api] ${message}`)));
 
 const allowedOrigins = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
@@ -469,7 +476,11 @@ app.post("/auth/register", async (c) => {
     expiresAt: new Date(Date.now() + 5 * 60_000),
   });
   if (process.env.NODE_ENV !== "test") {
-    try { await sendVerificationOtp(body.email, code); } catch {
+    try {
+      await sendVerificationOtp(body.email, code);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Unknown email provider error";
+      console.error(`[email] Registration verification delivery failed: ${reason}`);
       await db.delete(emailChallenges).where(eq(emailChallenges.email, body.email));
       await db.delete(users).where(eq(users.email, body.email));
       return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
@@ -2832,11 +2843,20 @@ app.patch("/admin/orders/:id/status", async (c) => {
 app.post("/admin/banners", async (c) => {
   await requireAdmin(c);
   const body = adminBannerInputSchema.parse(await c.req.json());
+  const [latest] = await db.select({ sortOrder: banners.sortOrder }).from(banners).orderBy(desc(banners.sortOrder)).limit(1);
   const [created] = await db
     .insert(banners)
-    .values({ ...body, sortOrder: 10 })
+    .values({ ...body, sortOrder: (latest?.sortOrder ?? 0) + 10 })
     .returning();
   return c.json({ banner: created });
+});
+
+app.patch("/admin/banners/:id", async (c) => {
+  await requireAdmin(c);
+  const body = adminBannerPatchSchema.parse(await c.req.json());
+  const [updated] = await db.update(banners).set(body).where(eq(banners.id, c.req.param("id"))).returning();
+  if (!updated) return c.json({ error: "Banner not found" }, 404);
+  return c.json({ banner: updated });
 });
 
 app.delete("/admin/banners/:id", async (c) => {
@@ -3299,14 +3319,17 @@ async function scanNearbyRiders(pincode: string) {
   }));
 }
 
-function serializeCustomRequest(row: typeof customRequests.$inferSelect) {
+function serializeCustomRequest(
+  row: typeof customRequests.$inferSelect,
+  revealCustomerDetails = true,
+) {
   return {
     id: row.id,
     description: row.description,
-    imageDataUrl: row.imageDataUrl ?? null,
+    imageDataUrl: revealCustomerDetails ? row.imageDataUrl ?? null : null,
     pincode: row.pincode,
-    addressLine: row.addressLine ?? null,
-    customerPhone: row.customerPhone ?? null,
+    addressLine: revealCustomerDetails ? row.addressLine ?? null : null,
+    customerPhone: revealCustomerDetails ? row.customerPhone ?? null : null,
     status: row.status as "scanning" | "dispatched" | "accepted" | "completed" | "cancelled",
     nearbyRidersCount: row.nearbyRidersCount,
     assignedRiderName: row.assignedRiderName ?? null,
@@ -3317,19 +3340,14 @@ function serializeCustomRequest(row: typeof customRequests.$inferSelect) {
 
 app.get("/requests", async (c) => {
   const user = c.get("user");
-  const rows = user
-    ? await db
-        .select()
-        .from(customRequests)
-        .where(eq(customRequests.userId, user.id))
-        .orderBy(desc(customRequests.createdAt))
-        .limit(20)
-    : await db
-        .select()
-        .from(customRequests)
-        .orderBy(desc(customRequests.createdAt))
-        .limit(10);
-  return c.json({ requests: rows.map(serializeCustomRequest) });
+  if (!user) return c.json({ requests: [] });
+  const rows = await db
+    .select()
+    .from(customRequests)
+    .where(eq(customRequests.userId, user.id))
+    .orderBy(desc(customRequests.createdAt))
+    .limit(20);
+  return c.json({ requests: rows.map((row) => serializeCustomRequest(row)) });
 });
 
 app.post("/requests", async (c) => {
@@ -3373,7 +3391,15 @@ app.get("/rider/requests", async (c) => {
   const rows = await db.select().from(customRequests)
     .where(or(and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode)), eq(customRequests.assignedRiderPhone, rider.phone)))
     .orderBy(desc(customRequests.createdAt)).limit(40);
-  return c.json({ requests: rows.map(serializeCustomRequest) });
+  return c.json({
+    requests: rows.map((row) =>
+      serializeCustomRequest(
+        row,
+        row.assignedRiderPhone === rider.phone &&
+          (row.status === "accepted" || row.status === "completed"),
+      ),
+    ),
+  });
 });
 
 app.patch("/rider/requests/:id/accept", async (c) => {
@@ -3393,6 +3419,94 @@ app.patch("/rider/requests/:id/accept", async (c) => {
     });
   }
   return c.json({ request: serializeCustomRequest(updated) });
+});
+
+app.get("/requests/:id/messages", async (c) => {
+  const user = requireUser(c.get("user"));
+  const requestId = c.req.param("id");
+  const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
+  if (!request) return c.json({ error: "Custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
+  const rows = await db.select().from(customRequestMessages)
+    .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
+  return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })) });
+});
+
+app.post("/requests/:id/messages/read", async (c) => {
+  const user = requireUser(c.get("user"));
+  const requestId = c.req.param("id");
+  const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
+  if (!request) return c.json({ error: "Custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
+  const readAt = new Date();
+  await db.update(customRequestMessages).set({ readAt })
+    .where(and(eq(customRequestMessages.requestId, requestId), eq(customRequestMessages.senderRole, "rider"), isNull(customRequestMessages.readAt)));
+  return c.json({ ok: true, readAt: readAt.toISOString() });
+});
+
+app.post("/requests/:id/messages", async (c) => {
+  const user = requireUser(c.get("user"));
+  const requestId = c.req.param("id");
+  const payload = await c.req.json().catch(() => ({})) as { message?: unknown };
+  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  if (!message || message.length > 2000) return c.json({ error: "Message must be between 1 and 2000 characters" }, 400);
+  const [request] = await db.select().from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
+  if (!request) return c.json({ error: "Custom request not found" }, 404);
+  if (request.status !== "accepted" || !request.assignedRiderPhone) {
+    return c.json({ error: "Chat opens after a rider accepts your request" }, 409);
+  }
+  const [created] = await db.insert(customRequestMessages).values({
+    requestId, senderRole: "customer", senderId: user.id, message,
+  }).returning();
+  return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
+});
+
+app.get("/rider/requests/:id/messages", async (c) => {
+  const rider = await requireRider(c);
+  const requestId = c.req.param("id");
+  const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
+  if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
+  const rows = await db.select().from(customRequestMessages)
+    .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
+  return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })) });
+});
+
+app.post("/rider/requests/:id/messages/read", async (c) => {
+  const rider = await requireRider(c);
+  const requestId = c.req.param("id");
+  const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
+  if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
+  const readAt = new Date();
+  await db.update(customRequestMessages).set({ readAt })
+    .where(and(eq(customRequestMessages.requestId, requestId), eq(customRequestMessages.senderRole, "customer"), isNull(customRequestMessages.readAt)));
+  return c.json({ ok: true, readAt: readAt.toISOString() });
+});
+
+app.post("/rider/requests/:id/messages", async (c) => {
+  const rider = await requireRider(c);
+  const requestId = c.req.param("id");
+  const payload = await c.req.json().catch(() => ({})) as { message?: unknown };
+  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  if (!message || message.length > 2000) return c.json({ error: "Message must be between 1 and 2000 characters" }, 400);
+  const [request] = await db.select().from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
+  if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
+  const [created] = await db.insert(customRequestMessages).values({
+    requestId, senderRole: "rider", senderId: rider.id, message,
+  }).returning();
+  if (request.userId) await pushNotification({
+    userId: request.userId, title: "New message from your rider",
+    body: message.slice(0, 120), type: "order",
+  });
+  return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
 
 app.patch("/rider/requests/:id/complete", async (c) => {
