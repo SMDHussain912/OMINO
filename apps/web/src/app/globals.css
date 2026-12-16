@@ -207,3 +207,108 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 button:active:not(:disabled), a:active { transform: scale(.985); }
 ::selection { background: rgba(12,131,31,.16); }
+
+
+/* Refined dark theme: balanced contrast and clear separation between surfaces. */
+html.omino-dark {
+  color-scheme: dark;
+  --background: #101820;
+  --foreground: #edf2f7;
+  --omino-border: #2b3947;
+  --omino-muted: #a6b3c2;
+}
+html.omino-dark body,
+html.omino-dark .min-h-screen {
+  background: #101820 !important;
+  color: #edf2f7 !important;
+}
+html.omino-dark header,
+html.omino-dark nav,
+html.omino-dark footer,
+html.omino-dark aside {
+  background-color: #17222d !important;
+  border-color: #2b3947 !important;
+  color: #edf2f7 !important;
+}
+html.omino-dark main {
+  color: #edf2f7;
+}
+html.omino-dark main section,
+html.omino-dark main article,
+html.omino-dark main [class*="rounded-xl"],
+html.omino-dark main [class*="rounded-2xl"] {
+  border-color: #2b3947;
+}
+html.omino-dark main .bg-white,
+html.omino-dark main .bg-zinc-50,
+html.omino-dark main .bg-zinc-100,
+html.omino-dark main .bg-\[\#F6F8FA\],
+html.omino-dark main .bg-\[\#F8F8F8\],
+html.omino-dark main .bg-\[\#F5F7FD\],
+html.omino-dark main .bg-\[\#F8FAFC\],
+html.omino-dark main .bg-\[\#F8F9FA\] {
+  background-color: #1a2632 !important;
+  color: #edf2f7 !important;
+}
+html.omino-dark main .bg-zinc-100,
+html.omino-dark main .bg-zinc-200 {
+  background-color: #243240 !important;
+}
+html.omino-dark main input,
+html.omino-dark main select,
+html.omino-dark main textarea,
+html.omino-dark header input {
+  background-color: #111b25 !important;
+  border-color: #344454 !important;
+  color: #f3f6fa !important;
+}
+html.omino-dark main [class*="text-zinc-"],
+html.omino-dark main [class*="text-\[\#666"],
+html.omino-dark main [class*="text-\[\#525"] {
+  color: #aab7c5 !important;
+}
+html.omino-dark main .text-\[\#1F1F1F\],
+html.omino-dark main .text-\[\#14181F\],
+html.omino-dark main .text-zinc-900,
+html.omino-dark main .text-zinc-800,
+html.omino-dark main .text-zinc-700 {
+  color: #edf2f7 !important;
+}
+html.omino-dark main .border-zinc-100,
+html.omino-dark main .border-zinc-200,
+html.omino-dark main .border-\[\#E8E8E8\] {
+  border-color: #2b3947 !important;
+}
+html.omino-dark main .bg-\[\#F1FBF3\],
+html.omino-dark main .bg-\[\#ECFDF3\],
+html.omino-dark main .bg-\[\#EBF8EE\] {
+  background-color: #173326 !important;
+  color: #d9f5e2 !important;
+}
+html.omino-dark main .omino-interactive-card {
+  background-color: #1a2632;
+  border-color: #2b3947;
+  box-shadow: 0 2px 10px rgba(0,0,0,.16);
+}
+html.omino-dark main .omino-interactive-card:hover {
+  border-color: rgba(65,190,105,.45);
+  box-shadow: 0 14px 30px rgba(0,0,0,.24);
+}
+html.omino-dark main .omino-glass-panel {
+  background: rgba(26,38,50,.94);
+  border-color: #344454;
+}
+html.omino-dark main .omino-skeleton {
+  background: #243240;
+}
+
+
+/* Preserve readable foreground on the white Hot Food CTA in dark mode. */
+html.omino-dark main .omino-hero-light-button,
+html.omino-dark main .omino-hero-light-button:hover {
+  background-color: #ffffff !important;
+  color: #14181f !important;
+}
+html.omino-dark main .omino-hero-light-button svg {
+  color: #14181f !important;
+}
