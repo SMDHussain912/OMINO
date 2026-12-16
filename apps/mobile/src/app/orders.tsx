@@ -357,6 +357,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cardTitle: { fontSize: 15, fontWeight: "700", color: "#18181b" },
+  linkText: { color: "#047857", fontSize: 12, fontWeight: "700" },
   row: { flexDirection: "row", gap: 8 },
   input: {
     flex: 1,
