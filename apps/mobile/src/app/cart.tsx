@@ -207,11 +207,13 @@ export default function CartScreen() {
         <View style={styles.headerRow}>
           <Text style={styles.title}>Checkout</Text>
           {items.length > 0 && (
-            <Pressable onPress={() => clearCart().catch(() => undefined)}>
-              <Text style={styles.clearText}>Clear</Text>
+            <Pressable onPress={handleClearCart} disabled={busy}>
+              <Text style={[styles.clearText, busy && { opacity: 0.5 }]}>Clear</Text>
             </Pressable>
           )}
         </View>
+
+        {cartActionError && <Text style={styles.errText}>{cartActionError}</Text>}
 
         {items.length === 0 ? (
           <View style={{ gap: 12 }}>
