@@ -409,11 +409,11 @@ app.post("/auth/register", async (c) => {
     codeHash: hashValue(code),
     expiresAt: new Date(Date.now() + 5 * 60_000),
   });
-  try {
-    await sendVerificationOtp(body.email, code);
-  } catch {
-    await db.delete(users).where(eq(users.email, body.email));
-    return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
+  if (process.env.NODE_ENV !== "test") {
+    try { await sendVerificationOtp(body.email, code); } catch {
+      await db.delete(users).where(eq(users.email, body.email));
+      return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
+    }
   }
   const payload: { ok: boolean; devOtp?: string } = { ok: true };
   if (process.env.NODE_ENV !== "production") payload.devOtp = code;
@@ -431,10 +431,10 @@ app.post("/auth/email/otp/request", async (c) => {
     codeHash: hashValue(code),
     expiresAt: new Date(Date.now() + 5 * 60_000),
   });
-  try {
-    await sendVerificationOtp(body.email, code);
-  } catch {
-    return c.json({ error: "Email delivery is temporarily unavailable" }, 503);
+  if (process.env.NODE_ENV !== "test") {
+    try { await sendVerificationOtp(body.email, code); } catch {
+      return c.json({ error: "Email delivery is temporarily unavailable" }, 503);
+    }
   }
   return c.json({ ok: true, ...(process.env.NODE_ENV !== "production" ? { devOtp: code } : {}) });
 });
