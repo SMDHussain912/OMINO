@@ -3424,9 +3424,10 @@ app.patch("/rider/requests/:id/accept", async (c) => {
 app.get("/requests/:id/messages", async (c) => {
   const user = requireUser(c.get("user"));
   const requestId = c.req.param("id");
-  const [request] = await db.select({ id: customRequests.id }).from(customRequests)
+  const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request) return c.json({ error: "Custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
   const rows = await db.select().from(customRequestMessages)
     .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
   return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
@@ -3453,9 +3454,10 @@ app.post("/requests/:id/messages", async (c) => {
 app.get("/rider/requests/:id/messages", async (c) => {
   const rider = await requireRider(c);
   const requestId = c.req.param("id");
-  const [request] = await db.select({ id: customRequests.id }).from(customRequests)
+  const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
   const rows = await db.select().from(customRequestMessages)
     .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
   return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
@@ -3470,6 +3472,7 @@ app.post("/rider/requests/:id/messages", async (c) => {
   const [request] = await db.select().from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
   const [created] = await db.insert(customRequestMessages).values({
     requestId, senderRole: "rider", senderId: rider.id, message,
   }).returning();
