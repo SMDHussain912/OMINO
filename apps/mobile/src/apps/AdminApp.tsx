@@ -124,7 +124,7 @@ export default function AdminApp() {
   const categoryOptions = flattenCategories(categories);
 
   async function createProduct() {
-    if (!token) return;
+    if (!token || busy) return;
     const pricePaise = Math.round(Number(newProduct.price) * 100);
     const mrpPaise = Math.round(Number(newProduct.mrp || newProduct.price) * 100);
     const stock = Number(newProduct.stock);
@@ -638,8 +638,8 @@ export default function AdminApp() {
                     </View>
                     <Text style={styles.fieldLabel}>Selling price (₹) and MRP (₹)</Text>
                     <View style={styles.productFields}>
-                      <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
-                      <TextInput value={newProduct.mrp} onChangeText={v => setNewProduct(p => ({ ...p, mrp: v.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" placeholder="MRP" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={newProduct.mrp} onChangeText={v => setNewProduct(p => ({ ...p, mrp: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="MRP" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
                     </View>
                     <Text style={styles.fieldLabel}>Unit, initial stock and emoji</Text>
                     <View style={styles.productFields}>
