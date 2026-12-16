@@ -41,7 +41,25 @@ export const otpChallenges = pgTable("otp_challenges", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const emailChallenges = pgTable("email_challenges", {\n  id: uuid("id").defaultRandom().primaryKey(),\n  email: text("email").notNull(),\n  codeHash: text("code_hash").notNull(),\n  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),\n  consumedAt: timestamp("consumed_at", { withTimezone: true }),\n  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),\n});\n\nexport const passwordResetTokens = pgTable("password_reset_tokens", {\n  id: uuid("id").defaultRandom().primaryKey(),\n  userId: uuid("user_id").notNull().references(() => users.id),\n  tokenHash: text("token_hash").notNull().unique(),\n  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),\n  consumedAt: timestamp("consumed_at", { withTimezone: true }),\n  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),\n});\n\nexport const serviceAreas = pgTable("service_areas", {
+export const emailChallenges = pgTable("email_challenges", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  email: text("email").notNull(),
+  codeHash: text("code_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const serviceAreas = pgTable("service_areas", {
   id: uuid("id").defaultRandom().primaryKey(),
   pincode: text("pincode").notNull().unique(),
   city: text("city").notNull(),
