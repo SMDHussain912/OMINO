@@ -169,6 +169,22 @@ describe("OMINO API endpoints", () => {
       cart: { id: string };
     };
 
+    const loginRes = await app.request("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "customer@example.com", password: "StrongPass123!" }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginSession = await loginRes.json() as { token: string; user: { email: string } };
+    assert.equal(loginSession.user.email, "customer@example.com");
+
+    const wrongPasswordRes = await app.request("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "customer@example.com", password: "WrongPassword123!" }),
+    });
+    assert.equal(wrongPasswordRes.status, 401);
+
     const replayedOtp = await app.request("/auth/email/otp/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
