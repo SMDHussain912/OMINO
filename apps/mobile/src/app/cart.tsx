@@ -115,7 +115,7 @@ export default function CartScreen() {
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const [place] = await Location.reverseGeocodeAsync({ latitude: position.coords.latitude, longitude: position.coords.longitude });
       if (!place) throw new Error("Could not read this location. Enter your address manually.");
-      const detectedPin = place.postalCode?.replace(/\\D/g, "").slice(0, 6) ?? "";
+      const detectedPin = place.postalCode?.replace(/\D/g, "").slice(0, 6) ?? "";
       const street = [place.name, place.street].filter((part, index, all) => part && all.indexOf(part) === index).join(", ");
       setLine1(street || place.subregion || place.district || "");
       setLine2([place.subregion, place.district].filter(Boolean).filter((part) => part !== street).join(", "));
