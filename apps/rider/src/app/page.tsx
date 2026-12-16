@@ -483,7 +483,7 @@ export default function RiderPanelPage() {
                         ✅ Accept Request
                       </button>
                     )}
-                    {req.status !== "completed" && (
+                    {req.status === "accepted" && (
                       <button
                         type="button"
                         onClick={async () => {
