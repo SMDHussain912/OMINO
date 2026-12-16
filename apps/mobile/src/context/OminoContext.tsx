@@ -94,12 +94,12 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const seenNotifIds = React.useRef<Set<string>>(new Set());
 
   const toggleFavorite = useCallback((productId: string) => {
-    setFavorites((prev) =>
-      prev.includes(productId)
-        ? prev.filter((id) => id !== productId)
-        : [...prev, productId],
-    );
-  }, []);
+    const next = favorites.includes(productId)
+      ? favorites.filter((id) => id !== productId)
+      : [...favorites, productId];
+    setFavorites(next);
+    void mobileStorage.setFavorites(next).catch(() => undefined);
+  }, [favorites]);
 
   const isFavorite = useCallback(
     (productId: string) => favorites.includes(productId),
@@ -190,7 +190,10 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       try {
         await mobileStorage.initialize();
         const savedPin = mobileStorage.getPincode();
-        if (active) setPincode(savedPin);
+        if (active) {
+          setPincode(savedPin);
+          setFavorites(mobileStorage.getFavorites());
+        }
         const [homeRes, cartRes, svcRes] = await Promise.all([
           api.home(savedPin),
           api.getCart(),
