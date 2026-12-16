@@ -1071,7 +1071,7 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(riderProductResponse.status, 200);
     const riderProduct = (await riderProductResponse.json() as { product: { id: string } }).product;
-    const riderCartItem = await app.request("/cart/items", {
+    const riderCartItem = await app.request("/cart", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
