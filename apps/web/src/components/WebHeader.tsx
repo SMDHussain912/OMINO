@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { Bell, Home, Moon, Sun, Zap } from "lucide-react";
+import { Bell, Moon, Sun, Zap } from "lucide-react";
 import { formatInr } from "@omino/shared";
 import { useOmino } from "./OminoProvider";
 
@@ -42,7 +43,6 @@ export function WebHeader({
     orders,
     favorites,
     pincode,
-    serviceability,
     darkMode,
     toggleDarkMode,
     notifications,
@@ -138,21 +138,13 @@ export function WebHeader({
                 }}
                 className="flex items-center gap-1.5 text-left"
               >
-                <span className="rounded-lg bg-[#F8CB46] px-2.5 py-1 text-lg font-black tracking-tight text-[#1C1C1C] sm:text-xl">
-                  om<span className="text-[#0C831F]">ino</span>
-                </span>
-                <span className="hidden items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-extrabold text-[#1F1F1F] hover:bg-zinc-50 sm:inline-flex">
-                  <Home className="h-3.5 w-3.5" /> Home
-                </span>
+                <Image src="/omino-mark.svg" alt="OMINO logo" width={32} height={32} priority />
+                <span className="text-xl font-black tracking-tight text-[#F8CB46] sm:text-2xl">OMINO</span>
               </button>
             ) : (
               <Link href="/" className="flex items-center gap-1.5 text-left">
-                <span className="rounded-lg bg-[#F8CB46] px-2.5 py-1 text-lg font-black tracking-tight text-[#1C1C1C] sm:text-xl">
-                  om<span className="text-[#0C831F]">ino</span>
-                </span>
-                <span className="hidden items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-extrabold text-[#1F1F1F] hover:bg-zinc-50 sm:inline-flex">
-                  <Home className="h-3.5 w-3.5" /> Home
-                </span>
+                <Image src="/omino-mark.svg" alt="OMINO logo" width={32} height={32} priority />
+                <span className="text-xl font-black tracking-tight text-[#F8CB46] sm:text-2xl">OMINO</span>
               </Link>
             )}
 
@@ -163,15 +155,8 @@ export function WebHeader({
               onClick={onOpenPincode}
               className="text-left transition hover:opacity-80"
             >
-              <div className="text-xs font-extrabold leading-tight text-[#1F1F1F] sm:text-sm">
-                {serviceability?.serviceable
-                  ? `Delivery in ${serviceability.etaMinutes} mins`
-                  : "Check serviceability"}
-              </div>
-              <div className="text-[11px] text-[#666666] sm:text-xs">
-                {pincode}
-                {serviceability?.city ? `, ${serviceability.city}` : ""} ▾
-              </div>
+              <div className="text-xs font-extrabold leading-tight text-[#1F1F1F] sm:text-sm">Kakinada</div>
+              <div className="text-[11px] text-[#666666] sm:text-xs">533001 · Andhra Pradesh</div>
             </button>
           </div>
 

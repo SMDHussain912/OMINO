@@ -9,7 +9,7 @@
     "db:push": "drizzle-kit push",
     "db:seed": "tsx src/db/seed.ts",
     "admin:create": "tsx src/scripts/create-admin.ts",
-    "test": "NODE_ENV=test tsx --test src/index.test.ts",
+    "test": "NODE_ENV=test node --import tsx --test --test-timeout=120000 src/index.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "db:backup:decrypt": "node ../../scripts/decrypt-db-backup.mjs"

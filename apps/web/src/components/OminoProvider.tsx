@@ -49,14 +49,15 @@ type OminoContextValue = {
   checkPincode: (pincode: string) => Promise<Serviceability>;
   setItemQty: (productId: string, quantity: number) => Promise<void>;
   clearCart: () => Promise<void>;
-  requestOtp: (
-    phone: string,
-  ) => Promise<{
-    ok: boolean;
-    channel?: "sms" | "whatsapp" | "test" | "unconfigured";
-    devOtp?: string;
-  }>;
-  verifyOtp: (phone: string, code: string) => Promise<void>;
+  register: (email: string, password: string, name?: string) => Promise<{ devOtp?: string }>;
+  requestEmailOtp: (email: string) => Promise<{ devOtp?: string }>;
+  verifyEmailOtp: (email: string, code: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  forgotPassword: (email: string) => Promise<void>;
+  requestLegacyEmailMigration: (email: string) => Promise<{ devOtp?: string }>;
+  verifyLegacyEmailMigration: (email: string, code: string, password: string) => Promise<void>;
+  legacyRequestPhoneOtp: (phone: string) => Promise<{ devOtp?: string; channel?: string }>;
+  legacyVerifyPhoneOtp: (phone: string, code: string) => Promise<void>;
   logout: () => void;
   updateProfile: (name: string) => Promise<void>;
   topupWallet: (payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => Promise<void>;
@@ -85,7 +86,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [pincode, setPincode] = useState<string>("560034");
+  const [pincode, setPincode] = useState<string>("533001");
   const [serviceability, setServiceability] = useState<Serviceability | null>(
     null,
   );
@@ -285,25 +286,55 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     syncCart(res.cart);
   }, [syncCart]);
 
-  const requestOtp = useCallback(async (phone: string) => {
-    return api.requestOtp(phone);
+  const register = useCallback(async (email: string, password: string, name?: string) => {
+    return api.register({ email, password, name });
   }, []);
 
-  const verifyOtp = useCallback(
-    async (phone: string, code: string) => {
-      const session = await api.verifyOtp(
-        phone,
-        code,
-        storage.getCartId() ?? undefined,
-      );
-      storage.setToken(session.token);
-      setUser(session.user);
-      syncCart(session.cart);
-      await loadAuthedData();
-      showToast("Logged in to OMINO");
-    },
-    [loadAuthedData, showToast, syncCart],
-  );
+  const requestEmailOtp = useCallback(async (email: string) => {
+    return api.requestEmailOtp(email);
+  }, []);
+
+  const completeEmailLogin = useCallback(async (session: Awaited<ReturnType<typeof api.verifyEmailOtp>>) => {
+    storage.setToken(session.token);
+    setUser(session.user);
+    syncCart(session.cart);
+    await loadAuthedData();
+  }, [loadAuthedData, syncCart]);
+
+  const verifyEmailOtp = useCallback(async (email: string, code: string) => {
+    const session = await api.verifyEmailOtp(email, code, storage.getCartId() ?? undefined);
+    await completeEmailLogin(session);
+  }, [completeEmailLogin]);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const session = await api.login(email, password, storage.getCartId() ?? undefined);
+    await completeEmailLogin(session);
+  }, [completeEmailLogin]);
+
+  const forgotPassword = useCallback(async (email: string) => {
+    await api.forgotPassword(email);
+  }, []);
+
+  const requestLegacyEmailMigration = useCallback(async (email: string) => {
+    return api.requestLegacyEmailMigration(email);
+  }, []);
+
+  const verifyLegacyEmailMigration = useCallback(async (email: string, code: string, password: string) => {
+    const result = await api.verifyLegacyEmailMigration(email, code, password);
+    setUser(result.user);
+  }, []);
+
+  const legacyRequestPhoneOtp = useCallback(async (phone: string) => {
+    return api.legacyRequestPhoneOtp(phone);
+  }, []);
+
+  const legacyVerifyPhoneOtp = useCallback(async (phone: string, code: string) => {
+    const session = await api.legacyVerifyPhoneOtp(phone, code, storage.getCartId() ?? undefined);
+    storage.setToken(session.token);
+    setUser(session.user);
+    syncCart(session.cart);
+    await loadAuthedData();
+  }, [loadAuthedData, syncCart]);
 
   const logout = useCallback(() => {
     storage.setToken(null);
@@ -493,8 +524,15 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     checkPincode,
     setItemQty,
     clearCart,
-    requestOtp,
-    verifyOtp,
+    register,
+    requestEmailOtp,
+    verifyEmailOtp,
+    login,
+    forgotPassword,
+    requestLegacyEmailMigration,
+    verifyLegacyEmailMigration,
+    legacyRequestPhoneOtp,
+    legacyVerifyPhoneOtp,
     logout,
     updateProfile,
     topupWallet,

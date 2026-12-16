@@ -10,7 +10,10 @@ import {
   cartItems,
   carts,
   customRequests,
+  emailChallenges,
+  passwordResetTokens,
   inventory,
+  inventoryMovements,
   notifications,
   orderItems,
   orders,
@@ -29,6 +32,7 @@ import { hashPassword, hashValue } from "./lib/crypto";
 import { statusFromAge } from "./lib/status";
 
 after(async () => {
+  try {
   const [testUser] = await db
     .select({ id: users.id })
     .from(users)
@@ -59,6 +63,48 @@ after(async () => {
     await db.delete(sessions).where(eq(sessions.userId, testUser.id));
     await db.delete(users).where(eq(users.id, testUser.id));
   }
+  const [emailTestUser] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, "customer@example.com"))
+    .limit(1);
+  if (emailTestUser) {
+    const emailOrders = await db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(eq(orders.userId, emailTestUser.id));
+    for (const order of emailOrders) {
+      await db.delete(supportClaims).where(eq(supportClaims.orderId, order.id));
+      await db.delete(orderItems).where(eq(orderItems.orderId, order.id));
+    }
+    await db.delete(orders).where(eq(orders.userId, emailTestUser.id));
+    const emailCarts = await db.select({ id: carts.id }).from(carts).where(eq(carts.userId, emailTestUser.id));
+    for (const cart of emailCarts) await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+    await db.delete(carts).where(eq(carts.userId, emailTestUser.id));
+    await db.delete(customRequests).where(eq(customRequests.userId, emailTestUser.id));
+    await db.delete(productReviews).where(eq(productReviews.userId, emailTestUser.id));
+    await db.delete(notifications).where(eq(notifications.userId, emailTestUser.id));
+    await db.delete(addresses).where(eq(addresses.userId, emailTestUser.id));
+    await db.delete(sessions).where(eq(sessions.userId, emailTestUser.id));
+    await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, emailTestUser.id));
+    await db.delete(users).where(eq(users.id, emailTestUser.id));
+  }
+  await db.delete(emailChallenges).where(eq(emailChallenges.email, "legacy-customer@example.com"));
+  await db.delete(otpChallenges).where(eq(otpChallenges.phone, "9876509876"));
+  const [legacyTestUser] = await db.select({ id: users.id }).from(users).where(eq(users.email, "legacy-customer@example.com")).limit(1);
+  if (legacyTestUser) {
+    const legacyCarts = await db.select({ id: carts.id }).from(carts).where(eq(carts.userId, legacyTestUser.id));
+    for (const cart of legacyCarts) await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+    await db.delete(carts).where(eq(carts.userId, legacyTestUser.id));
+    await db.delete(customRequests).where(eq(customRequests.userId, legacyTestUser.id));
+    await db.delete(productReviews).where(eq(productReviews.userId, legacyTestUser.id));
+    await db.delete(notifications).where(eq(notifications.userId, legacyTestUser.id));
+    await db.delete(addresses).where(eq(addresses.userId, legacyTestUser.id));
+    await db.delete(sessions).where(eq(sessions.userId, legacyTestUser.id));
+    await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, legacyTestUser.id));
+    await db.delete(users).where(eq(users.id, legacyTestUser.id));
+  }
+  await db.delete(emailChallenges).where(eq(emailChallenges.email, "customer@example.com"));
   await db.delete(otpChallenges).where(eq(otpChallenges.phone, "9876543211"));
   await db.delete(notifications).where(eq(notifications.title, "Test Broadcast"));
   await db.delete(riders).where(eq(riders.name, "Bulk Rider 1"));
@@ -67,10 +113,23 @@ after(async () => {
     .from(products)
     .where(eq(products.name, "Bulk Test Apple"));
   for (const p of bulkProds) {
+    await db.delete(inventoryMovements).where(eq(inventoryMovements.productId, p.id));
     await db.delete(inventory).where(eq(inventory.productId, p.id));
     await db.delete(products).where(eq(products.id, p.id));
   }
-  await sql.end();
+  const riderTestProducts = await db
+    .select({ id: products.id })
+    .from(products)
+    .where(eq(products.name, "Rider Lifecycle Test Product"));
+  for (const p of riderTestProducts) {
+    await db.delete(inventoryMovements).where(eq(inventoryMovements.productId, p.id));
+    await db.delete(inventory).where(eq(inventory.productId, p.id));
+    await db.delete(products).where(eq(products.id, p.id));
+  }
+  } finally {
+    // Never leave postgres-js sockets open when cleanup itself fails.
+    await sql.end({ timeout: 5 });
+  }
 });
 
 describe("pricing & status helpers", () => {
@@ -126,7 +185,7 @@ describe("OMINO API endpoints", () => {
     assert.deepEqual(await healthRes.json(), { ok: true });
 
     const okSvc = await (
-      await app.request("/serviceability?pincode=560034")
+      await app.request("/serviceability?pincode=533001")
     ).json();
     assert.equal(okSvc.serviceable, true);
 
@@ -135,7 +194,7 @@ describe("OMINO API endpoints", () => {
     ).json();
     assert.equal(badSvc.serviceable, false);
 
-    const home = await (await app.request("/home?pincode=560034")).json();
+    const home = await (await app.request("/home?pincode=533001")).json();
     assert.ok(home.categories.length >= 8);
     assert.ok(Array.isArray(home.shelves));
     assert.ok(Array.isArray(home.combos));
@@ -148,20 +207,20 @@ describe("OMINO API endpoints", () => {
     }
   });
 
-  it("supports OTP auth, profile update, address CRUD, and order lifecycle", async () => {
-    const otpReq = await app.request("/auth/otp/request", {
+  it("supports email auth, profile update, address CRUD, and order lifecycle", async () => {
+    const registerRes = await app.request("/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9876543211" }),
+      body: JSON.stringify({ email: "customer@example.com", password: "StrongPass123!", name: "Customer" }),
     });
-    assert.equal(otpReq.status, 200);
-    const { devOtp } = (await otpReq.json()) as { devOtp: string };
+    assert.equal(registerRes.status, 201);
+    const { devOtp } = (await registerRes.json()) as { devOtp: string };
     assert.match(devOtp, /^\d{6}$/);
 
-    const verifyRes = await app.request("/auth/otp/verify", {
+    const verifyRes = await app.request("/auth/email/otp/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9876543211", code: devOtp }),
+      body: JSON.stringify({ email: "customer@example.com", code: devOtp }),
     });
     assert.equal(verifyRes.status, 200);
     const session = (await verifyRes.json()) as {
@@ -169,10 +228,64 @@ describe("OMINO API endpoints", () => {
       cart: { id: string };
     };
 
-    const replayedOtp = await app.request("/auth/otp/verify", {
+    const loginRes = await app.request("/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9876543211", code: devOtp }),
+      body: JSON.stringify({ email: "customer@example.com", password: "StrongPass123!" }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginSession = await loginRes.json() as { token: string; user: { email: string } };
+    assert.equal(loginSession.user.email, "customer@example.com");
+
+    const wrongPasswordRes = await app.request("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "customer@example.com", password: "WrongPassword123!" }),
+    });
+    assert.equal(wrongPasswordRes.status, 401);
+
+    const legacyOtpRequest = await app.request("/auth/otp/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876509876" }),
+    });
+    assert.equal(legacyOtpRequest.status, 200);
+    const legacyOtp = (await legacyOtpRequest.json()) as { devOtp: string };
+    const legacyLogin = await app.request("/auth/otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876509876", code: legacyOtp.devOtp }),
+    });
+    assert.equal(legacyLogin.status, 200);
+    const legacySession = (await legacyLogin.json()) as { token: string; user: { id: string; phone: string } };
+    const migrationRequest = await app.request("/auth/migrate/email/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${legacySession.token}` },
+      body: JSON.stringify({ email: "legacy-customer@example.com" }),
+    });
+    assert.equal(migrationRequest.status, 200);
+    const migrationOtp = (await migrationRequest.json()) as { devOtp: string };
+    const migrationVerify = await app.request("/auth/migrate/email/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${legacySession.token}` },
+      body: JSON.stringify({ email: "legacy-customer@example.com", code: migrationOtp.devOtp, password: "LegacyPass123!" }),
+    });
+    assert.equal(migrationVerify.status, 200);
+    const migrated = (await migrationVerify.json()) as { user: { id: string; phone: string; email: string } };
+    assert.equal(migrated.user.id, legacySession.user.id);
+    assert.equal(migrated.user.phone, "9876509876");
+    assert.equal(migrated.user.email, "legacy-customer@example.com");
+    const migratedLogin = await app.request("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "legacy-customer@example.com", password: "LegacyPass123!" }),
+    });
+    assert.equal(migratedLogin.status, 200);
+
+    const replayedOtp = await app.request("/auth/email/otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "customer@example.com", code: devOtp }),
     });
     assert.equal(replayedOtp.status, 401);
 
@@ -223,7 +336,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         label: "Home",
         line1: "123 4th Cross",
-        pincode: "560034",
+        pincode: "533001",
       }),
     });
     assert.equal(addrCreate.status, 200);
@@ -240,7 +353,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         label: "Work",
         line1: "456 8th Main",
-        pincode: "560038",
+        pincode: "533001",
       }),
     });
     assert.equal(addrPatch.status, 200);
@@ -248,7 +361,7 @@ describe("OMINO API endpoints", () => {
       address: { label: string; pincode: string };
     };
     assert.equal(updatedAddr.address.label, "Work");
-    assert.equal(updatedAddr.address.pincode, "560038");
+    assert.equal(updatedAddr.address.pincode, "533001");
 
     const unusedAddrRes = await app.request("/addresses", {
       method: "POST",
@@ -259,7 +372,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         label: "Temp",
         line1: "99 1st Cross",
-        pincode: "560034",
+        pincode: "533001",
       }),
     });
     assert.equal(unusedAddrRes.status, 200);
@@ -297,6 +410,17 @@ describe("OMINO API endpoints", () => {
       assert.equal(createProdRes.status, 200);
       product = ((await createProdRes.json()) as { product: { id: string } }).product;
     }
+    // Give the race test a small, deterministic stock level.
+    const raceStockSetup = await app.request(`/admin/products/${product.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({ stock: 4 }),
+    });
+    assert.equal(raceStockSetup.status, 200);
+
     const initialProductRes = await app.request(`/products/${product.id}`);
     assert.equal(initialProductRes.status, 200);
     const initialProductData = (await initialProductRes.json()) as { product: { stock: number } };
@@ -309,7 +433,7 @@ describe("OMINO API endpoints", () => {
         Authorization: `Bearer ${session.token}`,
         "X-Cart-Id": session.cart.id,
       },
-      body: JSON.stringify({ productId: product.id, quantity: 1 }),
+      body: JSON.stringify({ productId: product.id, quantity: 2 }),
     });
     assert.equal(cartRes.status, 200);
 
@@ -320,17 +444,29 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(topupRes.status, 410);
 
-    const orderRes = await app.request("/orders", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.token}`,
-        "X-Cart-Id": session.cart.id,
-      },
-      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
-    });
-    assert.equal(orderRes.status, 200);
-    const { order } = (await orderRes.json()) as {
+    const checkoutHeaders = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.token}`,
+      "X-Cart-Id": session.cart.id,
+    };
+    // Two simultaneous checkout submissions for the same full-stock cart
+    // must never create two orders or drive inventory below zero.
+    const checkoutResponses = await Promise.all([
+      app.request("/orders", {
+        method: "POST",
+        headers: checkoutHeaders,
+        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+      }),
+      app.request("/orders", {
+        method: "POST",
+        headers: checkoutHeaders,
+        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+      }),
+    ]);
+    const successfulCheckouts = checkoutResponses.filter((response) => response.status === 200);
+    assert.equal(successfulCheckouts.length, 1);
+    assert.ok(checkoutResponses.every((response) => [200, 400, 409].includes(response.status)));
+    const { order } = (await successfulCheckouts[0]!.json()) as {
       order: {
         id: string;
         paymentStatus: string;
@@ -341,6 +477,10 @@ describe("OMINO API endpoints", () => {
         };
       };
     };
+    const soldOutProduct = await app.request(`/products/${product.id}`);
+    assert.equal(soldOutProduct.status, 200);
+    const soldOutData = await soldOutProduct.json() as { product: { stock: number } };
+    assert.equal(soldOutData.product.stock, 2);
     assert.ok(order.id);
     assert.equal(order.paymentStatus, "pending");
     assert.ok(order.tracking);
@@ -355,11 +495,20 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(gpsRes.status, 401);
 
-    const cancelRes = await app.request(`/orders/${order.id}/cancel`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session.token}` },
-    });
-    assert.equal(cancelRes.status, 200);
+    // Concurrent cancellation attempts must restore inventory exactly once.
+    const cancelResponses = await Promise.all([
+      app.request(`/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}` },
+      }),
+      app.request(`/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}` },
+      }),
+    ]);
+    assert.equal(cancelResponses.filter((response) => response.status === 200).length, 1);
+    assert.equal(cancelResponses.filter((response) => response.status === 409).length, 1);
+    const cancelRes = cancelResponses.find((response) => response.status === 200)!;
     const cancelled = (await cancelRes.json()) as {
       order: { status: string; paymentStatus: string };
     };
@@ -388,7 +537,7 @@ describe("OMINO API endpoints", () => {
     assert.ok(cancellationMovementPayload.inventoryMovements.some((movement) =>
       movement.productId === product.id &&
       movement.movementType === "return" &&
-      movement.quantityDelta === 1 &&
+      movement.quantityDelta === 2 &&
       movement.reason.includes(order.id)
     ));
 
@@ -411,9 +560,49 @@ describe("OMINO API endpoints", () => {
       else process.env.NODE_ENV = originalNodeEnv;
     }
     const overview = (await adminOk.json()) as {
-      stats: { totalProducts: number };
+      stats: { totalProducts: number; totalOrders: number };
     };
     assert.ok(overview.stats.totalProducts >= 1);
+
+    const firstOrderPage = await app.request("/admin/orders?limit=1&offset=0", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(firstOrderPage.status, 200);
+    const firstPagePayload = await firstOrderPage.json() as {
+      orders: { id: string }[];
+      total: number;
+      limit: number;
+      offset: number;
+    };
+    assert.equal(firstPagePayload.limit, 1);
+    assert.equal(firstPagePayload.offset, 0);
+    assert.equal(firstPagePayload.total, overview.stats.totalOrders);
+    assert.ok(firstPagePayload.orders.length <= 1);
+
+    const secondOrderPage = await app.request("/admin/orders?limit=1&offset=1", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(secondOrderPage.status, 200);
+    const secondPagePayload = await secondOrderPage.json() as {
+      orders: { id: string }[];
+      total: number;
+      limit: number;
+      offset: number;
+    };
+    assert.equal(secondPagePayload.offset, 1);
+    assert.equal(secondPagePayload.total, firstPagePayload.total);
+    if (firstPagePayload.total > 1) {
+      assert.equal(secondPagePayload.orders.length, 1);
+      assert.notEqual(secondPagePayload.orders[0]?.id, firstPagePayload.orders[0]?.id);
+    }
+
+    const cappedOrderPage = await app.request("/admin/orders?limit=500&offset=-5", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(cappedOrderPage.status, 200);
+    const cappedPagePayload = await cappedOrderPage.json() as { limit: number; offset: number };
+    assert.equal(cappedPagePayload.limit, 100);
+    assert.equal(cappedPagePayload.offset, 0);
 
     const targetStock = initialProductStock + 5;
     const stockPatch = await app.request(`/admin/products/${product.id}`, {
@@ -831,7 +1020,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         description: "Need Dolo 650 and 1L milk from nearby shop",
         imageDataUrl: "data:image/png;base64,iVBORw0KGgo=",
-        pincode: "560034",
+        pincode: "533001",
         addressLine: "12th Main Indiranagar",
       }),
     });
@@ -858,7 +1047,7 @@ describe("OMINO API endpoints", () => {
         name: "Suresh P.",
         phone: "+91 98111 22334",
         vehicle: "EV Scooter · KA-02-EV-5555",
-        pincode: "560034",
+        pincode: "533001",
       }),
     });
     assert.equal(addRiderRes.status, 200);
@@ -900,8 +1089,83 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(replayOtp.status, 401);
 
+    const riderHome = await (await app.request("/home?pincode=533001")).json() as {
+      categories: { id: string; children?: { id: string }[] }[];
+    };
+    const riderCategoryId = riderHome.categories[0]?.children?.[0]?.id ?? riderHome.categories[0]?.id;
+    assert.ok(riderCategoryId, "rider lifecycle test needs a catalog category");
+    const riderProductResponse = await app.request("/admin/products", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        name: "Rider Lifecycle Test Product",
+        brand: "OMINO",
+        unit: "1 pack",
+        emoji: "R",
+        tint: "#ECFDF3",
+        pricePaise: 9900,
+        mrpPaise: 12000,
+        stock: 4,
+        categoryId: riderCategoryId,
+      }),
+    });
+    assert.equal(riderProductResponse.status, 200);
+    const riderProduct = (await riderProductResponse.json() as { product: { id: string } }).product;
+    const riderCartItem = await app.request("/cart", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+        "X-Cart-Id": session.cart.id,
+      },
+      body: JSON.stringify({ productId: riderProduct.id, quantity: 2 }),
+    });
+    assert.equal(riderCartItem.status, 200);
+    const riderCheckout = await app.request("/orders", {
+      method: "POST",
+      headers: checkoutHeaders,
+      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+    });
+    assert.equal(riderCheckout.status, 200);
+    const { order: riderOrder } = await riderCheckout.json() as { order: { id: string } };
+
+    const wrongAreaRider = await app.request("/admin/riders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        name: "Wrong Area Rider",
+        phone: "+91 98111 22335",
+        vehicle: "EV Scooter",
+        pincode: "533002",
+      }),
+    });
+    assert.equal(wrongAreaRider.status, 200);
+    const wrongAreaRiderBody = await wrongAreaRider.json() as { rider: { id: string } };
+    const wrongAreaAssignment = await app.request(
+      `/admin/orders/${riderOrder.id}/assign-rider`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ riderId: wrongAreaRiderBody.rider.id }),
+      },
+    );
+    assert.equal(wrongAreaAssignment.status, 409);
+    await app.request(`/admin/riders/${wrongAreaRiderBody.rider.id}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+
     const assignRes = await app.request(
-      `/admin/orders/${order.id}/assign-rider`,
+      `/admin/orders/${riderOrder.id}/assign-rider`,
       {
         method: "PATCH",
         headers: {
@@ -922,7 +1186,72 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(assignedRiderOrders.status, 200);
     const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
-    assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === order.id));
+    assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === riderOrder.id));
+
+    const backwardsAdminStatus = await app.request(
+      `/admin/orders/${riderOrder.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ status: "placed" }),
+      },
+    );
+    assert.equal(backwardsAdminStatus.status, 409);
+
+    const riderPickup = await app.request(
+      `/rider/orders/${riderOrder.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ status: "out_for_delivery" }),
+      },
+    );
+    assert.equal(riderPickup.status, 200);
+
+    const reassignDuringDelivery = await app.request(
+      `/admin/orders/${riderOrder.id}/assign-rider`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ riderId: createdRider.id }),
+      },
+    );
+    assert.equal(reassignDuringDelivery.status, 409);
+
+    const riderDelivered = await app.request(
+      `/rider/orders/${riderOrder.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ status: "delivered", cashCollected: true }),
+      },
+    );
+    assert.equal(riderDelivered.status, 200);
+
+    const reopenDeliveredOrder = await app.request(
+      `/admin/orders/${riderOrder.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ status: "packing" }),
+      },
+    );
+    assert.equal(reopenDeliveredOrder.status, 409);
 
     await db.update(riderSessions)
       .set({ expiresAt: new Date(Date.now() - 1_000) })
@@ -1006,7 +1335,7 @@ describe("OMINO API endpoints", () => {
             name: "Bulk Rider 1",
             phone: "+91 98000 11223",
             vehicle: "EV Bike · KA-01-EV-9999",
-            pincode: "560034",
+            pincode: "533001",
           },
         ],
       }),

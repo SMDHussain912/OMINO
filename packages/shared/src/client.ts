@@ -58,19 +58,16 @@ export function createApiClient(options: ClientOptions) {
 
   return {
     health: () => request<{ ok: boolean }>("/health"),
-    requestOtp: (phone: string) =>
-      request<{ ok: boolean; channel?: "sms" | "whatsapp" | "test" | "unconfigured"; devOtp?: string }>(
-        "/auth/otp/request",
-        {
-          method: "POST",
-          body: JSON.stringify({ phone }),
-        },
-      ),
-    verifyOtp: (phone: string, code: string, cartId?: string) =>
-      request<AuthSession>("/auth/otp/verify", {
-        method: "POST",
-        body: JSON.stringify({ phone, code, cartId }),
-      }),
+    legacyRequestPhoneOtp: (phone: string) => request<{ ok: boolean; channel?: "sms" | "whatsapp" | "test" | "unconfigured"; devOtp?: string }>("/auth/otp/request", { method: "POST", body: JSON.stringify({ phone }) }),
+    legacyVerifyPhoneOtp: (phone: string, code: string, cartId?: string) => request<AuthSession>("/auth/otp/verify", { method: "POST", body: JSON.stringify({ phone, code, cartId }) }),
+    register: (input: { email: string; password: string; name?: string }) => request<{ ok: boolean; devOtp?: string }>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
+    requestEmailOtp: (email: string) => request<{ ok: boolean; devOtp?: string }>("/auth/email/otp/request", { method: "POST", body: JSON.stringify({ email }) }),
+    requestLegacyEmailMigration: (email: string) => request<{ ok: boolean; devOtp?: string }>("/auth/migrate/email/request", { method: "POST", body: JSON.stringify({ email }) }),
+    verifyLegacyEmailMigration: (email: string, code: string, password: string) => request<{ ok: boolean; user: User }>("/auth/migrate/email/verify", { method: "POST", body: JSON.stringify({ email, code, password }) }),
+    verifyEmailOtp: (email: string, code: string, cartId?: string) => request<AuthSession>("/auth/email/otp/verify", { method: "POST", body: JSON.stringify({ email, code, cartId }) }),
+    login: (email: string, password: string, cartId?: string) => request<AuthSession>("/auth/login", { method: "POST", body: JSON.stringify({ email, password, cartId }) }),
+    forgotPassword: (email: string) => request<{ ok: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+    resetPassword: (token: string, password: string) => request<{ ok: boolean }>("/auth/password/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
     me: () => request<{ user: User }>("/me"),
     updateProfile: (name: string) =>
       request<{ user: User }>("/me", {

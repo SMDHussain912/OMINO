@@ -22,8 +22,16 @@ import {
   calculateBill,
   cartItemInputSchema,
   customRequestInputSchema,
-  otpRequestSchema,
-  otpVerifySchema,
+  registerSchema,
+  legacyPhoneOtpRequestSchema,
+  legacyPhoneOtpVerifySchema,
+  emailOtpRequestSchema,
+  emailOtpVerifySchema,
+  legacyEmailMigrationRequestSchema,
+  legacyEmailMigrationVerifySchema,
+  loginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
   pincodeSchema,
   placeOrderSchema,
   productReviewInputSchema,
@@ -54,6 +62,8 @@ import {
   orderItems,
   orders,
   otpChallenges,
+  emailChallenges,
+  passwordResetTokens,
   productReviews,
   products,
   riders,
@@ -78,7 +88,8 @@ import {
   searchProducts,
 } from "./lib/catalog";
 import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
-import { hashValue, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
+import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
+import { sendVerificationOtp, sendPasswordReset } from "./lib/email";
 import { dispatchOtp } from "./lib/messaging";
 import {
   createRazorpayRefund,
@@ -206,6 +217,7 @@ app.use("*", async (c, next) => {
       .select({
         userId: users.id,
         phone: users.phone,
+        email: users.email,
         name: users.name,
         walletBalancePaise: users.walletBalancePaise,
         hasOminoPass: users.hasOminoPass,
@@ -217,7 +229,8 @@ app.use("*", async (c, next) => {
     if (session) {
       user = {
         id: session.userId,
-        phone: session.phone,
+        phone: session.phone ?? "",
+        email: session.email,
         name: session.name,
         walletBalancePaise: session.walletBalancePaise,
         hasOminoPass: session.hasOminoPass,
@@ -383,34 +396,205 @@ app.onError((error, c) => {
 
 app.get("/health", (c) => c.json({ ok: true }));
 
-app.post("/auth/otp/request", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`otp-req:${ip}`, 6, 60_000);
-  const body = otpRequestSchema.parse(await c.req.json());
-  const normalizedPhone = normalizeIndianPhone(body.phone);
-  checkRateLimit(`otp-req-phone:${normalizedPhone}`, 3, 15 * 60_000);
+app.post("/auth/migrate/email/request", async (c) => {
+  const current = requireUser(c.get("user"));
+  const body = legacyEmailMigrationRequestSchema.parse(await c.req.json());
+  checkRateLimit(`legacy-email-migration:${current.id}`, 3, 15 * 60_000);
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
+  if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
   const code = randomOtp();
-  await db.insert(otpChallenges).values({
-    phone: normalizedPhone,
+  await db.insert(emailChallenges).values({
+    email: body.email,
     codeHash: hashValue(code),
     expiresAt: new Date(Date.now() + 5 * 60_000),
   });
-  const dispatch = await dispatchOtp(body.phone, code);
-  if (!dispatch.delivered && process.env.NODE_ENV === "production") {
-    return c.json(
-      { error: "WhatsApp OTP delivery failed. Configure the WhatsApp Cloud API or Twilio WhatsApp credentials." },
-      503,
-    );
+  if (process.env.NODE_ENV !== "test") {
+    try { await sendVerificationOtp(body.email, code); } catch {
+      return c.json({ error: "Email delivery is temporarily unavailable" }, 503);
+    }
   }
-  if (process.env.NODE_ENV !== "production") {
-    console.log(`[omino otp:${dispatch.channel}] ${body.phone} -> ${code}`);
+  return c.json({ ok: true, ...(process.env.NODE_ENV !== "production" ? { devOtp: code } : {}) });
+});
+
+app.post("/auth/migrate/email/verify", async (c) => {
+  const current = requireUser(c.get("user"));
+  checkRateLimit(`legacy-email-migration-verify:${current.id}`, 10, 15 * 60_000);
+  const body = legacyEmailMigrationVerifySchema.parse(await c.req.json());
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
+  if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
+  const [challenge] = await db.select().from(emailChallenges)
+    .where(and(eq(emailChallenges.email, body.email), eq(emailChallenges.codeHash, hashValue(body.code))))
+    .orderBy(desc(emailChallenges.createdAt)).limit(1);
+  if (!challenge || challenge.consumedAt || challenge.expiresAt.getTime() < Date.now()) {
+    return c.json({ error: "Invalid or expired verification code" }, 401);
   }
-  const payload: { ok: boolean; channel: string; devOtp?: string } = {
-    ok: true,
-    channel: dispatch.channel,
-  };
-  if (process.env.NODE_ENV === "test") payload.devOtp = code;
-  return c.json(payload);
+  const [consumed] = await db.update(emailChallenges).set({ consumedAt: new Date() })
+    .where(and(eq(emailChallenges.id, challenge.id), isNull(emailChallenges.consumedAt)))
+    .returning({ id: emailChallenges.id });
+  if (!consumed) return c.json({ error: "Invalid or expired verification code" }, 401);
+  const [updated] = await db.update(users).set({
+    email: body.email,
+    passwordHash: hashPassword(body.password),
+    emailVerifiedAt: new Date(),
+  }).where(and(eq(users.id, current.id), isNull(users.email))).returning();
+  if (!updated) return c.json({ error: "This account has already been migrated" }, 409);
+  return c.json({ ok: true, user: {
+    id: updated.id,
+    phone: updated.phone ?? "",
+    email: updated.email,
+    name: updated.name,
+    walletBalancePaise: updated.walletBalancePaise,
+    hasOminoPass: updated.hasOminoPass,
+  } });
+});
+
+app.post("/auth/register", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`auth-register:${ip}`, 5, 60_000);
+  const body = registerSchema.parse(await c.req.json());
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
+  if (existing) return c.json({ error: "An account with this email already exists" }, 409);
+
+  const passwordHashValue = hashPassword(body.password);
+  await db.insert(users).values({
+    email: body.email,
+    passwordHash: passwordHashValue,
+    name: body.name ?? null,
+    phone: null,
+  });
+  const code = randomOtp();
+  await db.insert(emailChallenges).values({
+    email: body.email,
+    codeHash: hashValue(code),
+    expiresAt: new Date(Date.now() + 5 * 60_000),
+  });
+  if (process.env.NODE_ENV !== "test") {
+    try { await sendVerificationOtp(body.email, code); } catch {
+      await db.delete(emailChallenges).where(eq(emailChallenges.email, body.email));
+      await db.delete(users).where(eq(users.email, body.email));
+      return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
+    }
+  }
+  const payload: { ok: boolean; devOtp?: string } = { ok: true };
+  if (process.env.NODE_ENV !== "production") payload.devOtp = code;
+  return c.json(payload, 201);
+});
+
+app.post("/auth/email/otp/request", async (c) => {
+  const body = emailOtpRequestSchema.parse(await c.req.json());
+  checkRateLimit(`email-otp:${body.email}`, 3, 15 * 60_000);
+  const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
+  if (!user || user.emailVerifiedAt) return c.json({ ok: true });
+  const code = randomOtp();
+  await db.insert(emailChallenges).values({
+    email: body.email,
+    codeHash: hashValue(code),
+    expiresAt: new Date(Date.now() + 5 * 60_000),
+  });
+  if (process.env.NODE_ENV !== "test") {
+    try { await sendVerificationOtp(body.email, code); } catch {
+      return c.json({ error: "Email delivery is temporarily unavailable" }, 503);
+    }
+  }
+  return c.json({ ok: true, ...(process.env.NODE_ENV !== "production" ? { devOtp: code } : {}) });
+});
+
+app.post("/auth/email/otp/verify", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`email-verify:${ip}`, 10, 60_000);
+  const body = emailOtpVerifySchema.parse(await c.req.json());
+  const [challenge] = await db.select().from(emailChallenges)
+    .where(and(eq(emailChallenges.email, body.email), eq(emailChallenges.codeHash, hashValue(body.code))))
+    .orderBy(desc(emailChallenges.createdAt)).limit(1);
+  if (!challenge || challenge.consumedAt || challenge.expiresAt.getTime() < Date.now()) {
+    return c.json({ error: "Invalid or expired verification code" }, 401);
+  }
+  const [consumed] = await db.update(emailChallenges).set({ consumedAt: new Date() })
+    .where(and(eq(emailChallenges.id, challenge.id), isNull(emailChallenges.consumedAt)))
+    .returning({ id: emailChallenges.id });
+  if (!consumed) return c.json({ error: "Invalid or expired verification code" }, 401);
+
+  const [user] = await db.update(users).set({ emailVerifiedAt: new Date() })
+    .where(eq(users.email, body.email)).returning();
+  if (!user) return c.json({ error: "Account not found" }, 404);
+  const token = randomToken();
+  await db.insert(sessions).values({
+    userId: user.id,
+    tokenHash: hashValue(token),
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+  });
+  const guestCartId = body.cartId ?? c.get("cartId");
+  const userCartId = await ensureCart(null, user.id);
+  const cart = await mergeCarts(guestCartId, userCartId);
+  return c.json({
+    token,
+    user: { id: user.id, phone: user.phone ?? "", email: user.email, name: user.name,
+      walletBalancePaise: user.walletBalancePaise, hasOminoPass: user.hasOminoPass },
+    cart,
+  });
+});
+
+app.post("/auth/login", async (c) => {
+  const body = loginSchema.parse(await c.req.json());
+  checkRateLimit(`login:${body.email}`, 8, 15 * 60_000);
+  const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
+  if (!user || !user.passwordHash || !user.emailVerifiedAt || !verifyPassword(body.password, user.passwordHash)) {
+    return c.json({ error: "Invalid email or password" }, 401);
+  }
+  const token = randomToken();
+  await db.insert(sessions).values({
+    userId: user.id,
+    tokenHash: hashValue(token),
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+  });
+  const guestCartId = body.cartId ?? c.get("cartId");
+  const userCartId = await ensureCart(null, user.id);
+  const cart = await mergeCarts(guestCartId, userCartId);
+  return c.json({
+    token,
+    user: { id: user.id, phone: user.phone ?? "", email: user.email, name: user.name,
+      walletBalancePaise: user.walletBalancePaise, hasOminoPass: user.hasOminoPass },
+    cart,
+  });
+});
+
+app.post("/auth/password/forgot", async (c) => {
+  const body = forgotPasswordSchema.parse(await c.req.json());
+  checkRateLimit(`password-forgot:${body.email}`, 3, 15 * 60_000);
+  const baseUrl = process.env.WEB_APP_URL?.trim();
+  if (!baseUrl) return c.json({ error: "Password reset is temporarily unavailable" }, 503);
+  const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
+  if (user?.emailVerifiedAt) {
+    const rawToken = randomToken();
+    await db.insert(passwordResetTokens).values({
+      userId: user.id,
+      tokenHash: hashValue(rawToken),
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+    });
+    const resetUrl = new URL("/reset-password", baseUrl);
+    resetUrl.searchParams.set("token", rawToken);
+    try { await sendPasswordReset(body.email, resetUrl.toString()); } catch {
+      await db.delete(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, hashValue(rawToken)));
+      return c.json({ error: "Password reset email could not be sent" }, 503);
+    }
+  }
+  return c.json({ ok: true, message: "If the account exists, password reset instructions will be sent." });
+});
+
+app.post("/auth/password/reset", async (c) => {
+  const body = resetPasswordSchema.parse(await c.req.json());
+  const [reset] = await db.select().from(passwordResetTokens)
+    .where(eq(passwordResetTokens.tokenHash, hashValue(body.token))).limit(1);
+  if (!reset || reset.consumedAt || reset.expiresAt.getTime() < Date.now()) {
+    return c.json({ error: "Invalid or expired password reset link" }, 400);
+  }
+  const [consumed] = await db.update(passwordResetTokens).set({ consumedAt: new Date() })
+    .where(and(eq(passwordResetTokens.id, reset.id), isNull(passwordResetTokens.consumedAt)))
+    .returning({ id: passwordResetTokens.id });
+  if (!consumed) return c.json({ error: "Invalid or expired password reset link" }, 400);
+  await db.update(users).set({ passwordHash: hashPassword(body.password) }).where(eq(users.id, reset.userId));
+  await db.delete(sessions).where(eq(sessions.userId, reset.userId));
+  return c.json({ ok: true });
 });
 
 app.get("/payments/config", (c) => c.json({
@@ -749,15 +933,39 @@ app.post("/admin/payments/refunds/:refundId/reconcile", async (c) => {
   });
 });
 
+app.post("/auth/otp/request", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`otp-req:${ip}`, 5, 60_000);
+  const body = legacyPhoneOtpRequestSchema.parse(await c.req.json());
+  const phone = normalizeIndianPhone(body.phone);
+  checkRateLimit(`otp-req-phone:${phone}`, 3, 5 * 60_000);
+  const code = randomOtp();
+  await db.insert(otpChallenges).values({
+    phone,
+    codeHash: hashValue(code),
+    expiresAt: new Date(Date.now() + 5 * 60_000),
+  });
+  const delivery = await dispatchOtp(phone, code);
+  if (!delivery.delivered) {
+    await db.delete(otpChallenges).where(and(eq(otpChallenges.phone, phone), eq(otpChallenges.codeHash, hashValue(code))));
+    if (process.env.NODE_ENV === "production") return c.json({ error: "OTP delivery is temporarily unavailable" }, 503);
+  }
+  return c.json({
+    ok: true,
+    channel: delivery.channel,
+    ...(process.env.NODE_ENV !== "production" ? { devOtp: code } : {}),
+  });
+});
+
 app.post("/auth/otp/verify", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`otp-ver:${ip}`, 10, 60_000);
-  const body = otpVerifySchema.parse(await c.req.json());
+  const body = legacyPhoneOtpVerifySchema.parse(await c.req.json());
   checkRateLimit(`otp-ver-phone:${normalizeIndianPhone(body.phone)}`, 5, 5 * 60_000);
   const [challenge] = await db
     .select()
     .from(otpChallenges)
-    .where(and(eq(otpChallenges.phone, body.phone), eq(otpChallenges.codeHash, hashValue(body.code))))
+    .where(and(eq(otpChallenges.phone, normalizeIndianPhone(body.phone)), eq(otpChallenges.codeHash, hashValue(body.code))))
     .orderBy(desc(otpChallenges.createdAt))
     .limit(1);
 
@@ -795,7 +1003,8 @@ app.post("/auth/otp/verify", async (c) => {
     token,
     user: {
       id: user.id,
-      phone: user.phone,
+      phone: user.phone ?? "",
+      email: user.email,
       name: user.name,
       walletBalancePaise: user.walletBalancePaise,
       hasOminoPass: user.hasOminoPass,
@@ -829,7 +1038,8 @@ app.patch("/me", async (c) => {
   return c.json({
     user: {
       id: updated.id,
-      phone: updated.phone,
+      phone: updated.phone ?? "",
+      email: updated.email,
       name: updated.name,
       walletBalancePaise: updated.walletBalancePaise,
       hasOminoPass: updated.hasOminoPass,
@@ -871,7 +1081,8 @@ app.post("/pass/subscribe", async (c) => {
   return c.json({
     user: {
       id: u.id,
-      phone: u.phone,
+      phone: u.phone ?? "",
+      email: u.email,
       name: u.name,
       walletBalancePaise: u.walletBalancePaise,
       hasOminoPass: u.hasOminoPass,
@@ -1212,7 +1423,24 @@ app.post("/orders", async (c) => {
       };
     }
   }
+  const cartId = c.get("cartId");
   const orderId = await db.transaction(async (tx) => {
+    // Serialize checkout submissions for one cart across API instances.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cartId}))`);
+    const lockedCart = await readCart(cartId);
+    if (!lockedCart.items.length) {
+      throw Object.assign(new Error("This cart has already been checked out"), { status: 409 });
+    }
+    const cartChanged =
+      lockedCart.items.length !== cart.items.length ||
+      lockedCart.items.some((item) => {
+        const previous = cart.items.find((entry) => entry.product.id === item.product.id);
+        return !previous || previous.quantity !== item.quantity;
+      });
+    if (cartChanged) {
+      throw Object.assign(new Error("Cart changed during checkout; please retry"), { status: 409 });
+    }
+
 
     if (bill.cashbackPaise > 0) {
       await tx
@@ -1240,7 +1468,7 @@ app.post("/orders", async (c) => {
       })
       .returning();
 
-    for (const item of cart.items) {
+    for (const item of lockedCart.items) {
       const updatedInventory = await tx
         .update(inventory)
         .set({ quantity: sql`${inventory.quantity} - ${item.quantity}` })
@@ -1282,7 +1510,7 @@ app.post("/orders", async (c) => {
       });
     }
 
-    await tx.delete(cartItems).where(eq(cartItems.cartId, c.get("cartId")));
+    await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
     return order.id;
   });
 
@@ -1400,16 +1628,27 @@ app.post("/orders/:id/cancel", async (c) => {
       .from(orderItems)
       .where(eq(orderItems.orderId, row.id));
     for (const item of items) {
-      const [currentInventory] = await tx.select().from(inventory)
-        .where(eq(inventory.productId, item.productId)).limit(1);
-      const quantityBefore = currentInventory?.quantity ?? 0;
-      const quantityAfter = quantityBefore + item.quantity;
-      await tx.insert(inventory)
-        .values({ productId: item.productId, quantity: quantityAfter })
-        .onConflictDoUpdate({
-          target: inventory.productId,
-          set: { quantity: quantityAfter },
-        });
+      const [updatedInventory] = await tx
+
+        .update(inventory)
+
+        .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
+
+        .where(eq(inventory.productId, item.productId))
+
+        .returning({ quantity: inventory.quantity });
+
+      const quantityAfter = updatedInventory?.quantity ?? item.quantity;
+
+      const quantityBefore = quantityAfter - item.quantity;
+
+      if (!updatedInventory) {
+
+        await tx.insert(inventory)
+
+          .values({ productId: item.productId, quantity: item.quantity });
+
+      }
       await tx.insert(inventoryMovements).values({
         productId: item.productId,
         movementType: "return",
@@ -2091,12 +2330,53 @@ app.get("/admin/inventory/forecast", async (c) => {
   });
 });
 
+app.get("/admin/orders", async (c) => {
+  await requireAdmin(c);
+  const requestedLimit = Number(c.req.query("limit") ?? 25);
+  const requestedOffset = Number(c.req.query("offset") ?? 0);
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(100, Math.max(1, Math.floor(requestedLimit)))
+    : 25;
+  const offset = Number.isFinite(requestedOffset)
+    ? Math.min(2_147_483_647, Math.max(0, Math.floor(requestedOffset)))
+    : 0;
+  const [orderRows, countRows] = await Promise.all([
+    db.select().from(orders)
+      .orderBy(desc(orders.createdAt), desc(orders.id))
+      .limit(limit)
+      .offset(offset),
+    db.select({ total: sql<number>`count(*)::int` }).from(orders),
+  ]);
+  const serializedOrders = (await Promise.all(
+    orderRows.map((row) => serializeOrder(row.id, row)),
+  ))
+    .filter((order): order is Order => order !== null)
+    .map((order): AdminOrder => ({
+      ...order,
+      customerPhone: "Private",
+      customerName: null,
+    }));
+  return c.json({
+    orders: serializedOrders,
+    total: countRows[0]?.total ?? 0,
+    limit,
+    offset,
+  });
+});
+
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
-  const [allProducts, orderRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
+  const [allProducts, orderRows, orderStatsRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
     await Promise.all([
       listProducts(),
-      db.select().from(orders).orderBy(desc(orders.createdAt)),
+      db.select().from(orders)
+        .orderBy(desc(orders.createdAt), desc(orders.id))
+        .limit(25),
+      db.select({
+        totalOrders: sql<number>`count(*)::int`,
+        activeOrders: sql<number>`count(*) filter (where ${orders.cancelledAt} is null and coalesce(${orders.statusOverride}, 'placed') not in ('delivered', 'cancelled'))::int`,
+        revenuePaise: sql<number>`coalesce(sum(${orders.grandTotalPaise}) filter (where ${orders.cancelledAt} is null and coalesce(${orders.statusOverride}, 'placed') <> 'cancelled'), 0)::double precision`,
+      }).from(orders),
       categoryTree(),
       db.select().from(banners).orderBy(banners.sortOrder),
       db.select().from(serviceAreas).orderBy(serviceAreas.pincode),
@@ -2133,18 +2413,15 @@ app.get("/admin/overview", async (c) => {
       customerName: null,
     }));
 
-  const revenuePaise = serializedOrders
-    .filter((o) => o.status !== "cancelled")
-    .reduce((sum, o) => sum + o.bill.grandTotalPaise, 0);
-  const activeOrders = serializedOrders.filter(
-    (o) => o.status !== "delivered" && o.status !== "cancelled",
-  ).length;
+  const orderStats = orderStatsRows[0];
+  const revenuePaise = Number(orderStats?.revenuePaise ?? 0);
+  const activeOrders = orderStats?.activeOrders ?? 0;
   const outOfStockCount = allProducts.filter((p) => !p.inStock).length;
 
   return c.json({
     stats: {
       revenuePaise,
-      totalOrders: serializedOrders.length,
+      totalOrders: orderStats?.totalOrders ?? 0,
       activeOrders,
       totalProducts: allProducts.length,
       outOfStockCount,
@@ -2350,6 +2627,8 @@ app.patch("/admin/products/:id", async (c) => {
   const stock = body.stock;
   if (stock !== undefined) {
     await db.transaction(async (tx) => {
+      // Serialize absolute stock adjustments with checkout decrements.
+      await tx.execute(sql`SELECT product_id FROM inventory WHERE product_id = ${productId} FOR UPDATE`);
       const [current] = await tx.select().from(inventory)
         .where(eq(inventory.productId, productId)).limit(1);
       const previousQuantity = current?.quantity ?? 0;
@@ -2469,16 +2748,27 @@ app.patch("/admin/orders/:id/status", async (c) => {
 
       const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
       for (const item of items) {
-        const [currentInventory] = await tx.select().from(inventory)
-          .where(eq(inventory.productId, item.productId)).limit(1);
-        const quantityBefore = currentInventory?.quantity ?? 0;
-        const quantityAfter = quantityBefore + item.quantity;
-        await tx.insert(inventory)
-          .values({ productId: item.productId, quantity: quantityAfter })
-          .onConflictDoUpdate({
-            target: inventory.productId,
-            set: { quantity: quantityAfter },
-          });
+        const [updatedInventory] = await tx
+
+          .update(inventory)
+
+          .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
+
+          .where(eq(inventory.productId, item.productId))
+
+          .returning({ quantity: inventory.quantity });
+
+        const quantityAfter = updatedInventory?.quantity ?? item.quantity;
+
+        const quantityBefore = quantityAfter - item.quantity;
+
+        if (!updatedInventory) {
+
+          await tx.insert(inventory)
+
+            .values({ productId: item.productId, quantity: item.quantity });
+
+        }
         await tx.insert(inventoryMovements).values({
           productId: item.productId,
           movementType: "return",
@@ -2497,9 +2787,43 @@ app.patch("/admin/orders/:id/status", async (c) => {
       }
     });
   } else {
-    await db.update(orders)
-      .set({ statusOverride: body.status })
-      .where(eq(orders.id, row.id));
+    const statusRank: Record<string, number> = {
+      placed: 0,
+      packing: 1,
+      out_for_delivery: 2,
+      delivered: 3,
+    };
+    const currentStatus = statusFromAge(
+      row.createdAt,
+      new Date(),
+      row.cancelledAt,
+      row.statusOverride,
+    );
+    if (currentStatus === "cancelled" || currentStatus === "delivered") {
+      return c.json({ error: "Completed or cancelled orders cannot be changed" }, 409);
+    }
+    if (
+      statusRank[body.status] === undefined ||
+      statusRank[body.status]! < (statusRank[currentStatus] ?? -1)
+    ) {
+      return c.json({ error: "Order status cannot move backwards" }, 409);
+    }
+    if (body.status !== currentStatus) {
+      const statusCondition = row.statusOverride === null
+        ? isNull(orders.statusOverride)
+        : eq(orders.statusOverride, row.statusOverride);
+      const [updated] = await db.update(orders)
+        .set({ statusOverride: body.status })
+        .where(and(
+          eq(orders.id, row.id),
+          isNull(orders.cancelledAt),
+          statusCondition,
+        ))
+        .returning({ id: orders.id });
+      if (!updated) {
+        return c.json({ error: "Order status changed. Refresh and try again." }, 409);
+      }
+    }
   }
 
   return c.json({ order: await serializeOrder(row.id) });
@@ -3201,6 +3525,16 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
     .limit(1);
   if (!order) return c.json({ error: "Order not found" }, 404);
 
+  const currentStatus = statusFromAge(
+    order.createdAt,
+    new Date(),
+    order.cancelledAt,
+    order.statusOverride,
+  );
+  if (currentStatus !== "placed" && currentStatus !== "packing") {
+    return c.json({ error: "Riders can only be assigned before delivery starts" }, 409);
+  }
+
   if (body.riderId) {
     const [rider] = await db
       .select()
@@ -3208,12 +3542,30 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
       .where(and(eq(riders.id, body.riderId), eq(riders.isActive, true)))
       .limit(1);
     if (!rider) return c.json({ error: "Active rider not found" }, 404);
+    const [destination] = await db.select({ pincode: addresses.pincode })
+      .from(orders)
+      .innerJoin(addresses, eq(orders.addressId, addresses.id))
+      .where(eq(orders.id, orderId))
+      .limit(1);
+    if (!destination || rider.pincode !== destination.pincode) {
+      return c.json({ error: "Rider is not assigned to this delivery area" }, 409);
+    }
   }
 
-  await db
+  const statusCondition = order.statusOverride === null
+    ? isNull(orders.statusOverride)
+    : eq(orders.statusOverride, order.statusOverride);
+  const [updated] = await db
     .update(orders)
-    .set({ assignedRiderId: body.riderId, ...(body.riderId && !order.statusOverride ? { statusOverride: "packing" } : {}) })
-    .where(eq(orders.id, orderId));
+    .set({
+      assignedRiderId: body.riderId,
+      ...(body.riderId && currentStatus === "placed" ? { statusOverride: "packing" } : {}),
+    })
+    .where(and(eq(orders.id, orderId), isNull(orders.cancelledAt), statusCondition))
+    .returning({ id: orders.id });
+  if (!updated) {
+    return c.json({ error: "Order changed while assigning rider. Refresh and try again." }, 409);
+  }
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -3222,33 +3574,38 @@ app.notFound((c) => c.json({ error: "Not found" }, 404));
 
 const port = Number(process.env.PORT ?? process.env.API_PORT ?? 4000);
 if (process.env.NODE_ENV !== "test") {
-  // Keep the production Kakinada launch area present without running the
-  // destructive demo seed script against the live database.
-  void db
-    .insert(serviceAreas)
-    .values({
-      pincode: "533001",
-      city: "Kakinada",
-      storeName: "OMINO Kakinada Hub",
-      etaMinutes: 10,
-    })
-    .onConflictDoUpdate({
-      target: serviceAreas.pincode,
-      set: {
-        city: "Kakinada",
-        storeName: "OMINO Kakinada Hub",
-        etaMinutes: 10,
-      },
-    })
-    .then(() => {
+  // Keep Kakinada as the only active launch service area.
+  void (async () => {
+    try {
+      await db
+        .delete(serviceAreas)
+        .where(sql`pincode <> '533001'`);
+
+      await db
+        .insert(serviceAreas)
+        .values({
+          pincode: "533001",
+          city: "Kakinada",
+          storeName: "OMINO Kakinada Hub",
+          etaMinutes: 10,
+        })
+        .onConflictDoUpdate({
+          target: serviceAreas.pincode,
+          set: {
+            city: "Kakinada",
+            storeName: "OMINO Kakinada Hub",
+            etaMinutes: 10,
+          },
+        });
+
       serve({ fetch: app.fetch, port }, () => {
         console.log(`OMINO API on http://127.0.0.1:${port}`);
       });
-    })
-    .catch((error) => {
+    } catch (error) {
       console.error("Failed to initialize OMINO service areas:", error);
       process.exitCode = 1;
-    });
+    }
+  })();
 }
 
 export default app;

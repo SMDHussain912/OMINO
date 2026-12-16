@@ -35,16 +35,23 @@ export function CartDrawer({
     subscribePass,
     setItemQty,
     clearCart,
-    requestOtp,
-    verifyOtp,
+    register,
+    requestEmailOtp,
+    verifyEmailOtp,
+    login,
+    legacyRequestPhoneOtp,
+    legacyVerifyPhoneOtp,
+    forgotPassword,
     saveAddress,
     editAddress,
     placeOrder,
   } = useOmino();
 
-  const [phone, setPhone] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpChannel, setOtpChannel] = useState<string | null>(null);
+  const [legacyPhone, setLegacyPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot" | "legacy-phone" | "legacy-verify">("login");
   const [otp, setOtp] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -187,31 +194,33 @@ export function CartDrawer({
 
   if (!open) return null;
 
-  async function handleSendOtp(e: React.FormEvent) {
+  async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const res = await requestOtp(phone.trim());
-      setOtpChannel(res.channel ?? null);
-      setOtpSent(true);
+      if (authMode === "register") {
+        const result = await register(email.trim(), password, fullName.trim() || undefined);
+        setOtp(result.devOtp ?? "");
+        setAuthMode("verify");
+      } else if (authMode === "legacy-phone") {
+        const result = await legacyRequestPhoneOtp(legacyPhone.trim());
+        setOtp(result.devOtp ?? "");
+        setAuthMode("legacy-verify");
+      } else if (authMode === "legacy-verify") {
+        await legacyVerifyPhoneOtp(legacyPhone.trim(), otp.trim());
+        setOtp("");
+      } else if (authMode === "forgot") {
+        await forgotPassword(email.trim());
+        setAuthError("If that account exists, password reset instructions will be sent.");
+      } else if (authMode === "verify") {
+        await verifyEmailOtp(email.trim(), otp.trim());
+        setOtp("");
+      } else {
+        await login(email.trim(), password);
+      }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Failed to send OTP");
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      await verifyOtp(phone.trim(), otp.trim());
-      setOtpSent(false);
-      setOtp("");
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Invalid OTP");
+      setAuthError(err instanceof Error ? err.message : "Authentication failed");
     } finally {
       setAuthBusy(false);
     }
@@ -746,65 +755,32 @@ export function CartDrawer({
                     Login to proceed
                   </h3>
                   <p className="mt-0.5 text-xs text-zinc-500">
-                    Enter your 10-digit Indian mobile number to verify via OTP.
+                    Sign in or create an account using your email address.
                   </p>
-
-                  {!otpSent ? (
-                    <form onSubmit={handleSendOtp} className="omino-fade-up mt-3 flex flex-col gap-2 sm:flex-row">
-                      <input
-                        type="tel"
-                        maxLength={10}
-                        value={phone}
-                        onChange={(e) =>
-                          setPhone(e.target.value.replace(/\D/g, ""))
-                        }
-                        placeholder="9876543210"
-                        className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3 py-3 text-sm focus:border-[#0C831F] focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={authBusy || phone.length !== 10}
-                        className="rounded-xl bg-[#0C831F] px-5 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#096b19] disabled:opacity-50 sm:py-2"
-                      >
-                        {authBusy ? "Sending..." : "Continue"}
-                      </button>
-                    </form>
-                  ) : (
-                    <form onSubmit={handleVerifyOtp} className="omino-fade-up mt-3 space-y-2">
-                      {otpChannel && otpChannel !== "unconfigured" && (
-                        <p className="text-[11px] font-semibold text-[#0C831F]">
-                          Verification code sent via{" "}
-                          {otpChannel === "whatsapp" ? "WhatsApp" : "SMS"}.
-                        </p>
-                      )}
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          maxLength={6}
-                          value={otp}
-                          onChange={(e) =>
-                            setOtp(e.target.value.replace(/\D/g, ""))
-                          }
-                          placeholder="6-digit OTP"
-                          className="flex-1 rounded-xl border border-zinc-300 px-3 py-2 text-sm focus:border-[#0C831F] focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={authBusy || otp.length !== 6}
-                          className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#096b19] disabled:opacity-50"
-                        >
-                          {authBusy ? "Verifying..." : "Verify"}
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setOtpSent(false)}
-                        className="text-xs font-medium text-zinc-500 hover:underline"
-                      >
-                        Change number
-                      </button>
-                    </form>
-                  )}
+                  <form onSubmit={handleAuth} className="mt-3 space-y-2">
+                    {authMode === "register" && (
+                      <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name (optional)" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
+                    )}
+                    {authMode.startsWith("legacy-") ? <input type="tel" required maxLength={10} value={legacyPhone} onChange={(e) => setLegacyPhone(e.target.value.replace(/\\D/g, ""))} placeholder="Existing 10-digit mobile number" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" /> : <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="email" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />}
+                    {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") && (
+                      <input type="password" required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
+                    )}
+                    {(authMode === "verify" || authMode === "legacy-verify") && (
+                      <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
+                    )}
+                    <button type="submit" disabled={authBusy || (authMode.startsWith("legacy-") ? (authMode === "legacy-phone" ? legacyPhone.length !== 10 : otp.length !== 6) : !email.trim() || (authMode === "verify" ? otp.length !== 6 : authMode === "forgot" ? false : !password))} className="w-full rounded-xl bg-[#0C831F] px-5 py-3 text-xs font-extrabold text-white disabled:opacity-50">
+                      {authBusy ? "Please wait..." : authMode === "legacy-phone" ? "Send SMS / WhatsApp OTP" : authMode === "legacy-verify" ? "Verify existing account" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}
+                    </button>
+                  </form>
+                  <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold text-[#0C831F]">
+                    {authMode === "login" ? (
+                      <><button type="button" onClick={() => setAuthMode("register")}>Create an account</button><button type="button" onClick={() => setAuthMode("forgot")}>Forgot password?</button><button type="button" onClick={() => setAuthMode("legacy-phone")}>Existing customer? Phone OTP</button></>
+                    ) : authMode === "register" || authMode === "forgot" || authMode.startsWith("legacy-") ? (
+                      <button type="button" onClick={() => setAuthMode("login")}>Back to login</button>
+                    ) : (
+                      <button type="button" onClick={() => setAuthMode("register")}>Back</button>
+                    )}
+                  </div>
                   {authError && (
                     <p className="mt-2 text-xs font-medium text-red-600">
                       {authError}

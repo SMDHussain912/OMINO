@@ -30,14 +30,28 @@ export default function OrdersScreen() {
     cancelOrder,
     reorder,
     refreshOrders,
-    requestOtp,
-    verifyOtp,
+    register,
+    verifyEmailOtp,
+    login,
+    legacyRequestPhoneOtp,
+    legacyVerifyPhoneOtp,
+    forgotPassword,
+    requestLegacyEmailMigration,
+    verifyLegacyEmailMigration,
   } = useOmino();
 
-  const [phone, setPhone] = useState("");
+  const [legacyPhone, setLegacyPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot" | "legacy-phone" | "legacy-verify">("login");
+  const [migrationEmail, setMigrationEmail] = useState("");
+  const [migrationPassword, setMigrationPassword] = useState("");
+  const [migrationCode, setMigrationCode] = useState("");
+  const [migrationSent, setMigrationSent] = useState(false);
+  const [migrationBusy, setMigrationBusy] = useState(false);
+  const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
 
@@ -54,28 +68,31 @@ export default function OrdersScreen() {
     return () => clearInterval(timer);
   }, [user, refreshOrders]);
 
-  async function handleSendOtp() {
+  async function handleAuth() {
     setErr(null);
     try {
-      const res = await requestOtp(phone.trim());
-      setOtpSent(true);
-      if (res.devOtp) {
-        setDevOtp(res.devOtp);
-        setOtp(res.devOtp);
+      if (authMode === "register") {
+        const result = await register(email.trim(), password, fullName.trim() || undefined);
+        setOtp(result.devOtp ?? "");
+        setAuthMode("verify");
+      } else if (authMode === "legacy-phone") {
+        const result = await legacyRequestPhoneOtp(legacyPhone.trim());
+        setOtp(result.devOtp ?? "");
+        setAuthMode("legacy-verify");
+      } else if (authMode === "legacy-verify") {
+        await legacyVerifyPhoneOtp(legacyPhone.trim(), otp.trim());
+        setOtp("");
+      } else if (authMode === "forgot") {
+        await forgotPassword(email.trim());
+        setErr("If that account exists, password reset instructions will be sent.");
+      } else if (authMode === "verify") {
+        await verifyEmailOtp(email.trim(), otp.trim());
+        setOtp("");
+      } else {
+        await login(email.trim(), password);
       }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to send OTP");
-    }
-  }
-
-  async function handleVerifyOtp() {
-    setErr(null);
-    try {
-      await verifyOtp(phone.trim(), otp.trim());
-      setOtpSent(false);
-      setOtp("");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Invalid OTP");
+      setErr(e instanceof Error ? e.message : "Authentication failed");
     }
   }
 
@@ -86,7 +103,7 @@ export default function OrdersScreen() {
           <View>
             <Text style={styles.title}>Orders & Account</Text>
             {user && (
-              <Text style={styles.subtitle}>Signed in as +91 {user.phone}</Text>
+              <Text style={styles.subtitle}>Signed in as {user.email ?? user.phone}</Text>
             )}
           </View>
           {user && (
@@ -96,41 +113,63 @@ export default function OrdersScreen() {
           )}
         </View>
 
+        {user && !user.email && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Secure your existing account</Text>
+            <Text style={styles.subtitle}>Verify an email and set a password. Your orders, wallet and addresses remain on this same account.</Text>
+            <TextInput value={migrationEmail} onChangeText={setMigrationEmail} autoCapitalize="none" keyboardType="email-address" placeholder="New email address" style={styles.input} />
+            {migrationSent && <>
+              <TextInput value={migrationCode} onChangeText={(v) => setMigrationCode(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
+              <TextInput value={migrationPassword} onChangeText={setMigrationPassword} secureTextEntry placeholder="New password (10+ characters)" style={styles.input} />
+              {!!migrationDevOtp && <Text style={styles.err}>Development OTP: {migrationDevOtp}</Text>}
+            </>}
+            <Pressable disabled={migrationBusy || !migrationEmail.trim() || (migrationSent && (migrationCode.length !== 6 || migrationPassword.length < 10))} style={styles.btn} onPress={async () => {
+              setMigrationBusy(true); setErr(null);
+              try {
+                if (!migrationSent) {
+                  const result = await requestLegacyEmailMigration(migrationEmail.trim());
+                  setMigrationDevOtp(result.devOtp ?? ""); setMigrationSent(true);
+                } else {
+                  await verifyLegacyEmailMigration(migrationEmail.trim(), migrationCode.trim(), migrationPassword);
+                  setMigrationSent(false);
+                }
+              } catch (error) { setErr(error instanceof Error ? error.message : "Account migration failed"); }
+              finally { setMigrationBusy(false); }
+            }}>
+              <Text style={styles.btnText}>{migrationBusy ? "Please wait..." : migrationSent ? "Verify and migrate account" : "Send verification code"}</Text>
+            </Pressable>
+          </View>
+        )}
         {!user ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Sign in with mobile OTP</Text>
-            {!otpSent ? (
-              <View style={styles.row}>
-                <TextInput
-                  value={phone}
-                  onChangeText={(t) => setPhone(t.replace(/\D/g, ""))}
-                  maxLength={10}
-                  keyboardType="number-pad"
-                  placeholder="9876543210"
-                  style={styles.input}
-                />
-                <Pressable onPress={handleSendOtp} style={styles.btn}>
-                  <Text style={styles.btnText}>Send OTP</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={{ gap: 8 }}>
-                {devOtp && <Text style={styles.devOtp}>Dev OTP: {devOtp}</Text>}
-                <View style={styles.row}>
-                  <TextInput
-                    value={otp}
-                    onChangeText={(t) => setOtp(t.replace(/\D/g, ""))}
-                    maxLength={6}
-                    keyboardType="number-pad"
-                    placeholder="6-digit OTP"
-                    style={styles.input}
-                  />
-                  <Pressable onPress={handleVerifyOtp} style={styles.btn}>
-                    <Text style={styles.btnText}>Verify</Text>
-                  </Pressable>
-                </View>
-              </View>
+            <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : authMode.startsWith("legacy-") ? "Existing customer sign in" : "Login to OMINO"}</Text>
+            {authMode === "register" && (
+              <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
             )}
+            {authMode.startsWith("legacy-") ? (
+              <TextInput value={legacyPhone} onChangeText={(v) => setLegacyPhone(v.replace(/\\D/g, ""))} maxLength={10} keyboardType="phone-pad" placeholder="Existing 10-digit mobile number" style={styles.input} />
+            ) : (
+              <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
+            )}
+            {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") ? (
+              <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} style={styles.input} />
+            ) : (authMode === "verify" || authMode === "legacy-verify") ? (
+              <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit verification code" style={styles.input} />
+            ) : null}
+            <Pressable onPress={handleAuth} style={styles.btn}>
+              <Text style={styles.btnText}>{authMode === "legacy-phone" ? "Send SMS / WhatsApp OTP" : authMode === "legacy-verify" ? "Verify existing account" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
+            </Pressable>
+            <View style={{ flexDirection: "row", gap: 16 }}>
+              {authMode === "login" ? (
+                <>
+                  <Pressable onPress={() => setAuthMode("register")}><Text style={styles.linkText}>Create an account</Text></Pressable>
+                  <Pressable onPress={() => setAuthMode("forgot")}><Text style={styles.linkText}>Forgot password?</Text></Pressable>
+                  <Pressable onPress={() => setAuthMode("legacy-phone")}><Text style={styles.linkText}>Existing customer? Phone OTP</Text></Pressable>
+                </>
+              ) : (
+                <Pressable onPress={() => setAuthMode("login")}><Text style={styles.linkText}>Back to login</Text></Pressable>
+              )}
+            </View>
             {err && <Text style={styles.err}>{err}</Text>}
           </View>
         ) : orders.length === 0 ? (
@@ -344,6 +383,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cardTitle: { fontSize: 15, fontWeight: "700", color: "#18181b" },
+  linkText: { color: "#047857", fontSize: 12, fontWeight: "700" },
   row: { flexDirection: "row", gap: 8 },
   input: {
     flex: 1,

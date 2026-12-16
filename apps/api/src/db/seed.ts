@@ -284,11 +284,7 @@ async function seed() {
   await db.delete(serviceAreas);
 
   await db.insert(serviceAreas).values([
-    { pincode: "560001", city: "Bengaluru", storeName: "OMINO MG Road Hub", etaMinutes: 11 },
-    { pincode: "560034", city: "Bengaluru", storeName: "OMINO Koramangala Hub", etaMinutes: 10 },
-    { pincode: "560038", city: "Bengaluru", storeName: "OMINO Indiranagar Hub", etaMinutes: 12 },
-    { pincode: "560095", city: "Bengaluru", storeName: "OMINO Koramangala 4th Hub", etaMinutes: 9 },
-    { pincode: "560102", city: "Bengaluru", storeName: "OMINO HSR Layout Hub", etaMinutes: 10 },
+    { pincode: "533001", city: "Kakinada", storeName: "OMINO Kakinada Hub", etaMinutes: 10 },
   ]);
 
   await db.insert(banners).values([

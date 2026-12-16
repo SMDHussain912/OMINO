@@ -781,15 +781,8 @@ export function Storefront() {
       <footer className="mt-12 border-t border-[#EEEEEE] bg-[#F8F9FA] py-10">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 text-xs text-[#666666] sm:grid-cols-3">
           <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="rounded bg-[#F8CB46] px-2 py-0.5 text-sm font-black text-[#1C1C1C]">
-                om<span className="text-[#0C831F]">ino</span>
-              </span>
-              <span className="font-bold text-[#1F1F1F]">10-Minute Delivery</span>
-            </div>
-            <p className="leading-relaxed">
-              Fresh groceries, dairy, snacks &amp; household essentials delivered from your nearest OMINO dark store.
-            </p>
+            <span className="text-base font-black tracking-tight text-[#1F1F1F]">OMINO</span>
+            <p className="leading-relaxed">Fresh groceries and everyday essentials in Kakinada.</p>
           </div>
 
           <div>
@@ -815,11 +808,8 @@ export function Storefront() {
           </div>
 
           <div className="space-y-2">
-            <h3 className="font-extrabold uppercase tracking-wider text-[#1F1F1F]">
-              Serviceable Pincodes
-            </h3>
-            <p>Bengaluru: 560001, 560034, 560038, 560095, 560102</p>
-            <p>Free delivery on orders ₹199+ · Coupons: OMINO50, FIRST20, FREEDEL</p>
+            <h3 className="font-extrabold uppercase tracking-wider text-[#1F1F1F]">Delivery Location</h3>
+            <p>Kakinada, Andhra Pradesh · 533001</p>
           </div>
         </div>
       </footer>

@@ -11,6 +11,7 @@ export type PaymentMethod = "wallet" | "cod" | "razorpay";
 export type User = {
   id: string;
   phone: string;
+  email?: string | null;
   name: string | null;
   walletBalancePaise: number;
   hasOminoPass: boolean;
