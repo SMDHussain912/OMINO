@@ -12,7 +12,7 @@ export const emailOtpRequestSchema = z.object({ email: emailSchema });
 export const legacyEmailMigrationRequestSchema = z.object({ email: emailSchema });
 export const legacyEmailMigrationVerifySchema = z.object({
   email: emailSchema,
-  code: z.string().regex(/^\\d{6}$/, "Enter the 6-digit OTP"),
+  code: z.string().regex(/^\d{6}$/, "Enter the 6-digit OTP"),
   password: z.string().min(10).max(128),
 });
 export const emailOtpVerifySchema = z.object({ email: emailSchema, code: z.string().regex(/^\d{6}$/, "Enter the 6-digit OTP"), cartId: z.string().uuid().optional() });
