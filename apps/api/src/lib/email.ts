@@ -94,10 +94,10 @@ export async function sendEmail(input: {
         "",
         input.html,
         `--${boundary}--`,
-      ].join("\\r\\n")
+      ].join("\r\n")
     : input.text;
 
-  const raw = encodeBase64Url(`${headers.join("\\r\\n")}\\r\\n\\r\\n${body}`);
+  const raw = encodeBase64Url(`${headers.join("\r\n")}\\r\\n\\r\\n${body}`);
   const accessToken = await getAccessToken();
   const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
@@ -109,8 +109,11 @@ export async function sendEmail(input: {
   });
 
   if (!response.ok) {
+    const providerError = await response.text().catch(() => "");
     cachedAccessToken = null;
-    throw new Error(`Gmail API send failed with status ${response.status}`);
+    // Keep provider diagnostics bounded and avoid logging message contents or credentials.
+    const detail = providerError.slice(0, 500);
+    throw new Error(`Gmail API send failed with status ${response.status}${detail ? `: ${detail}` : ""}`);
   }
 }
 
