@@ -1611,16 +1611,27 @@ app.post("/orders/:id/cancel", async (c) => {
       .from(orderItems)
       .where(eq(orderItems.orderId, row.id));
     for (const item of items) {
-      const [currentInventory] = await tx.select().from(inventory)
-        .where(eq(inventory.productId, item.productId)).limit(1);
-      const quantityBefore = currentInventory?.quantity ?? 0;
-      const quantityAfter = quantityBefore + item.quantity;
-      await tx.insert(inventory)
-        .values({ productId: item.productId, quantity: quantityAfter })
-        .onConflictDoUpdate({
-          target: inventory.productId,
-          set: { quantity: quantityAfter },
-        });
+      const [updatedInventory] = await tx
+
+        .update(inventory)
+
+        .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
+
+        .where(eq(inventory.productId, item.productId))
+
+        .returning({ quantity: inventory.quantity });
+
+      const quantityAfter = updatedInventory?.quantity ?? item.quantity;
+
+      const quantityBefore = quantityAfter - item.quantity;
+
+      if (!updatedInventory) {
+
+        await tx.insert(inventory)
+
+          .values({ productId: item.productId, quantity: item.quantity });
+
+      }
       await tx.insert(inventoryMovements).values({
         productId: item.productId,
         movementType: "return",
@@ -2561,6 +2572,8 @@ app.patch("/admin/products/:id", async (c) => {
   const stock = body.stock;
   if (stock !== undefined) {
     await db.transaction(async (tx) => {
+      // Serialize absolute stock adjustments with checkout decrements.
+      await tx.execute(sql`SELECT product_id FROM inventory WHERE product_id = ${productId} FOR UPDATE`);
       const [current] = await tx.select().from(inventory)
         .where(eq(inventory.productId, productId)).limit(1);
       const previousQuantity = current?.quantity ?? 0;
@@ -2680,16 +2693,27 @@ app.patch("/admin/orders/:id/status", async (c) => {
 
       const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
       for (const item of items) {
-        const [currentInventory] = await tx.select().from(inventory)
-          .where(eq(inventory.productId, item.productId)).limit(1);
-        const quantityBefore = currentInventory?.quantity ?? 0;
-        const quantityAfter = quantityBefore + item.quantity;
-        await tx.insert(inventory)
-          .values({ productId: item.productId, quantity: quantityAfter })
-          .onConflictDoUpdate({
-            target: inventory.productId,
-            set: { quantity: quantityAfter },
-          });
+        const [updatedInventory] = await tx
+
+          .update(inventory)
+
+          .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
+
+          .where(eq(inventory.productId, item.productId))
+
+          .returning({ quantity: inventory.quantity });
+
+        const quantityAfter = updatedInventory?.quantity ?? item.quantity;
+
+        const quantityBefore = quantityAfter - item.quantity;
+
+        if (!updatedInventory) {
+
+          await tx.insert(inventory)
+
+            .values({ productId: item.productId, quantity: item.quantity });
+
+        }
         await tx.insert(inventoryMovements).values({
           productId: item.productId,
           movementType: "return",
