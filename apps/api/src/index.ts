@@ -55,6 +55,7 @@ import {
   categories,
   coupons,
   customRequests,
+  customRequestMessages,
   inventory,
   inventoryMovements,
   suppliers,
@@ -3412,6 +3413,65 @@ app.patch("/rider/requests/:id/accept", async (c) => {
     });
   }
   return c.json({ request: serializeCustomRequest(updated) });
+});
+
+app.get("/requests/:id/messages", async (c) => {
+  const user = requireUser(c.get("user"));
+  const requestId = c.req.param("id");
+  const [request] = await db.select({ id: customRequests.id }).from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
+  if (!request) return c.json({ error: "Custom request not found" }, 404);
+  const rows = await db.select().from(customRequestMessages)
+    .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
+  return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
+});
+
+app.post("/requests/:id/messages", async (c) => {
+  const user = requireUser(c.get("user"));
+  const requestId = c.req.param("id");
+  const payload = await c.req.json().catch(() => ({})) as { message?: unknown };
+  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  if (!message || message.length > 2000) return c.json({ error: "Message must be between 1 and 2000 characters" }, 400);
+  const [request] = await db.select().from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
+  if (!request) return c.json({ error: "Custom request not found" }, 404);
+  if (request.status !== "accepted" || !request.assignedRiderPhone) {
+    return c.json({ error: "Chat opens after a rider accepts your request" }, 409);
+  }
+  const [created] = await db.insert(customRequestMessages).values({
+    requestId, senderRole: "customer", senderId: user.id, message,
+  }).returning();
+  return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
+});
+
+app.get("/rider/requests/:id/messages", async (c) => {
+  const rider = await requireRider(c);
+  const requestId = c.req.param("id");
+  const [request] = await db.select({ id: customRequests.id }).from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
+  if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  const rows = await db.select().from(customRequestMessages)
+    .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
+  return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
+});
+
+app.post("/rider/requests/:id/messages", async (c) => {
+  const rider = await requireRider(c);
+  const requestId = c.req.param("id");
+  const payload = await c.req.json().catch(() => ({})) as { message?: unknown };
+  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  if (!message || message.length > 2000) return c.json({ error: "Message must be between 1 and 2000 characters" }, 400);
+  const [request] = await db.select().from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
+  if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  const [created] = await db.insert(customRequestMessages).values({
+    requestId, senderRole: "rider", senderId: rider.id, message,
+  }).returning();
+  if (request.userId) await pushNotification({
+    userId: request.userId, title: "New message from your rider",
+    body: message.slice(0, 120), type: "order",
+  });
+  return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
 
 app.patch("/rider/requests/:id/complete", async (c) => {
