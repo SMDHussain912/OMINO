@@ -165,7 +165,19 @@ export default function CartScreen() {
     }
   }
 
-  async function handleClearCart() {\n    setCartActionError(null);\n    setBusy(true);\n    try {\n      await clearCart();\n    } catch (e) {\n      setCartActionError(e instanceof Error ? e.message : "Could not clear your cart. Try again.");\n    } finally {\n      setBusy(false);\n    }\n  }\n\n  async function handlePlaceOrder() {
+  async function handleClearCart() {
+    setCartActionError(null);
+    setBusy(true);
+    try {
+      await clearCart();
+    } catch (e) {
+      setCartActionError(e instanceof Error ? e.message : "Could not clear your cart. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePlaceOrder() {
     if (!selectedAddressId) {
       setOrderError("Select or add a delivery address");
       return;
