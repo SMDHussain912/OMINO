@@ -9,6 +9,7 @@ import {
   addressInputSchema,
   adminAssignRiderSchema,
   adminBannerInputSchema,
+  adminBannerPatchSchema,
   adminBroadcastSchema,
   adminBulkProductsSchema,
   adminBulkRidersSchema,
@@ -2846,6 +2847,14 @@ app.post("/admin/banners", async (c) => {
     .values({ ...body, sortOrder: 10 })
     .returning();
   return c.json({ banner: created });
+});
+
+app.patch("/admin/banners/:id", async (c) => {
+  await requireAdmin(c);
+  const body = adminBannerPatchSchema.parse(await c.req.json());
+  const [updated] = await db.update(banners).set(body).where(eq(banners.id, c.req.param("id"))).returning();
+  if (!updated) return c.json({ error: "Banner not found" }, 404);
+  return c.json({ banner: updated });
 });
 
 app.delete("/admin/banners/:id", async (c) => {
