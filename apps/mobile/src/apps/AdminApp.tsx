@@ -55,6 +55,9 @@ export default function AdminApp() {
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [savingProduct, setSavingProduct] = useState<string | null>(null);
+  const [categories, setCategories] = useState<Array<{ id: string; name: string; children?: Array<{ id: string; name: string; children?: Array<{ id: string; name: string }> }> }>>([]);
+  const [showProductForm, setShowProductForm] = useState(false);
+  const [newProduct, setNewProduct] = useState({ name: "", brand: "", description: "", unit: "1 pc", emoji: "📦", tint: "#ECFDF3", price: "", mrp: "", stock: "20", categoryId: "", isBestseller: false, isDeal: false });
   const [riders, setRiders] = useState<AdminRider[]>([]);
   const [riderName, setRiderName] = useState("");
   const [riderPhone, setRiderPhone] = useState("");
@@ -102,6 +105,53 @@ export default function AdminApp() {
     return () => { active = false; };
   }, [loadOverview]);
 
+
+  const loadCategories = useCallback(async () => {
+    const response = await fetch(`${API_URL}/categories`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Unable to load categories");
+    setCategories((data.categories ?? []) as typeof categories);
+  }, []);
+
+  const categoryOptions = categories.flatMap((parent) =>
+    parent.children?.length ? parent.children.flatMap((child) =>
+      child.children?.length ? child.children.map((leaf) => ({ id: leaf.id, name: `${parent.name} / ${child.name} / ${leaf.name}` })) : [{ id: child.id, name: `${parent.name} / ${child.name}` }],
+    ) : [{ id: parent.id, name: parent.name }],
+  );
+
+  async function createProduct() {
+    if (!token) return;
+    const pricePaise = Math.round(Number(newProduct.price) * 100);
+    const mrpPaise = Math.round(Number(newProduct.mrp || newProduct.price) * 100);
+    const stock = Number(newProduct.stock);
+    if (newProduct.name.trim().length < 2 || !newProduct.brand.trim() || !newProduct.categoryId || !newProduct.unit.trim()) {
+      setError("Enter product name, brand, unit and select a category."); return;
+    }
+    if (!Number.isSafeInteger(pricePaise) || pricePaise < 100 || !Number.isSafeInteger(mrpPaise) || mrpPaise < pricePaise) {
+      setError("Enter a valid selling price and MRP. MRP cannot be lower than selling price."); return;
+    }
+    if (!Number.isInteger(stock) || stock < 0 || stock > 10000) { setError("Stock must be between 0 and 10,000."); return; }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/products`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: newProduct.name.trim(), brand: newProduct.brand.trim(), description: newProduct.description.trim(),
+          unit: newProduct.unit.trim(), emoji: newProduct.emoji.trim() || "📦", tint: newProduct.tint,
+          pricePaise, mrpPaise, stock, categoryId: newProduct.categoryId,
+          isBestseller: newProduct.isBestseller, isDeal: newProduct.isDeal,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to create product");
+      setNewProduct({ name: "", brand: "", description: "", unit: "1 pc", emoji: "📦", tint: "#ECFDF3", price: "", mrp: "", stock: "20", categoryId: "", isBestseller: false, isDeal: false });
+      setShowProductForm(false);
+      await loadOverview(token);
+      Alert.alert("Product added", "The product is now in your catalogue.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Product creation failed"); }
+    finally { setBusy(false); }
+  }
 
   const loadOrders = useCallback(async (auth: string) => {
     const response = await fetch(`${API_URL}/admin/orders?limit=50&offset=0`, {
@@ -331,6 +381,7 @@ export default function AdminApp() {
     setBusy(true); setError("");
     try {
       if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
+      else if (tab === "products") await loadCategories();
       else if (tab === "riders") await loadRiders(token);
       else if (tab === "procurement") await loadProcurement(token);
       else if (tab === "forecast") await loadInventoryForecast(token);
@@ -555,7 +606,47 @@ export default function AdminApp() {
               </>
             ) : activeTab === "products" ? (
               <>
-                <Text style={styles.sectionHint}>Manage selling prices and on-hand stock. Changes are recorded in inventory history.</Text>
+                <View style={styles.toolbar}>
+                  <Text style={styles.sectionHint}>Manage catalogue, selling prices and stock.</Text>
+                  <Pressable onPress={() => { setShowProductForm((value) => !value); if (!categories.length) loadCategories().catch(e => setError(e instanceof Error ? e.message : "Category loading failed")); }} style={styles.primary}>
+                    <Text style={styles.primaryText}>{showProductForm ? "Close form" : "+ Add product"}</Text>
+                  </Pressable>
+                </View>
+                {showProductForm && (
+                  <View style={styles.panel}>
+                    <Text style={styles.orderTitle}>Create product</Text>
+                    <Text style={styles.fieldLabel}>Product name</Text>
+                    <TextInput value={newProduct.name} onChangeText={v => setNewProduct(p => ({ ...p, name: v }))} placeholder="e.g. Farm Fresh Milk" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Brand</Text>
+                    <TextInput value={newProduct.brand} onChangeText={v => setNewProduct(p => ({ ...p, brand: v }))} placeholder="Brand name" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Description</Text>
+                    <TextInput value={newProduct.description} onChangeText={v => setNewProduct(p => ({ ...p, description: v }))} placeholder="Product description (optional)" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Category</Text>
+                    <View style={styles.filters}>
+                      {categoryOptions.map(category => (
+                        <Pressable key={category.id} onPress={() => setNewProduct(p => ({ ...p, categoryId: category.id }))} style={[styles.filter, newProduct.categoryId === category.id && styles.filterActive]}>
+                          <Text style={[styles.filterText, newProduct.categoryId === category.id && styles.filterTextActive]}>{category.name}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    <Text style={styles.fieldLabel}>Selling price (₹) and MRP (₹)</Text>
+                    <View style={styles.productFields}>
+                      <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={newProduct.mrp} onChangeText={v => setNewProduct(p => ({ ...p, mrp: v.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" placeholder="MRP" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                    </View>
+                    <Text style={styles.fieldLabel}>Unit, initial stock and emoji</Text>
+                    <View style={styles.productFields}>
+                      <TextInput value={newProduct.unit} onChangeText={v => setNewProduct(p => ({ ...p, unit: v }))} placeholder="1 pc / 500 g" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={newProduct.stock} onChangeText={v => setNewProduct(p => ({ ...p, stock: v.replace(/\D/g, "") }))} keyboardType="number-pad" placeholder="Stock" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={newProduct.emoji} onChangeText={v => setNewProduct(p => ({ ...p, emoji: v }))} placeholder="📦" placeholderTextColor="#8b95a5" style={[styles.input, { width: 70 }]} />
+                    </View>
+                    <View style={styles.actionRow}>
+                      <Pressable onPress={() => setNewProduct(p => ({ ...p, isBestseller: !p.isBestseller }))} style={[styles.filter, newProduct.isBestseller && styles.filterActive]}><Text style={[styles.filterText, newProduct.isBestseller && styles.filterTextActive]}>Bestseller {newProduct.isBestseller ? "✓" : ""}</Text></Pressable>
+                      <Pressable onPress={() => setNewProduct(p => ({ ...p, isDeal: !p.isDeal }))} style={[styles.filter, newProduct.isDeal && styles.filterActive]}><Text style={[styles.filterText, newProduct.isDeal && styles.filterTextActive]}>Deal {newProduct.isDeal ? "✓" : ""}</Text></Pressable>
+                    </View>
+                    <Pressable disabled={busy} onPress={createProduct} style={styles.primary}><Text style={styles.primaryText}>{busy ? "Adding..." : "Add product to catalogue"}</Text></Pressable>
+                  </View>
+                )}
                 <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#8b95a5" style={styles.input} />
                 <View style={styles.grid}>
                   <Metric label="Products" value={String(overview?.stats.totalProducts ?? 0)} />
