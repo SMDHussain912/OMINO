@@ -10,6 +10,8 @@ import {
   cartItems,
   carts,
   customRequests,
+  emailChallenges,
+  passwordResetTokens,
   inventory,
   notifications,
   orderItems,
@@ -59,6 +61,21 @@ after(async () => {
     await db.delete(sessions).where(eq(sessions.userId, testUser.id));
     await db.delete(users).where(eq(users.id, testUser.id));
   }
+  const [emailTestUser] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, "customer@example.com"))
+    .limit(1);
+  if (emailTestUser) {
+    const emailCarts = await db.select({ id: carts.id }).from(carts).where(eq(carts.userId, emailTestUser.id));
+    for (const cart of emailCarts) await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+    await db.delete(carts).where(eq(carts.userId, emailTestUser.id));
+    await db.delete(addresses).where(eq(addresses.userId, emailTestUser.id));
+    await db.delete(sessions).where(eq(sessions.userId, emailTestUser.id));
+    await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, emailTestUser.id));
+    await db.delete(users).where(eq(users.id, emailTestUser.id));
+  }
+  await db.delete(emailChallenges).where(eq(emailChallenges.email, "customer@example.com"));
   await db.delete(otpChallenges).where(eq(otpChallenges.phone, "9876543211"));
   await db.delete(notifications).where(eq(notifications.title, "Test Broadcast"));
   await db.delete(riders).where(eq(riders.name, "Bulk Rider 1"));
