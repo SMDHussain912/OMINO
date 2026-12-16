@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
   brandEta: {
     fontSize: 22,
     fontWeight: "900",
-    color: "#1C1C1C",
+    color: "#FFFFFF",
     lineHeight: 26,
   },
   locationText: {
@@ -643,7 +643,7 @@ const styles = StyleSheet.create({
   liveOrderCta: {
     fontSize: 12,
     fontWeight: "800",
-    color: "#0C831F",
+    color: "#6554D9",
   },
   pinBox: {
     backgroundColor: "#ffffff",
@@ -659,7 +659,7 @@ const styles = StyleSheet.create({
     padding: 12,
     alignItems: "center",
   },
-  currentLocationText: { color: "#0C831F", fontWeight: "800" },
+  currentLocationText: { color: "#6554D9", fontWeight: "800" },
   locationMessage: { color: "#444", fontSize: 12 },
   pinRow: {
     flexDirection: "row",
@@ -675,7 +675,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   pinBtn: {
-    backgroundColor: "#0C831F",
+    backgroundColor: "#6554D9",
     borderRadius: 10,
     paddingHorizontal: 16,
     justifyContent: "center",
@@ -699,7 +699,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#f4f4f5",
   },
   pinChipActive: {
-    borderColor: "#0C831F",
+    borderColor: "#6554D9",
     backgroundColor: "#EFEDFF",
   },
   pinChipText: {
@@ -708,7 +708,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   pinChipTextActive: {
-    color: "#0C831F",
+    color: "#6554D9",
   },
   warningBox: {
     backgroundColor: "#fef3c7",
@@ -779,7 +779,7 @@ const styles = StyleSheet.create({
   seeAll: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#0C831F",
+    color: "#6554D9",
   },
   flashBadge: {
     fontSize: 10,
@@ -930,7 +930,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   notifRowUnread: {
-    backgroundColor: "#ECFDF3",
+    backgroundColor: "#EFEDFF",
     borderColor: "#BCEAD0",
   },
   notifTitle: { fontSize: 13, fontWeight: "800", color: "#14181F" },
