@@ -1038,6 +1038,31 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(replayOtp.status, 401);
 
+    const riderHome = await (await app.request("/home?pincode=533001")).json() as {
+      categories: { id: string; children?: { id: string }[] }[];
+    };
+    const riderCategoryId = riderHome.categories[0]?.children?.[0]?.id ?? riderHome.categories[0]?.id;
+    assert.ok(riderCategoryId, "rider lifecycle test needs a catalog category");
+    const riderProductResponse = await app.request("/admin/products", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        name: "Rider Lifecycle Test Product",
+        brand: "OMINO",
+        unit: "1 pack",
+        emoji: "R",
+        tint: "#ECFDF3",
+        pricePaise: 9900,
+        mrpPaise: 12000,
+        stock: 4,
+        categoryId: riderCategoryId,
+      }),
+    });
+    assert.equal(riderProductResponse.status, 200);
+    const riderProduct = (await riderProductResponse.json() as { product: { id: string } }).product;
     const riderCartItem = await app.request("/cart/items", {
       method: "POST",
       headers: {
@@ -1045,7 +1070,7 @@ describe("OMINO API endpoints", () => {
         Authorization: `Bearer ${session.token}`,
         "X-Cart-Id": session.cart.id,
       },
-      body: JSON.stringify({ productId: product.id, quantity: 2 }),
+      body: JSON.stringify({ productId: riderProduct.id, quantity: 2 }),
     });
     assert.equal(riderCartItem.status, 200);
     const riderCheckout = await app.request("/orders", {
