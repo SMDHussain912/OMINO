@@ -49,7 +49,7 @@ type OminoContextValue = {
   verifyLegacyEmailMigration: (email: string, code: string, password: string) => Promise<void>;
   legacyRequestPhoneOtp: (phone: string) => Promise<{ devOtp?: string; channel?: string }>;
   legacyVerifyPhoneOtp: (phone: string, code: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   updateProfile: (name: string) => Promise<void>;
   topupWallet: (payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => Promise<void>;
   subscribePass: () => Promise<void>;
@@ -108,7 +108,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const syncCart = useCallback((nextCart: Cart) => {
     setCart(nextCart);
-    void mobileStorage.setCartId(nextCart.id);
+    void mobileStorage.setCartId(nextCart.id).catch(() => undefined);
   }, []);
 
   const refreshNotifications = useCallback(async () => {

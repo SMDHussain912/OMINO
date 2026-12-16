@@ -92,6 +92,7 @@ export default function RiderApp() {
       const response = await fetch(`${API_URL}/rider/auth/verify-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone, code: otp }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "OTP verification failed");
+      await refreshWorkspace(data.token);
       await mobileStorage.setToken(data.token);
       await mobileStorage.setRiderName(data.rider?.name ?? "Rider");
       setToken(data.token); setRiderName(data.rider?.name ?? "Rider");

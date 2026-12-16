@@ -351,9 +351,9 @@ export default function AdminApp() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Admin sign-in failed");
+      await loadOverview(data.token);
       await mobileStorage.setToken(data.token);
       setToken(data.token);
-      await loadOverview(data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Connection failed"); }
     finally { setBusy(false); }
   }
