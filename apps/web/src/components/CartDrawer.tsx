@@ -39,6 +39,7 @@ export function CartDrawer({
     requestEmailOtp,
     verifyEmailOtp,
     login,
+    forgotPassword,
     saveAddress,
     editAddress,
     placeOrder,
@@ -47,7 +48,7 @@ export function CartDrawer({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
-  const [authMode, setAuthMode] = useState<"login" | "register" | "verify">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot">("login");
   const [otp, setOtp] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -199,6 +200,12 @@ export function CartDrawer({
         const result = await register(email.trim(), password, fullName.trim() || undefined);
         setOtp(result.devOtp ?? "");
         setAuthMode("verify");
+      } else if (authMode === "forgot") {
+        await forgotPassword(email.trim());
+        setAuthError("If that account exists, password reset instructions will be sent.");
+      } else if (authMode === "forgot") {
+        await forgotPassword(email.trim());
+        setErr("If that account exists, password reset instructions will be sent.");
       } else if (authMode === "verify") {
         await verifyEmailOtp(email.trim(), otp.trim());
         setOtp("");
@@ -748,21 +755,21 @@ export function CartDrawer({
                       <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name (optional)" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
                     )}
                     <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="email" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
-                    {authMode !== "verify" && (
+                    {authMode !== "verify" && authMode !== "forgot" && (
                       <input type="password" required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
                     )}
                     {authMode === "verify" && (
                       <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm" />
                     )}
-                    <button type="submit" disabled={authBusy || !email.trim() || (authMode === "verify" ? otp.length !== 6 : !password)} className="w-full rounded-xl bg-[#0C831F] px-5 py-3 text-xs font-extrabold text-white disabled:opacity-50">
-                      {authBusy ? "Please wait..." : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : "Login"}
+                    <button type="submit" disabled={authBusy || !email.trim() || (authMode === "verify" ? otp.length !== 6 : authMode === "forgot" ? false : !password)} className="w-full rounded-xl bg-[#0C831F] px-5 py-3 text-xs font-extrabold text-white disabled:opacity-50">
+                      {authBusy ? "Please wait..." : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}
                     </button>
                   </form>
                   <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold text-[#0C831F]">
                     {authMode === "login" ? (
-                      <button type="button" onClick={() => setAuthMode("register")}>Create an account</button>
-                    ) : authMode === "register" ? (
-                      <button type="button" onClick={() => setAuthMode("login")}>Already have an account? Login</button>
+                      <><button type="button" onClick={() => setAuthMode("register")}>Create an account</button><button type="button" onClick={() => setAuthMode("forgot")}>Forgot password?</button></>
+                    ) : authMode === "register" || authMode === "forgot" ? (
+                      <button type="button" onClick={() => setAuthMode("login")}>Back to login</button>
                     ) : (
                       <button type="button" onClick={() => setAuthMode("register")}>Back</button>
                     )}
