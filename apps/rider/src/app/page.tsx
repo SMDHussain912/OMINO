@@ -148,11 +148,17 @@ export default function RiderPanelPage() {
           if (!latest) return;
           const previousId = seenMessageIdsRef.current[request.id];
           seenMessageIdsRef.current[request.id] = latest.id;
-          if (previousId && previousId !== latest.id && latest.senderRole === "customer") {
+          const previousIndex = previousId
+            ? messages.findIndex((message) => message.id === previousId)
+            : -1;
+          const newCustomerMessages = previousId && previousIndex >= 0
+            ? messages.slice(previousIndex + 1).filter((message) => message.senderRole === "customer").length
+            : 0;
+          if (newCustomerMessages > 0) {
             if (chatRequest?.id === request.id) {
               setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
             } else {
-              setUnreadByRequest((current) => ({ ...current, [request.id]: (current[request.id] ?? 0) + 1 }));
+              setUnreadByRequest((current) => ({ ...current, [request.id]: (current[request.id] ?? 0) + newCustomerMessages }));
             }
           }
         } catch {

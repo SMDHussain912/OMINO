@@ -129,11 +129,17 @@ export default function RequestAnythingPage() {
           if (!latest) return;
           const previousId = seenMessageIdsRef.current[request.id];
           seenMessageIdsRef.current[request.id] = latest.id;
-          if (previousId && previousId !== latest.id && latest.senderRole === "rider") {
+          const previousIndex = previousId
+            ? result.messages.findIndex((message) => message.id === previousId)
+            : -1;
+          const newRiderMessages = previousId && previousIndex >= 0
+            ? result.messages.slice(previousIndex + 1).filter((message) => message.senderRole === "rider").length
+            : 0;
+          if (newRiderMessages > 0) {
             if (chatRequest?.id === request.id) {
               setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
             } else {
-              setUnreadByRequest((current) => ({ ...current, [request.id]: (current[request.id] ?? 0) + 1 }));
+              setUnreadByRequest((current) => ({ ...current, [request.id]: (current[request.id] ?? 0) + newRiderMessages }));
             }
           }
         } catch {
