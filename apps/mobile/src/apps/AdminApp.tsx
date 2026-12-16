@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
+import type { Category } from "@omino/shared";
 
 type AdminOrder = {
   id: string;
@@ -54,8 +55,9 @@ export default function AdminApp() {
   const [productSearch, setProductSearch] = useState("");
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [mrpDrafts, setMrpDrafts] = useState<Record<string, string>>({});
   const [savingProduct, setSavingProduct] = useState<string | null>(null);
-  const [categories, setCategories] = useState<Array<{ id: string; name: string; children?: Array<{ id: string; name: string; children?: Array<{ id: string; name: string }> }> }>>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [showProductForm, setShowProductForm] = useState(false);
   const [newProduct, setNewProduct] = useState({ name: "", brand: "", description: "", unit: "1 pc", emoji: "📦", tint: "#ECFDF3", price: "", mrp: "", stock: "20", categoryId: "", isBestseller: false, isDeal: false });
   const [riders, setRiders] = useState<AdminRider[]>([]);
@@ -110,14 +112,16 @@ export default function AdminApp() {
     const response = await fetch(`${API_URL}/categories`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load categories");
-    setCategories((data.categories ?? []) as typeof categories);
+    setCategories((data.categories ?? []) as Category[]);
   }, []);
 
-  const categoryOptions = categories.flatMap((parent) =>
-    parent.children?.length ? parent.children.flatMap((child) =>
-      child.children?.length ? child.children.map((leaf) => ({ id: leaf.id, name: `${parent.name} / ${child.name} / ${leaf.name}` })) : [{ id: child.id, name: `${parent.name} / ${child.name}` }],
-    ) : [{ id: parent.id, name: parent.name }],
-  );
+  function flattenCategories(items: Category[], parentPath = ""): Array<{ id: string; name: string }> {
+    return items.flatMap((item) => {
+      const path = parentPath ? `${parentPath} / ${item.name}` : item.name;
+      return item.children?.length ? flattenCategories(item.children, path) : [{ id: item.id, name: path }];
+    });
+  }
+  const categoryOptions = flattenCategories(categories);
 
   async function createProduct() {
     if (!token) return;
@@ -450,15 +454,17 @@ export default function AdminApp() {
   async function saveProduct(product: AdminProduct) {
     if (!token) return;
     const stockText = stockDrafts[product.id] ?? String(product.stock);
-    const priceText = priceDrafts[product.id] ?? String(Math.round(product.pricePaise / 100));
+    const priceText = priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2));
+    const mrpText = mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2));
     const stock = Number(stockText);
     const priceRupees = Number(priceText);
+    const mrpRupees = Number(mrpText);
     if (!Number.isInteger(stock) || stock < 0 || stock > 10000) {
       setError("Stock must be a whole number between 0 and 10,000.");
       return;
     }
-    if (!Number.isFinite(priceRupees) || priceRupees < 1 || priceRupees > 100000) {
-      setError("Enter a valid product price in rupees.");
+    if (!Number.isFinite(priceRupees) || priceRupees < 1 || priceRupees > 100000 || !Number.isFinite(mrpRupees) || mrpRupees < priceRupees || mrpRupees > 100000) {
+      setError("Enter valid prices. MRP must be equal to or greater than the selling price.");
       return;
     }
     setSavingProduct(product.id); setError("");
@@ -466,13 +472,14 @@ export default function AdminApp() {
       const response = await fetch(`${API_URL}/admin/products/${product.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ stock, pricePaise: Math.round(priceRupees * 100) }),
+        body: JSON.stringify({ stock, pricePaise: Math.round(priceRupees * 100), mrpPaise: Math.round(mrpRupees * 100), isBestseller: product.isBestseller ?? false, isDeal: product.isDeal ?? false }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to update product");
       await loadOverview(token);
       setStockDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
       setPriceDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
+      setMrpDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Product update failed");
     } finally { setSavingProduct(null); }
@@ -664,12 +671,20 @@ export default function AdminApp() {
                     <View style={styles.productFields}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>Selling price (₹)</Text>
-                        <TextInput value={priceDrafts[product.id] ?? String(Math.round(product.pricePaise / 100))} onChangeText={value => setPriceDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" style={styles.smallInput} />
+                        <TextInput value={priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2))} onChangeText={value => setPriceDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" style={styles.smallInput} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fieldLabel}>MRP (₹)</Text>
+                        <TextInput value={mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2))} onChangeText={value => setMrpDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" style={styles.smallInput} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>Available stock</Text>
                         <TextInput value={stockDrafts[product.id] ?? String(product.stock)} onChangeText={value => setStockDrafts(current => ({ ...current, [product.id]: value.replace(/\D/g, "") }))} keyboardType="number-pad" style={styles.smallInput} />
                       </View>
+                    </View>
+                    <View style={styles.actionRow}>
+                      <Pressable onPress={() => saveProduct({ ...product, isBestseller: !(product.isBestseller ?? false) })} style={[styles.filter, product.isBestseller && styles.filterActive]}><Text style={[styles.filterText, product.isBestseller && styles.filterTextActive]}>Bestseller {product.isBestseller ? "✓" : ""}</Text></Pressable>
+                      <Pressable onPress={() => saveProduct({ ...product, isDeal: !(product.isDeal ?? false) })} style={[styles.filter, product.isDeal && styles.filterActive]}><Text style={[styles.filterText, product.isDeal && styles.filterTextActive]}>Deal {product.isDeal ? "✓" : ""}</Text></Pressable>
                     </View>
                     <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct(product)} style={styles.action}>
                       <Text style={styles.actionText}>{savingProduct === product.id ? "Saving..." : "Save changes"}</Text>
