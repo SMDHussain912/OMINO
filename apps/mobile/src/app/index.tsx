@@ -81,7 +81,7 @@ export default function HomeScreen() {
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
       });
-      const detectedPin = place?.postalCode?.replace(/\\D/g, "").slice(0, 6) ?? "";
+      const detectedPin = place?.postalCode?.replace(/\D/g, "").slice(0, 6) ?? "";
       if (detectedPin.length !== 6) {
         setLocationMessage("Couldn't detect a 6-digit pincode. Please enter it manually.");
         return;
