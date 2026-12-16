@@ -260,7 +260,7 @@ export default function HomeScreen() {
           {loading ? (
             <ActivityIndicator
               size="large"
-              color="#0C831F"
+              color={OminoTheme.green}
               style={{ marginTop: 40 }}
             />
           ) : error ? (
@@ -573,7 +573,7 @@ const styles = StyleSheet.create({
   brandSub: {
     fontSize: 11,
     fontWeight: "800",
-    color: "#1C1C1C",
+    color: "#FFFFFF",
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },
@@ -586,7 +586,7 @@ const styles = StyleSheet.create({
   locationText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#27272A",
+    color: "#E4E0FF",
     marginTop: 1,
   },
   avatarBtn: {
@@ -625,10 +625,10 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   liveOrderBanner: {
-    backgroundColor: "#F1FBF3",
+    backgroundColor: "#EFEDFF",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#C6E9CE",
+    borderColor: "#D7D1FF",
     paddingHorizontal: 14,
     paddingVertical: 10,
     flexDirection: "row",
@@ -638,7 +638,7 @@ const styles = StyleSheet.create({
   liveOrderTitle: {
     fontSize: 12,
     fontWeight: "800",
-    color: "#0C831F",
+    color: OminoTheme.green,
   },
   liveOrderCta: {
     fontSize: 12,
@@ -654,7 +654,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   currentLocationBtn: {
-    backgroundColor: "#E8F5E9",
+    backgroundColor: "#EFEDFF",
     borderRadius: 10,
     padding: 12,
     alignItems: "center",
@@ -700,7 +700,7 @@ const styles = StyleSheet.create({
   },
   pinChipActive: {
     borderColor: "#0C831F",
-    backgroundColor: "#F7FFF9",
+    backgroundColor: "#EFEDFF",
   },
   pinChipText: {
     fontSize: 12,
@@ -904,11 +904,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#14181F",
+    backgroundColor: "#17152B",
     borderRadius: 12,
     padding: 12,
   },
-  toastTitle: { color: "#F8CB46", fontSize: 12, fontWeight: "800" },
+  toastTitle: { color: "#B7ADFF", fontSize: 12, fontWeight: "800" },
   toastBody: { color: "#FFFFFF", fontSize: 11, marginTop: 1 },
   toastClose: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
   modalBackdrop: {
