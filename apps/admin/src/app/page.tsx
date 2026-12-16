@@ -689,12 +689,15 @@ export default function AdminPage() {
   }, [adminFetch, loadOverview]);
 
   useEffect(() => {
-    if (!adminToken) return;
+    // The overview response includes the full catalog, order history, riders,
+    // claims, and inventory movement summary. Poll it only while the orders
+    // workspace is open, and pause polling when the admin tab is backgrounded.
+    if (!adminToken || tab !== "orders") return;
     const timer = setInterval(() => {
-      void loadOverview();
+      if (document.visibilityState === "visible") void loadOverview();
     }, 10000);
     return () => clearInterval(timer);
-  }, [adminToken, loadOverview]);
+  }, [adminToken, tab, loadOverview]);
 
   async function handleCreateSupplier(e: React.FormEvent) {
     e.preventDefault(); setProcurementBusy(true);
