@@ -208,18 +208,18 @@ export default function RiderPanelPage() {
 
   if (!savedToken) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
-        <div className="omino-fade-up w-full max-w-md rounded-3xl border border-[#E7ECF0] bg-white p-5 shadow-xl sm:p-7">
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F6FC] p-4">
+        <div className="omino-fade-up w-full max-w-md rounded-3xl border border-[#E8E5F2] bg-white p-5 shadow-xl sm:p-7">
           <div className="flex items-center justify-between">
-            <span className="rounded-lg bg-[#0C831F] px-2.5 py-1 text-base font-black text-white">
+            <span className="rounded-lg bg-[#6554D9] px-2.5 py-1 text-base font-black text-white">
               🛵 OMINO RIDER
             </span>
-            <span className="rounded-full bg-[#ECFDF3] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#0C831F]">
+            <span className="rounded-full bg-[#EFEDFF] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#6554D9]">
               Delivery App
             </span>
           </div>
           <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#14181F]">Delivery Partner Login</h1>
-          <p className="mt-1 text-xs text-[#525C6A]">
+          <p className="mt-1 text-xs text-[#706D83]">
             Sign in using the mobile number registered by your OMINO administrator.
           </p>
           <form onSubmit={(e) => { e.preventDefault(); void (otpSent ? verifyOtp() : requestOtp()); }} className="mt-4 space-y-3">
@@ -227,7 +227,7 @@ export default function RiderPanelPage() {
               type="tel" inputMode="numeric" autoComplete="tel" value={phone}
               onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
               placeholder="Registered 10-digit mobile number" disabled={otpSent}
-              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#6554D9] focus:outline-none"
             />
             {otpSent && (
               <div className="omino-fade-up space-y-2">
@@ -238,17 +238,17 @@ export default function RiderPanelPage() {
                 type="text" inputMode="numeric" autoComplete="one-time-code" value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 placeholder="Enter 6-digit OTP"
-                className="w-full rounded-xl border border-zinc-300 px-3.5 py-3 text-base tracking-[0.35em] focus:border-[#0C831F] focus:outline-none"
+                className="w-full rounded-xl border border-zinc-300 px-3.5 py-3 text-base tracking-[0.35em] focus:border-[#6554D9] focus:outline-none"
               />
               </div>
             )}
             {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
             <button type="submit" disabled={loginLoading || (otpSent && otp.length !== 6)}
-              className="w-full rounded-xl bg-[#0C831F] py-3 text-sm font-extrabold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-[#096b19] hover:shadow-md active:translate-y-0 disabled:opacity-50">
+              className="w-full rounded-xl bg-[#6554D9] py-3 text-sm font-extrabold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-[#5141C5] hover:shadow-md active:translate-y-0 disabled:opacity-50">
               {loginLoading ? "Please wait..." : otpSent ? "Verify OTP & Go Online" : "Send Login OTP"}
             </button>
             {otpSent && <button type="button" onClick={() => { setOtpSent(false); setOtp(""); setError(null); }}
-              className="w-full py-2 text-xs font-bold text-[#525C6A]">Change mobile number</button>}
+              className="w-full py-2 text-xs font-bold text-[#706D83]">Change mobile number</button>}
           </form>
         </div>
       </div>
@@ -256,11 +256,11 @@ export default function RiderPanelPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F8FA] pb-12 text-[#14181F]">
-      <header className="sticky top-0 z-30 border-b border-[#E7ECF0] bg-white">
+    <div className="min-h-screen bg-[#F7F6FC] pb-12 text-[#14181F]">
+      <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <span className="rounded-lg bg-[#0C831F] px-2.5 py-1 text-sm font-black text-white">
+            <span className="rounded-xl bg-[#17152B] px-3 py-1.5 text-sm font-black tracking-tight text-white">
               🛵 OMINO RIDER
             </span>
             <button
@@ -275,7 +275,7 @@ export default function RiderPanelPage() {
               {online ? "● Online" : "○ Offline"}
             </button>
             {lastGps && (
-              <span className="hidden rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-[#525C6A] sm:inline-block">
+              <span className="hidden rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-[#706D83] sm:inline-block">
                 📡 {lastGps.lat.toFixed(4)}, {lastGps.lng.toFixed(4)}
               </span>
             )}
@@ -305,24 +305,24 @@ export default function RiderPanelPage() {
 
       <main className="omino-page-enter mx-auto max-w-3xl space-y-4 px-4 py-5">
         <div className="grid grid-cols-3 gap-3">
-          <div className="omino-interactive-card rounded-2xl border border-[#E7ECF0] bg-white p-3.5">
-            <div className="text-[10px] font-bold uppercase text-[#525C6A]">
+          <div className="omino-interactive-card rounded-2xl border border-[#E8E5F2] bg-white p-3.5">
+            <div className="text-[10px] font-bold uppercase text-[#706D83]">
               Active Tasks
             </div>
-            <div className="text-xl font-black text-[#0C831F]">
+            <div className="text-xl font-black text-[#6554D9]">
               {activeDeliveries.length}
             </div>
           </div>
-          <div className="rounded-2xl border border-[#E7ECF0] bg-white p-3.5">
-            <div className="text-[10px] font-bold uppercase text-[#525C6A]">
+          <div className="rounded-2xl border border-[#E8E5F2] bg-white p-3.5">
+            <div className="text-[10px] font-bold uppercase text-[#706D83]">
               Completed
             </div>
             <div className="text-xl font-black text-[#14181F]">
               {completedCount}
             </div>
           </div>
-          <div className="rounded-2xl border border-[#E7ECF0] bg-white p-3.5">
-            <div className="text-[10px] font-bold uppercase text-[#525C6A]">
+          <div className="rounded-2xl border border-[#E8E5F2] bg-white p-3.5">
+            <div className="text-[10px] font-bold uppercase text-[#706D83]">
               Payout
             </div>
             <div className="text-xl font-black text-[#14181F]">
@@ -343,8 +343,8 @@ export default function RiderPanelPage() {
             onClick={() => setRiderTab("orders")}
             className={`rounded-xl px-4 py-2 text-xs font-extrabold ${
               riderTab === "orders"
-                ? "bg-[#0C831F] text-white"
-                : "border border-[#E7ECF0] bg-white text-[#525C6A]"
+                ? "bg-[#6554D9] text-white"
+                : "border border-[#E8E5F2] bg-white text-[#706D83]"
             }`}
           >
             📦 Crate Deliveries ({activeDeliveries.length})
@@ -354,8 +354,8 @@ export default function RiderPanelPage() {
             onClick={() => setRiderTab("requests")}
             className={`rounded-xl px-4 py-2 text-xs font-extrabold ${
               riderTab === "requests"
-                ? "bg-[#0C831F] text-white"
-                : "border border-[#E7ECF0] bg-white text-[#525C6A]"
+                ? "bg-[#6554D9] text-white"
+                : "border border-[#E8E5F2] bg-white text-[#706D83]"
             }`}
           >
             ⚡ Custom Requests (
@@ -365,12 +365,12 @@ export default function RiderPanelPage() {
 
         {riderTab === "requests" ? (
           customRequests.length === 0 ? (
-            <div className="rounded-2xl border border-[#E7ECF0] bg-white p-10 text-center">
+            <div className="rounded-2xl border border-[#E8E5F2] bg-white p-10 text-center">
               <div className="text-4xl">⚡</div>
               <p className="mt-2 text-sm font-bold text-[#14181F]">
                 No custom requests right now
               </p>
-              <p className="mt-1 text-xs text-[#525C6A]">
+              <p className="mt-1 text-xs text-[#706D83]">
                 When nearby customers submit a custom text/photo request, it will appear here.
               </p>
             </div>
@@ -385,7 +385,7 @@ export default function RiderPanelPage() {
                     <span className="rounded-full bg-[#FEF7E0] px-2.5 py-0.5 text-[10px] font-black uppercase text-[#14181F]">
                       ⚡ {req.status} · Pincode {req.pincode}
                     </span>
-                    <span className="text-[11px] font-bold text-[#525C6A]">
+                    <span className="text-[11px] font-bold text-[#706D83]">
                       {new Date(req.createdAt).toLocaleTimeString()}
                     </span>
                   </div>
@@ -399,7 +399,7 @@ export default function RiderPanelPage() {
                       className="max-h-48 rounded-xl border border-zinc-200 object-contain"
                     />
                   )}
-                  <div className="text-xs text-[#525C6A]">
+                  <div className="text-xs text-[#706D83]">
                     {req.addressLine && <span>📍 {req.addressLine} · </span>}
                     {req.customerPhone && <span>📞 {req.customerPhone}</span>}
                   </div>
@@ -447,7 +447,7 @@ export default function RiderPanelPage() {
                             loadOrders();
                           }
                         }}
-                        className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                        className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
                       >
                         🎉 Mark Completed
                       </button>
@@ -460,12 +460,12 @@ export default function RiderPanelPage() {
         ) : loading && orders.length === 0 ? (
           <div className="h-48 animate-pulse rounded-2xl bg-zinc-200" />
         ) : activeDeliveries.length === 0 ? (
-          <div className="rounded-2xl border border-[#E7ECF0] bg-white p-10 text-center">
+          <div className="rounded-2xl border border-[#E8E5F2] bg-white p-10 text-center">
             <div className="text-4xl">🛵</div>
             <p className="mt-2 text-sm font-bold text-[#14181F]">
               No active deliveries right now
             </p>
-            <p className="mt-1 text-xs text-[#525C6A]">
+            <p className="mt-1 text-xs text-[#706D83]">
               New orders placed by customers will appear here automatically.
             </p>
           </div>
@@ -482,7 +482,7 @@ export default function RiderPanelPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="rounded-full bg-[#ECFDF3] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#0C831F]">
+                    <span className="rounded-full bg-[#EFEDFF] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#6554D9]">
                       {order.status.replaceAll("_", " ")} ·{" "}
                       {order.etaMinutes}m ETA
                     </span>
@@ -490,7 +490,7 @@ export default function RiderPanelPage() {
                       #{order.id.slice(0, 8)} ·{" "}
                       {order.customerName || `+91 ${order.customerPhone}`}
                     </h2>
-                    <p className="text-xs text-[#525C6A]">
+                    <p className="text-xs text-[#706D83]">
                       📍 {order.address.label}: {order.address.line1},{" "}
                       {order.address.pincode}
                     </p>
@@ -499,13 +499,13 @@ export default function RiderPanelPage() {
                     <div className="text-sm font-black text-[#14181F]">
                       {formatInr(order.bill.grandTotalPaise)}
                     </div>
-                    <div className="text-[10px] font-bold uppercase text-[#525C6A]">
+                    <div className="text-[10px] font-bold uppercase text-[#706D83]">
                       {order.paymentMethod} · {order.paymentStatus}
                     </div>
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#F6F8FA] p-2.5 text-xs text-[#525C6A]">
+                <div className="rounded-xl bg-[#F7F6FC] p-2.5 text-xs text-[#706D83]">
                   {order.items.map((i) => (
                     <div key={i.productId}>
                       {i.emoji} {i.name} ({i.unit}) × {i.quantity}
@@ -534,7 +534,7 @@ export default function RiderPanelPage() {
                       onClick={() => setGpsActive((v) => !v)}
                       className={`rounded-xl border px-3 py-2 text-xs font-bold ${
                         gpsActive
-                          ? "border-[#0C831F] bg-[#ECFDF3] text-[#0C831F]"
+                          ? "border-[#6554D9] bg-[#EFEDFF] text-[#6554D9]"
                           : "border-zinc-200 text-[#14181F]"
                       }`}
                     >
@@ -561,7 +561,7 @@ export default function RiderPanelPage() {
                         const confirmed = order.paymentMethod !== "cod" || window.confirm(`Confirm you received ₹${(amount / 100).toFixed(2)} in cash from the customer? This records the full COD collection.`);
                         if (confirmed) void updateStatus(order.id, "delivered", order.paymentMethod === "cod");
                       }}
-                      className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                      className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
                     >
                       {order.paymentMethod === "cod" ? `💵 Collect ₹${(order.bill.grandTotalPaise / 100).toFixed(2)} & Deliver` : "✅ Mark Delivered"}
                     </button>
