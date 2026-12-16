@@ -133,7 +133,7 @@ export function OrdersModal({
               {user ? "Account & Orders" : "Login to OMINO"}
             </h2>
             {user && (
-              <p className="text-xs text-zinc-500">Signed in as +91 {user.phone}</p>
+              <p className="text-xs text-zinc-500">Signed in as {user.email ?? user.phone}</p>
             )}
           </div>
           <div className="flex items-center gap-2">
