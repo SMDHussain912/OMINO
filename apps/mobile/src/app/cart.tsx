@@ -55,7 +55,6 @@ export default function CartScreen() {
   const [addrError, setAddrError] = useState<string | null>(null);
   const [locatingAddress, setLocatingAddress] = useState(false);
 
-  const [deliverySlot, setDeliverySlot] = useState("express");
   const [orderError, setOrderError] = useState<string | null>(null);
   const [cartActionError, setCartActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -380,28 +379,6 @@ export default function CartScreen() {
                 })}
               </View>
             )}
-
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Delivery slot</Text>
-              <View style={styles.inputRow}>
-                {[
-                  { id: "express", label: "⚡ 10 mins" },
-                  { id: "evening", label: "🕒 6–7 PM" },
-                  { id: "morning", label: "🌅 Tom. 8 AM" },
-                ].map((slot) => (
-                  <Pressable
-                    key={slot.id}
-                    onPress={() => setDeliverySlot(slot.id)}
-                    style={[
-                      styles.payChip,
-                      deliverySlot === slot.id && styles.payChipActive,
-                    ]}
-                  >
-                    <Text style={styles.payText}>{slot.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Tip your delivery partner</Text>
