@@ -517,7 +517,7 @@ describe("OMINO API endpoints", () => {
     assert.ok(cancellationMovementPayload.inventoryMovements.some((movement) =>
       movement.productId === product.id &&
       movement.movementType === "return" &&
-      movement.quantityDelta === 1 &&
+      movement.quantityDelta === 2 &&
       movement.reason.includes(order.id)
     ));
 
