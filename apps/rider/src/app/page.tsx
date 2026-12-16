@@ -464,11 +464,11 @@ export default function RiderPanelPage() {
               {completedCount}
             </div>
           </div>
-          <div className="rounded-2xl border border-[#E8E5F2] bg-white p-3.5">
+          <div className="min-w-0 rounded-2xl border border-[#E8E5F2] bg-white p-3 sm:p-3.5">
             <div className="text-[10px] font-bold uppercase text-[#706D83]">
               Payout
             </div>
-            <div className="text-xl font-black text-[#14181F]">
+            <div className="break-words text-lg font-black text-[#14181F] sm:text-xl">
               {formatInr(earningsPaise)}
             </div>
           </div>
@@ -495,7 +495,7 @@ export default function RiderPanelPage() {
           <button
             type="button"
             onClick={() => setRiderTab("requests")}
-            className={`rounded-xl px-4 py-2 text-xs font-extrabold ${
+            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:flex-none sm:px-4 ${
               riderTab === "requests"
                 ? "bg-[#6554D9] text-white"
                 : "border border-[#E8E5F2] bg-white text-[#706D83]"
