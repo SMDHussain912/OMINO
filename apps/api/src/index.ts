@@ -415,6 +415,7 @@ app.post("/auth/migrate/email/request", async (c) => {
 
 app.post("/auth/migrate/email/verify", async (c) => {
   const current = requireUser(c.get("user"));
+  checkRateLimit(`legacy-email-migration-verify:${current.id}`, 10, 15 * 60_000);
   const body = legacyEmailMigrationVerifySchema.parse(await c.req.json());
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
   if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
