@@ -237,7 +237,7 @@ export default function OrdersScreen() {
                 <View style={styles.mapBox}>
                   <View style={styles.mapLabels}>
                     <Text style={styles.mapPoint}>🏪 Store</Text>
-                    {order.tracking?.riderCoords && (
+                    {order.tracking?.riderLocationLive && order.tracking.riderCoords && (
                       <Pressable
                         onPress={() => {
                           const c = order.tracking!.riderCoords;
@@ -253,6 +253,15 @@ export default function OrdersScreen() {
                       📍 {order.address.label}
                     </Text>
                   </View>
+                  <Text style={styles.locationStatus}>
+                    {order.status === "out_for_delivery"
+                      ? order.tracking?.riderLocationLive
+                        ? "● Live rider GPS · refreshes automatically"
+                        : "Waiting for the rider's first GPS update…"
+                      : order.status === "delivered"
+                        ? "Delivery completed"
+                        : "Live rider tracking starts when the order is out for delivery."}
+                  </Text>
                   <View style={styles.routeTrack}>
                     <View
                       style={[styles.routeFill, { width: `${progress}%` }]}
@@ -421,6 +430,7 @@ const styles = StyleSheet.create({
   orderId: { fontSize: 15, fontWeight: "800", color: "#18181b" },
   subtext: { fontSize: 11, color: "#71717a", marginTop: 1 },
   orderTotal: { fontSize: 15, fontWeight: "800", color: "#18181b" },
+  locationStatus: { fontSize: 11, color: "#0C831F", fontWeight: "700", marginTop: 6 },
   mapBox: {
     backgroundColor: "#f1f5f9",
     borderRadius: 12,
