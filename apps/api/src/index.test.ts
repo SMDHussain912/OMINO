@@ -115,6 +115,14 @@ after(async () => {
     await db.delete(inventory).where(eq(inventory.productId, p.id));
     await db.delete(products).where(eq(products.id, p.id));
   }
+  const riderTestProducts = await db
+    .select({ id: products.id })
+    .from(products)
+    .where(eq(products.name, "Rider Lifecycle Test Product"));
+  for (const p of riderTestProducts) {
+    await db.delete(inventory).where(eq(inventory.productId, p.id));
+    await db.delete(products).where(eq(products.id, p.id));
+  }
   } finally {
     // Never leave postgres-js sockets open when cleanup itself fails.
     await sql.end({ timeout: 5 });
