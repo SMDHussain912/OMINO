@@ -151,6 +151,8 @@ export function createApiClient(options: ClientOptions) {
       request<{ requests: CustomRequest[] }>("/requests"),
     customRequestMessages: (id: string) =>
       request<{ messages: CustomRequestMessage[] }>(`/requests/${id}/messages`),
+    markCustomRequestMessagesRead: (id: string) =>
+      request<{ ok: boolean; readAt: string }>(`/requests/${id}/messages/read`, { method: "POST" }),
     sendCustomRequestMessage: (id: string, message: string) =>
       request<{ message: CustomRequestMessage }>(`/requests/${id}/messages`, {
         method: "POST", body: JSON.stringify({ message }),

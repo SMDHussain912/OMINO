@@ -1165,6 +1165,23 @@ describe("OMINO API endpoints", () => {
         message.senderRole === "customer",
     ));
 
+    const riderMarkRead = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages/read`,
+      { method: "POST", headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(riderMarkRead.status, 200);
+
+    const customerReadReceipt = await app.request(
+      `/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    const customerReadReceiptBody = await customerReadReceipt.json() as {
+      messages: { message: string; readAt: string | null }[];
+    };
+    assert.ok(customerReadReceiptBody.messages.some(
+      (message) => message.message === "Please call me when you arrive." && message.readAt,
+    ));
+
     const riderChatSend = await app.request(
       `/rider/requests/${customReqBody.request.id}/messages`,
       {
@@ -1189,6 +1206,23 @@ describe("OMINO API endpoints", () => {
     assert.ok(customerChatBody.messages.some(
       (message) => message.message === "I am at the pickup point." &&
         message.senderRole === "rider",
+    ));
+
+    const customerMarkRead = await app.request(
+      `/requests/${customReqBody.request.id}/messages/read`,
+      { method: "POST", headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    assert.equal(customerMarkRead.status, 200);
+
+    const riderReadReceipt = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    const riderReadReceiptBody = await riderReadReceipt.json() as {
+      messages: { message: string; readAt: string | null }[];
+    };
+    assert.ok(riderReadReceiptBody.messages.some(
+      (message) => message.message === "I am at the pickup point." && message.readAt,
     ));
 
     const completeCustomRequest = await app.request(

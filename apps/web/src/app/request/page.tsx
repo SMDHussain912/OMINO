@@ -167,7 +167,10 @@ export default function RequestAnythingPage() {
       chatPollInFlightRef.current = true;
       try {
         const result = await api.customRequestMessages(chatRequest.id);
-        if (!cancelled) applyChatMessages(result.messages);
+        if (!cancelled) {
+          await api.markCustomRequestMessagesRead(chatRequest.id);
+          applyChatMessages(result.messages);
+        }
       } catch {
         // Keep the last messages visible if a temporary refresh fails.
       } finally {
@@ -563,7 +566,7 @@ export default function RequestAnythingPage() {
             <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
               {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">Start the conversation with your rider.</p> :
                 chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "customer" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
-                  <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</p>
+                  <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "customer" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
                 </div>)}
               <div ref={chatEndRef} />
             </div>

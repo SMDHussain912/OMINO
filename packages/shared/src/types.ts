@@ -279,6 +279,7 @@ export type CustomRequestMessage = {
   senderRole: "customer" | "rider";
   senderId: string;
   message: string;
+  readAt: string | null;
   createdAt: string;
 };
 

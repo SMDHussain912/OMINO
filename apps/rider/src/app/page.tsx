@@ -189,7 +189,13 @@ export default function RiderPanelPage() {
           headers: { Authorization: `Bearer ${savedToken}` },
         });
         const json = await response.json().catch(() => ({}));
-        if (!cancelled && response.ok) applyChatMessages(json.messages ?? []);
+        if (!cancelled && response.ok) {
+          await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages/read`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${savedToken}` },
+          });
+          applyChatMessages(json.messages ?? []);
+        }
       } catch { /* retry on next poll */ }
       finally { chatPollInFlightRef.current = false; }
     };
@@ -724,7 +730,7 @@ export default function RiderPanelPage() {
             <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
               {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">No messages yet. Message the customer with an update.</p> :
                 chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
-                  <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</p>
+                  <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
                 </div>)}
               <div ref={chatEndRef} />
             </div>

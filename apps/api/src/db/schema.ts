@@ -338,6 +338,7 @@ export const customRequestMessages = pgTable("custom_request_messages", {
   senderRole: text("sender_role").notNull(),
   senderId: uuid("sender_id").notNull(),
   message: text("message").notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
