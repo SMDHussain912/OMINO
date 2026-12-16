@@ -188,7 +188,7 @@ export function Storefront() {
   }, [categoryData, sortMode]);
 
   return (
-    <div className="min-h-screen bg-[#F6F8FA] pb-28 text-[#14181F] md:pb-8">
+    <div className="min-h-screen bg-[#F6F8FA] pb-28 text-[#14181F] xl:pb-8">
       <WebHeader
         search={search}
         onSearchChange={setSearch}
