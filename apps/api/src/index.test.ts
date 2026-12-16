@@ -67,6 +67,15 @@ after(async () => {
     .where(eq(users.email, "customer@example.com"))
     .limit(1);
   if (emailTestUser) {
+    const emailOrders = await db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(eq(orders.userId, emailTestUser.id));
+    for (const order of emailOrders) {
+      await db.delete(supportClaims).where(eq(supportClaims.orderId, order.id));
+      await db.delete(orderItems).where(eq(orderItems.orderId, order.id));
+    }
+    await db.delete(orders).where(eq(orders.userId, emailTestUser.id));
     const emailCarts = await db.select({ id: carts.id }).from(carts).where(eq(carts.userId, emailTestUser.id));
     for (const cart of emailCarts) await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
     await db.delete(carts).where(eq(carts.userId, emailTestUser.id));
