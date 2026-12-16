@@ -2330,12 +2330,53 @@ app.get("/admin/inventory/forecast", async (c) => {
   });
 });
 
+app.get("/admin/orders", async (c) => {
+  await requireAdmin(c);
+  const requestedLimit = Number(c.req.query("limit") ?? 25);
+  const requestedOffset = Number(c.req.query("offset") ?? 0);
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(100, Math.max(1, Math.floor(requestedLimit)))
+    : 25;
+  const offset = Number.isFinite(requestedOffset)
+    ? Math.min(2_147_483_647, Math.max(0, Math.floor(requestedOffset)))
+    : 0;
+  const [orderRows, countRows] = await Promise.all([
+    db.select().from(orders)
+      .orderBy(desc(orders.createdAt), desc(orders.id))
+      .limit(limit)
+      .offset(offset),
+    db.select({ total: sql<number>`count(*)::int` }).from(orders),
+  ]);
+  const serializedOrders = (await Promise.all(
+    orderRows.map((row) => serializeOrder(row.id, row)),
+  ))
+    .filter((order): order is Order => order !== null)
+    .map((order): AdminOrder => ({
+      ...order,
+      customerPhone: "Private",
+      customerName: null,
+    }));
+  return c.json({
+    orders: serializedOrders,
+    total: countRows[0]?.total ?? 0,
+    limit,
+    offset,
+  });
+});
+
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
-  const [allProducts, orderRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
+  const [allProducts, orderRows, orderStatsRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
     await Promise.all([
       listProducts(),
-      db.select().from(orders).orderBy(desc(orders.createdAt)),
+      db.select().from(orders)
+        .orderBy(desc(orders.createdAt), desc(orders.id))
+        .limit(25),
+      db.select({
+        totalOrders: sql<number>`count(*)::int`,
+        activeOrders: sql<number>`count(*) filter (where ${orders.cancelledAt} is null and coalesce(${orders.statusOverride}, 'placed') not in ('delivered', 'cancelled'))::int`,
+        revenuePaise: sql<number>`coalesce(sum(${orders.grandTotalPaise}) filter (where ${orders.cancelledAt} is null and coalesce(${orders.statusOverride}, 'placed') <> 'cancelled'), 0)::double precision`,
+      }).from(orders),
       categoryTree(),
       db.select().from(banners).orderBy(banners.sortOrder),
       db.select().from(serviceAreas).orderBy(serviceAreas.pincode),
@@ -2372,18 +2413,15 @@ app.get("/admin/overview", async (c) => {
       customerName: null,
     }));
 
-  const revenuePaise = serializedOrders
-    .filter((o) => o.status !== "cancelled")
-    .reduce((sum, o) => sum + o.bill.grandTotalPaise, 0);
-  const activeOrders = serializedOrders.filter(
-    (o) => o.status !== "delivered" && o.status !== "cancelled",
-  ).length;
+  const orderStats = orderStatsRows[0];
+  const revenuePaise = Number(orderStats?.revenuePaise ?? 0);
+  const activeOrders = orderStats?.activeOrders ?? 0;
   const outOfStockCount = allProducts.filter((p) => !p.inStock).length;
 
   return c.json({
     stats: {
       revenuePaise,
-      totalOrders: serializedOrders.length,
+      totalOrders: orderStats?.totalOrders ?? 0,
       activeOrders,
       totalProducts: allProducts.length,
       outOfStockCount,
