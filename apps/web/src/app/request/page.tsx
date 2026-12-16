@@ -63,6 +63,18 @@ export default function RequestAnythingPage() {
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
 
+  const openChat = (request: CustomRequest) => {
+    setChatMessages([]);
+    setChatDraft("");
+    setChatRequest(request);
+  };
+
+  const closeChat = () => {
+    setChatRequest(null);
+    setChatMessages([]);
+    setChatDraft("");
+  };
+
   const [pincodeOpen, setPincodeOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
@@ -457,7 +469,7 @@ export default function RequestAnythingPage() {
                         </div>
                       )}
                       {req.status === "accepted" && user && (
-                        <button type="button" onClick={() => setChatRequest(req)}
+                        <button type="button" onClick={() => openChat(req)}
                           className="mt-1 rounded-lg bg-[#6554D9] px-3 py-2 text-[11px] font-extrabold text-white">
                           💬 Chat with {req.assignedRiderName ?? "Rider"}
                         </button>
@@ -477,7 +489,7 @@ export default function RequestAnythingPage() {
             <header className="flex items-center justify-between border-b border-[#E8E5F2] p-4">
               <div><h2 className="font-extrabold text-[#19172B]">Chat with {chatRequest.assignedRiderName ?? "your rider"}</h2>
                 <p className="text-[11px] text-[#706D83]">Custom request · {chatRequest.id.slice(0,8)}</p></div>
-              <button type="button" onClick={() => setChatRequest(null)} className="rounded-lg px-3 py-2 text-sm font-bold text-[#706D83]">✕</button>
+              <button type="button" onClick={closeChat} className="rounded-lg px-3 py-2 text-sm font-bold text-[#706D83]">✕</button>
             </header>
             <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
               {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">Start the conversation with your rider.</p> :

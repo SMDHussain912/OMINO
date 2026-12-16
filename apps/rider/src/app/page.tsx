@@ -25,6 +25,16 @@ export default function RiderPanelPage() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const openChat = (request: CustomRequest) => {
+    setChatMessages([]);
+    setChatDraft("");
+    setChatRequest(request);
+  };
+  const closeChat = () => {
+    setChatRequest(null);
+    setChatMessages([]);
+    setChatDraft("");
+  };
   const [riderTab, setRiderTab] = useState<"orders" | "requests">("orders");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -456,7 +466,7 @@ export default function RiderPanelPage() {
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
                     {req.status === "accepted" && req.assignedRiderPhone && (
-                      <button type="button" onClick={() => setChatRequest(req)}
+                      <button type="button" onClick={() => openChat(req)}
                         className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white">
                         💬 Chat with customer
                       </button>
@@ -636,7 +646,7 @@ export default function RiderPanelPage() {
           <section className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
             <header className="flex items-center justify-between border-b border-[#E8E5F2] p-4">
               <div><h2 className="font-extrabold text-[#19172B]">Customer chat</h2><p className="text-[11px] text-[#706D83]">Custom request · {chatRequest.id.slice(0,8)}</p></div>
-              <button type="button" onClick={() => setChatRequest(null)} className="rounded-lg px-3 py-2 text-sm font-bold text-[#706D83]">✕</button>
+              <button type="button" onClick={closeChat} className="rounded-lg px-3 py-2 text-sm font-bold text-[#706D83]">✕</button>
             </header>
             <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
               {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">No messages yet. Message the customer with an update.</p> :
