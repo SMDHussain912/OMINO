@@ -57,6 +57,7 @@ export default function CartScreen() {
 
   const [deliverySlot, setDeliverySlot] = useState("express");
   const [orderError, setOrderError] = useState<string | null>(null);
+  const [cartActionError, setCartActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -164,7 +165,7 @@ export default function CartScreen() {
     }
   }
 
-  async function handlePlaceOrder() {
+  async function handleClearCart() {\n    setCartActionError(null);\n    setBusy(true);\n    try {\n      await clearCart();\n    } catch (e) {\n      setCartActionError(e instanceof Error ? e.message : "Could not clear your cart. Try again.");\n    } finally {\n      setBusy(false);\n    }\n  }\n\n  async function handlePlaceOrder() {
     if (!selectedAddressId) {
       setOrderError("Select or add a delivery address");
       return;
