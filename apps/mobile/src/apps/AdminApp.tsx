@@ -37,7 +37,9 @@ type AdminSupplier = { id: string; name: string; phone: string; email: string; i
 type PurchaseOrderItem = { id: string; productId: string; productName: string; unit: string; quantityOrdered: number; quantityReceived: number; unitCostPaise: number };
 type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string; status: "ordered" | "partially_received" | "received" | "cancelled"; reference: string; notes: string; totalCostPaise: number; createdAt: string; items: PurchaseOrderItem[] };
 type ProcurementData = { suppliers: AdminSupplier[]; purchaseOrders: AdminPurchaseOrder[] };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support" | "banners" | "announcements" | "procurement";
+type ForecastProduct = { productId: string; name: string; stock: number; soldLast30Days: number; averageDailySales: number; daysRemaining: number | null; recommendedReorder: number; status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy" };
+type InventoryForecast = { lookbackDays: number; targetCoverDays: number; generatedAt: string; products: ForecastProduct[]; summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number } };
+type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support" | "banners" | "announcements" | "procurement" | "forecast";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -76,6 +78,8 @@ export default function AdminApp() {
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
   const [procurement, setProcurement] = useState<ProcurementData>({ suppliers: [], purchaseOrders: [] });
+  const [inventoryForecast, setInventoryForecast] = useState<InventoryForecast | null>(null);
+  const [forecastFilter, setForecastFilter] = useState("all");
   const [supplierName, setSupplierName] = useState("");
   const [supplierPhone, setSupplierPhone] = useState("");
   const [supplierEmail, setSupplierEmail] = useState("");
@@ -101,6 +105,13 @@ export default function AdminApp() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load orders");
     setAdminOrders((data.orders ?? []) as AdminOrder[]);
+  }, []);
+
+  const loadInventoryForecast = useCallback(async (auth: string) => {
+    const response = await fetch(`${API_URL}/admin/inventory/forecast`, { headers: { Authorization: `Bearer ${auth}` } });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Unable to load inventory forecast");
+    setInventoryForecast(data as InventoryForecast);
   }, []);
 
   const loadProcurement = useCallback(async (auth: string) => {
@@ -340,6 +351,7 @@ export default function AdminApp() {
       else if (activeTab === "riders") await loadRiders(token);
       else if (activeTab === "coupons") await loadCoupons(token);
       else if (activeTab === "procurement") await loadProcurement(token);
+      else if (activeTab === "forecast") await loadInventoryForecast(token);
       else await loadOverview(token);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Refresh failed"); }
@@ -355,6 +367,7 @@ export default function AdminApp() {
       else if (tab === "riders") await loadRiders(token);
       else if (tab === "coupons") await loadCoupons(token);
       else if (tab === "procurement") await loadProcurement(token);
+      else if (tab === "forecast") await loadInventoryForecast(token);
       else await loadOverview(token);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load section");
@@ -498,6 +511,7 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
               <Pressable onPress={() => openTab("announcements")} style={[styles.tab, activeTab === "announcements" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "announcements" && styles.tabTextActive]}>Announcements</Text></Pressable>
               <Pressable onPress={() => openTab("procurement")} style={[styles.tab, activeTab === "procurement" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "procurement" && styles.tabTextActive]}>Procurement</Text></Pressable>
+              <Pressable onPress={() => openTab("forecast")} style={[styles.tab, activeTab === "forecast" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "forecast" && styles.tabTextActive]}>Stock Forecast</Text></Pressable>
             </View>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
@@ -670,6 +684,32 @@ export default function AdminApp() {
                   </View>
                   <Pressable disabled={busy || announcementTitle.trim().length < 2 || announcementBody.trim().length < 2} onPress={sendAnnouncement} style={styles.primary}><Text style={styles.primaryText}>Review & send to all customers</Text></Pressable>
                 </View>
+              </>
+            ) : activeTab === "forecast" ? (
+              <>
+                <Text style={styles.sectionHint}>Stock planning uses the last {inventoryForecast?.lookbackDays ?? 30} days of recorded sales and targets {inventoryForecast?.targetCoverDays ?? 14} days of stock cover. Estimates update when sales and stock movements are recorded.</Text>
+                <View style={styles.grid}>
+                  <Metric label="Out of stock" value={String(inventoryForecast?.summary.outOfStock ?? 0)} />
+                  <Metric label="Critical · ≤3 days" value={String(inventoryForecast?.summary.critical ?? 0)} />
+                  <Metric label="Reorder · ≤7 days" value={String(inventoryForecast?.summary.reorder ?? 0)} />
+                  <Metric label="Suggested reorder units" value={String(inventoryForecast?.summary.recommendedUnits ?? 0)} />
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+                  {["all", "out_of_stock", "critical", "reorder", "plan", "healthy"].map(status => <Pressable key={status} onPress={() => setForecastFilter(status)} style={[styles.filter, forecastFilter === status && styles.filterActive]}><Text style={[styles.filterText, forecastFilter === status && styles.filterTextActive]}>{status === "all" ? "All products" : status.replaceAll("_", " ")}</Text></Pressable>)}
+                </ScrollView>
+                {[...(inventoryForecast?.products ?? [])].filter(item => forecastFilter === "all" || item.status === forecastFilter).sort((a, b) => {
+                  const rank: Record<string, number> = { out_of_stock: 0, critical: 1, reorder: 2, plan: 3, healthy: 4 };
+                  return rank[a.status] - rank[b.status] || b.recommendedReorder - a.recommendedReorder;
+                }).map(item => (
+                  <View key={item.productId} style={styles.productCard}>
+                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{item.name}</Text><Text style={styles.muted}>{item.soldLast30Days} sold in 30 days · {item.averageDailySales.toFixed(2)} units/day</Text></View><Text style={[styles.stockBadge, item.status === "healthy" ? styles.stockGood : item.status === "out_of_stock" || item.status === "critical" ? styles.stockEmpty : styles.stockLow]}>{item.status.replaceAll("_", " ")}</Text></View>
+                    <View style={styles.statusRow}><Text style={styles.muted}>Current stock: <Text style={styles.orderTitle}>{item.stock}</Text></Text><Text style={styles.muted}>Days remaining: <Text style={styles.orderTitle}>{item.daysRemaining === null ? "—" : item.daysRemaining}</Text></Text></View>
+                    <Text style={styles.itemSummary}>{item.recommendedReorder > 0 ? `Suggested reorder: ${item.recommendedReorder} units for ${inventoryForecast?.targetCoverDays ?? 14}-day cover` : "No reorder needed at the current sales rate."}</Text>
+                  </View>
+                ))}
+                {!inventoryForecast?.products.length && <Text style={styles.muted}>No forecast data available yet.</Text>}
+                <Text style={styles.muted}>Forecast generated: {inventoryForecast?.generatedAt ? new Date(inventoryForecast.generatedAt).toLocaleString() : "Not loaded"}</Text>
+                <Pressable disabled={busy} onPress={() => { if (token) { setBusy(true); void loadInventoryForecast(token).catch(e => setError(e instanceof Error ? e.message : "Refresh failed")).finally(() => setBusy(false)); } }} style={styles.secondary}><Text style={styles.secondaryText}>Refresh forecast</Text></Pressable>
               </>
             ) : activeTab === "procurement" ? (
               <>
