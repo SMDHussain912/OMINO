@@ -75,6 +75,14 @@ after(async () => {
     await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, emailTestUser.id));
     await db.delete(users).where(eq(users.id, emailTestUser.id));
   }
+  await db.delete(emailChallenges).where(eq(emailChallenges.email, "legacy-customer@example.com"));
+  await db.delete(otpChallenges).where(eq(otpChallenges.phone, "9876509876"));
+  const [legacyTestUser] = await db.select({ id: users.id }).from(users).where(eq(users.email, "legacy-customer@example.com")).limit(1);
+  if (legacyTestUser) {
+    await db.delete(sessions).where(eq(sessions.userId, legacyTestUser.id));
+    await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, legacyTestUser.id));
+    await db.delete(users).where(eq(users.id, legacyTestUser.id));
+  }
   await db.delete(emailChallenges).where(eq(emailChallenges.email, "customer@example.com"));
   await db.delete(otpChallenges).where(eq(otpChallenges.phone, "9876543211"));
   await db.delete(notifications).where(eq(notifications.title, "Test Broadcast"));
@@ -201,6 +209,44 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ email: "customer@example.com", password: "WrongPassword123!" }),
     });
     assert.equal(wrongPasswordRes.status, 401);
+
+    const legacyOtpRequest = await app.request("/auth/otp/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876509876" }),
+    });
+    assert.equal(legacyOtpRequest.status, 200);
+    const legacyOtp = (await legacyOtpRequest.json()) as { devOtp: string };
+    const legacyLogin = await app.request("/auth/otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "9876509876", code: legacyOtp.devOtp }),
+    });
+    assert.equal(legacyLogin.status, 200);
+    const legacySession = (await legacyLogin.json()) as { token: string; user: { id: string; phone: string } };
+    const migrationRequest = await app.request("/auth/migrate/email/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${legacySession.token}` },
+      body: JSON.stringify({ email: "legacy-customer@example.com" }),
+    });
+    assert.equal(migrationRequest.status, 200);
+    const migrationOtp = (await migrationRequest.json()) as { devOtp: string };
+    const migrationVerify = await app.request("/auth/migrate/email/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${legacySession.token}` },
+      body: JSON.stringify({ email: "legacy-customer@example.com", code: migrationOtp.devOtp, password: "LegacyPass123!" }),
+    });
+    assert.equal(migrationVerify.status, 200);
+    const migrated = (await migrationVerify.json()) as { user: { id: string; phone: string; email: string } };
+    assert.equal(migrated.user.id, legacySession.user.id);
+    assert.equal(migrated.user.phone, "9876509876");
+    assert.equal(migrated.user.email, "legacy-customer@example.com");
+    const migratedLogin = await app.request("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "legacy-customer@example.com", password: "LegacyPass123!" }),
+    });
+    assert.equal(migratedLogin.status, 200);
 
     const replayedOtp = await app.request("/auth/email/otp/verify", {
       method: "POST",
