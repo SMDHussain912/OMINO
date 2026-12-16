@@ -174,7 +174,7 @@ describe("OMINO API endpoints", () => {
     assert.deepEqual(await healthRes.json(), { ok: true });
 
     const okSvc = await (
-      await app.request("/serviceability?pincode=560034")
+      await app.request("/serviceability?pincode=533001")
     ).json();
     assert.equal(okSvc.serviceable, true);
 
@@ -183,7 +183,7 @@ describe("OMINO API endpoints", () => {
     ).json();
     assert.equal(badSvc.serviceable, false);
 
-    const home = await (await app.request("/home?pincode=560034")).json();
+    const home = await (await app.request("/home?pincode=533001")).json();
     assert.ok(home.categories.length >= 8);
     assert.ok(Array.isArray(home.shelves));
     assert.ok(Array.isArray(home.combos));
@@ -325,7 +325,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         label: "Home",
         line1: "123 4th Cross",
-        pincode: "560034",
+        pincode: "533001",
       }),
     });
     assert.equal(addrCreate.status, 200);
@@ -342,7 +342,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         label: "Work",
         line1: "456 8th Main",
-        pincode: "560038",
+        pincode: "533001",
       }),
     });
     assert.equal(addrPatch.status, 200);
@@ -350,7 +350,7 @@ describe("OMINO API endpoints", () => {
       address: { label: string; pincode: string };
     };
     assert.equal(updatedAddr.address.label, "Work");
-    assert.equal(updatedAddr.address.pincode, "560038");
+    assert.equal(updatedAddr.address.pincode, "533001");
 
     const unusedAddrRes = await app.request("/addresses", {
       method: "POST",
@@ -361,7 +361,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         label: "Temp",
         line1: "99 1st Cross",
-        pincode: "560034",
+        pincode: "533001",
       }),
     });
     assert.equal(unusedAddrRes.status, 200);
@@ -933,7 +933,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         description: "Need Dolo 650 and 1L milk from nearby shop",
         imageDataUrl: "data:image/png;base64,iVBORw0KGgo=",
-        pincode: "560034",
+        pincode: "533001",
         addressLine: "12th Main Indiranagar",
       }),
     });
@@ -960,7 +960,7 @@ describe("OMINO API endpoints", () => {
         name: "Suresh P.",
         phone: "+91 98111 22334",
         vehicle: "EV Scooter · KA-02-EV-5555",
-        pincode: "560034",
+        pincode: "533001",
       }),
     });
     assert.equal(addRiderRes.status, 200);
@@ -1108,7 +1108,7 @@ describe("OMINO API endpoints", () => {
             name: "Bulk Rider 1",
             phone: "+91 98000 11223",
             vehicle: "EV Bike · KA-01-EV-9999",
-            pincode: "560034",
+            pincode: "533001",
           },
         ],
       }),
