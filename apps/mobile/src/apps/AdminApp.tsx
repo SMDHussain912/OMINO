@@ -31,7 +31,6 @@ type Overview = {
   products: AdminProduct[];
   inventoryMovements: InventoryMovement[];
 };
-type AdminCoupon = { id: string; code: string; label: string; description: string; discountType: "flat" | "percent" | "free_delivery"; discountValue: number; maxDiscountPaise: number; minOrderPaise: number; isActive: boolean; };
 type AdminBanner = { id: string; title: string; subtitle: string; tint: string; emoji: string; sortOrder: number };
 type AdminSupplier = { id: string; name: string; phone: string; email: string; isActive: boolean };
 type PurchaseOrderItem = { id: string; productId: string; productName: string; unit: string; quantityOrdered: number; quantityReceived: number; unitCostPaise: number };
@@ -39,7 +38,7 @@ type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string
 type ProcurementData = { suppliers: AdminSupplier[]; purchaseOrders: AdminPurchaseOrder[] };
 type ForecastProduct = { productId: string; name: string; stock: number; soldLast30Days: number; averageDailySales: number; daysRemaining: number | null; recommendedReorder: number; status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy" };
 type InventoryForecast = { lookbackDays: number; targetCoverDays: number; generatedAt: string; products: ForecastProduct[]; summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number } };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support" | "banners" | "announcements" | "procurement" | "forecast";
+type AdminTab = "overview" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -62,14 +61,6 @@ export default function AdminApp() {
   const [riderVehicle, setRiderVehicle] = useState("");
   const [riderPincode, setRiderPincode] = useState("");
   const [riderSearch, setRiderSearch] = useState("");
-  const [coupons, setCoupons] = useState<AdminCoupon[]>([]);
-  const [couponCode, setCouponCode] = useState("");
-  const [couponLabel, setCouponLabel] = useState("");
-  const [couponDescription, setCouponDescription] = useState("");
-  const [couponType, setCouponType] = useState<"flat" | "percent" | "free_delivery">("flat");
-  const [couponValue, setCouponValue] = useState("");
-  const [couponMinimum, setCouponMinimum] = useState("0");
-  const [couponMaximum, setCouponMaximum] = useState("50");
   const [bannerTitle, setBannerTitle] = useState("");
   const [bannerSubtitle, setBannerSubtitle] = useState("");
   const [bannerEmoji, setBannerEmoji] = useState("🧺");
@@ -133,13 +124,6 @@ export default function AdminApp() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load procurement");
     setProcurement({ suppliers: data.suppliers ?? [], purchaseOrders: data.purchaseOrders ?? [] });
-  }, []);
-
-  const loadCoupons = useCallback(async (auth: string) => {
-    const response = await fetch(`${API_URL}/admin/coupons`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Unable to load coupons");
-    setCoupons((data.coupons ?? []) as AdminCoupon[]);
   }, []);
 
   async function createSupplier() {
@@ -311,37 +295,6 @@ export default function AdminApp() {
     ]);
   }
 
-  async function toggleCoupon(coupon: AdminCoupon) {
-    if (!token) return;
-    setBusy(true); setError("");
-    try {
-      const response = await fetch(`${API_URL}/admin/coupons/${coupon.id}`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ isActive: !coupon.isActive }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "Unable to update coupon");
-      await loadCoupons(token);
-    } catch (e) { setError(e instanceof Error ? e.message : "Coupon update failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function createCoupon() {
-    if (!token) return;
-    const value = couponType === "free_delivery" ? 0 : Number(couponValue);
-    const minimum = Number(couponMinimum);
-    const maximum = Number(couponMaximum);
-    if (!/^[A-Za-z0-9_-]{3,24}$/.test(couponCode.trim()) || couponLabel.trim().length < 2 || couponDescription.trim().length < 2 || !Number.isInteger(value) || value < 0 || (couponType === "percent" && (value < 1 || value > 100)) || !Number.isFinite(minimum) || minimum < 0 || !Number.isFinite(maximum) || maximum < 0) {
-      setError("Check the coupon code, description and discount limits."); return;
-    }
-    setBusy(true); setError("");
-    try {
-      const response = await fetch(`${API_URL}/admin/coupons`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ code: couponCode.trim().toUpperCase(), label: couponLabel.trim(), description: couponDescription.trim(), discountType: couponType, discountValue: couponType === "flat" ? Math.round(value * 100) : value, maxDiscountPaise: Math.round(maximum * 100), minOrderPaise: Math.round(minimum * 100) }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "Unable to create coupon");
-      setCouponCode(""); setCouponLabel(""); setCouponDescription(""); setCouponValue("");
-      await loadCoupons(token);
-    } catch (e) { setError(e instanceof Error ? e.message : "Coupon creation failed"); }
-    finally { setBusy(false); }
-  }
-
   async function signIn() {
     setBusy(true); setError("");
     try {
@@ -364,7 +317,6 @@ export default function AdminApp() {
     try {
       if (activeTab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
       else if (activeTab === "riders") await loadRiders(token);
-      else if (activeTab === "coupons") await loadCoupons(token);
       else if (activeTab === "procurement") await loadProcurement(token);
       else if (activeTab === "forecast") await loadInventoryForecast(token);
       else await loadOverview(token);
@@ -380,7 +332,6 @@ export default function AdminApp() {
     try {
       if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
       else if (tab === "riders") await loadRiders(token);
-      else if (tab === "coupons") await loadCoupons(token);
       else if (tab === "procurement") await loadProcurement(token);
       else if (tab === "forecast") await loadInventoryForecast(token);
       else await loadOverview(token);
@@ -501,7 +452,7 @@ export default function AdminApp() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={!token ? [styles.content, styles.authContent] : styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>OMINO <Text style={styles.accent}>ADMIN</Text></Text>
         <Text style={styles.sub}>ArcOrganization · Operations console</Text>
         {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#b6f36b" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
@@ -517,18 +468,17 @@ export default function AdminApp() {
               <Text style={styles.heading}>Operations</Text>
               <Pressable onPress={refresh} disabled={busy}><Text style={styles.link}>Refresh</Text></Pressable>
             </View>
-            <View style={styles.tabs}>
-              <Pressable onPress={() => openTab("overview")} style={[styles.tab, activeTab === "overview" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "overview" && styles.tabTextActive]}>Overview</Text></Pressable>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+              <Pressable onPress={() => openTab("overview") style={[styles.tab, activeTab === "overview" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "overview" && styles.tabTextActive]}>Overview</Text></Pressable>
               <Pressable onPress={() => openTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>Orders</Text></Pressable>
               <Pressable onPress={() => openTab("products")} style={[styles.tab, activeTab === "products" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "products" && styles.tabTextActive]}>Products</Text></Pressable>
               <Pressable onPress={() => openTab("riders")} style={[styles.tab, activeTab === "riders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "riders" && styles.tabTextActive]}>Riders</Text></Pressable>
-              <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
               <Pressable onPress={() => openTab("support")} style={[styles.tab, activeTab === "support" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "support" && styles.tabTextActive]}>Support</Text></Pressable>
               <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
               <Pressable onPress={() => openTab("announcements")} style={[styles.tab, activeTab === "announcements" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "announcements" && styles.tabTextActive]}>Announcements</Text></Pressable>
               <Pressable onPress={() => openTab("procurement")} style={[styles.tab, activeTab === "procurement" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "procurement" && styles.tabTextActive]}>Procurement</Text></Pressable>
               <Pressable onPress={() => openTab("forecast")} style={[styles.tab, activeTab === "forecast" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "forecast" && styles.tabTextActive]}>Stock Forecast</Text></Pressable>
-            </View>
+            </ScrollView>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
               <>
@@ -792,32 +742,6 @@ export default function AdminApp() {
                 ))}
                 {!overview?.claims?.length && !busy && <Text style={styles.muted}>No support claims have been submitted.</Text>}
               </>
-            ) : activeTab === "coupons" ? (
-              <>
-                <Text style={styles.sectionHint}>Create and manage flat, percentage and free-delivery promotions. Flat discounts and limits are entered in rupees.</Text>
-                <View style={styles.panel}>
-                  <Text style={styles.orderTitle}>Create promotion</Text>
-                  <TextInput value={couponCode} onChangeText={setCouponCode} autoCapitalize="characters" placeholder="Coupon code (e.g. WELCOME50)" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={couponLabel} onChangeText={setCouponLabel} placeholder="Promotion title" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={couponDescription} onChangeText={setCouponDescription} placeholder="Customer-facing description" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <View style={styles.actionRow}>
-                    {(["flat", "percent", "free_delivery"] as const).map(type => <Pressable key={type} onPress={() => setCouponType(type)} style={[styles.filter, couponType === type && styles.filterActive]}><Text style={[styles.filterText, couponType === type && styles.filterTextActive]}>{type === "flat" ? "Flat ₹" : type === "percent" ? "Percent %" : "Free delivery"}</Text></Pressable>)}
-                  </View>
-                  {couponType !== "free_delivery" && <TextInput value={couponValue} onChangeText={setCouponValue} keyboardType="number-pad" placeholder={couponType === "flat" ? "Discount amount (₹)" : "Discount percentage (1–100)"} placeholderTextColor="#8b95a5" style={styles.input} />}
-                  <TextInput value={couponMinimum} onChangeText={setCouponMinimum} keyboardType="decimal-pad" placeholder="Minimum order (₹)" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={couponMaximum} onChangeText={setCouponMaximum} keyboardType="decimal-pad" placeholder="Maximum discount (₹)" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <Pressable disabled={busy || couponCode.trim().length < 3 || couponLabel.trim().length < 2 || couponDescription.trim().length < 2 || (couponType !== "free_delivery" && !couponValue)} onPress={createCoupon} style={styles.primary}><Text style={styles.primaryText}>Create coupon</Text></Pressable>
-                </View>
-                <View style={styles.grid}><Metric label="Total coupons" value={String(coupons.length)} /><Metric label="Active" value={String(coupons.filter(c => c.isActive).length)} /></View>
-                {coupons.map(coupon => (
-                  <View key={coupon.id} style={styles.productCard}>
-                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{coupon.code}</Text><Text style={styles.muted}>{coupon.label} · {coupon.description}</Text></View><Text style={[styles.stockBadge, coupon.isActive ? styles.stockGood : styles.stockEmpty]}>{coupon.isActive ? "Active" : "Paused"}</Text></View>
-                    <Text style={styles.muted}>{coupon.discountType === "flat" ? money(coupon.discountValue) + " off" : coupon.discountType === "percent" ? coupon.discountValue + "% off" : "Free delivery"} · Min order {money(coupon.minOrderPaise)} · Max discount {money(coupon.maxDiscountPaise)}</Text>
-                    <Pressable disabled={busy} onPress={() => toggleCoupon(coupon)} style={styles.secondary}><Text style={styles.secondaryText}>{coupon.isActive ? "Pause coupon" : "Activate coupon"}</Text></Pressable>
-                  </View>
-                ))}
-                {!coupons.length && !busy && <Text style={styles.muted}>No coupons created yet.</Text>}
-              </>
             ) : (
               <>
                 <Text style={styles.sectionHint}>Create rider profiles and manage delivery access. Riders can only be assigned to orders in their registered pincode.</Text>
@@ -869,16 +793,16 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0c1118" }, content: { padding: 22, paddingBottom: 48, gap: 16 },
-  brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1 }, accent: { color: "#b6f36b" },
-  sub: { color: "#9aa5b4", marginTop: -12 }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24 },
-  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff" },
+  safe: { flex: 1, backgroundColor: "#0c1118" }, content: { flexGrow: 1, padding: 22, paddingBottom: 48, gap: 16 }, authContent: { justifyContent: "center", alignItems: "center", paddingHorizontal: 24 },
+  brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1, textAlign: "center" }, accent: { color: "#b6f36b" },
+  sub: { color: "#9aa5b4", marginTop: -12, textAlign: "center" }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24, width: "100%", maxWidth: 440 },
+  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800", textAlign: "center" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff", width: "100%" },
   primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 15, alignItems: "center" }, primaryText: { color: "#111820", fontWeight: "900" },
   toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, link: { color: "#b6f36b", fontWeight: "800" },
-  tabs: { flexDirection: "row", gap: 8, backgroundColor: "#171f2b", padding: 5, borderRadius: 13 }, tab: { flex: 1, padding: 11, borderRadius: 9, alignItems: "center" }, tabActive: { backgroundColor: "#b6f36b" }, tabText: { color: "#9aa5b4", fontWeight: "800" }, tabTextActive: { color: "#111820" },
+  tabs: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#171f2b", padding: 5, borderRadius: 13 }, tab: { minWidth: 88, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 9, alignItems: "center", justifyContent: "center" }, tabActive: { backgroundColor: "#b6f36b" }, tabText: { color: "#9aa5b4", fontWeight: "800" }, tabTextActive: { color: "#111820" },
   sectionHint: { color: "#9aa5b4", fontSize: 12 }, filters: { gap: 8, paddingVertical: 2 }, filter: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, backgroundColor: "#171f2b", borderWidth: 1, borderColor: "#303b4b" }, filterActive: { backgroundColor: "#263b2a", borderColor: "#b6f36b" }, filterText: { color: "#9aa5b4", fontSize: 11, fontWeight: "700", textTransform: "capitalize" }, filterTextActive: { color: "#b6f36b" },
   orderCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#283443" },
-  productCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 12, borderWidth: 1, borderColor: "#283443" }, bannerPreview: { borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }, bannerEmoji: { fontSize: 30 }, bannerTitle: { color: "#fff", fontWeight: "900", fontSize: 16 }, bannerSubtitle: { color: "#f0f4f0", fontSize: 12, marginTop: 4 }, productFields: { flexDirection: "row", gap: 10 }, fieldLabel: { color: "#9aa5b4", fontSize: 11, marginBottom: 6 }, smallInput: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 9, padding: 10, color: "#fff" }, stockBadge: { overflow: "hidden", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8, fontSize: 11, fontWeight: "800" }, stockEmpty: { color: "#ff9da5", backgroundColor: "#381d25" }, stockLow: { color: "#f6ce75", backgroundColor: "#3a3020" }, stockGood: { color: "#b6f36b", backgroundColor: "#263b2a" }, movementRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#171f2b", borderRadius: 11 }, orderTop: { flexDirection: "row", alignItems: "center", gap: 8 }, itemSummary: { color: "#d2d9e1", fontSize: 12, lineHeight: 18 }, statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#303b4b", paddingTop: 9 }, statusLabel: { color: "#b6f36b", fontWeight: "900", textTransform: "capitalize" }, actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" }, action: { backgroundColor: "#b6f36b", borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, actionText: { color: "#111820", fontSize: 12, fontWeight: "900" }, cancelAction: { borderColor: "#85434a", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, cancelText: { color: "#ff9da5", fontSize: 12, fontWeight: "800" },
+  productCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 12, borderWidth: 1, borderColor: "#283443" }, bannerPreview: { borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }, bannerEmoji: { fontSize: 30 }, bannerTitle: { color: "#fff", fontWeight: "900", fontSize: 16 }, bannerSubtitle: { color: "#f0f4f0", fontSize: 12, marginTop: 4 }, productFields: { flexDirection: "row", gap: 10 }, fieldLabel: { color: "#9aa5b4", fontSize: 11, marginBottom: 6 }, smallInput: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 9, padding: 10, color: "#fff" }, stockBadge: { overflow: "hidden", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8, fontSize: 11, fontWeight: "800" }, stockEmpty: { color: "#ff9da5", backgroundColor: "#381d25" }, stockLow: { color: "#f6ce75", backgroundColor: "#3a3020" }, stockGood: { color: "#b6f36b", backgroundColor: "#263b2a" }, movementRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#171f2b", borderRadius: 11 }, orderTop: { flexDirection: "row", alignItems: "center", gap: 8 }, itemSummary: { color: "#d2d9e1", fontSize: 12, lineHeight: 18 }, statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#303b4b", paddingTop: 9 }, statusLabel: { color: "#b6f36b", fontWeight: "900", textTransform: "capitalize" }, actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" }, action: { backgroundColor: "#b6f36b", borderRadius: 9, paddingVertical: 12, paddingHorizontal: 14, minHeight: 44, justifyContent: "center", alignItems: "center" }, actionText: { color: "#111820", fontSize: 12, fontWeight: "900" }, cancelAction: { borderColor: "#85434a", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, cancelText: { color: "#ff9da5", fontSize: 12, fontWeight: "800" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 }, metric: { width: "48%", flexGrow: 1, backgroundColor: "#171f2b", borderRadius: 14, padding: 15, gap: 8 },
   metricValue: { color: "#fff", fontSize: 21, fontWeight: "900" }, muted: { color: "#9aa5b4", fontSize: 12 },
   order: { backgroundColor: "#171f2b", borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 10 },
