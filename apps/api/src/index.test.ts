@@ -1065,6 +1065,10 @@ describe("OMINO API endpoints", () => {
       },
     );
     assert.equal(wrongAreaAssignment.status, 409);
+    await app.request(`/admin/riders/${wrongAreaRiderBody.rider.id}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
 
     const assignRes = await app.request(
       `/admin/orders/${order.id}/assign-rider`,
