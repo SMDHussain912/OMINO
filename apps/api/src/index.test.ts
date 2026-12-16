@@ -148,20 +148,20 @@ describe("OMINO API endpoints", () => {
     }
   });
 
-  it("supports OTP auth, profile update, address CRUD, and order lifecycle", async () => {
-    const otpReq = await app.request("/auth/otp/request", {
+  it("supports email auth, profile update, address CRUD, and order lifecycle", async () => {
+    const registerRes = await app.request("/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9876543211" }),
+      body: JSON.stringify({ email: "customer@example.com", password: "StrongPass123!", name: "Customer" }),
     });
-    assert.equal(otpReq.status, 200);
-    const { devOtp } = (await otpReq.json()) as { devOtp: string };
+    assert.equal(registerRes.status, 201);
+    const { devOtp } = (await registerRes.json()) as { devOtp: string };
     assert.match(devOtp, /^\d{6}$/);
 
-    const verifyRes = await app.request("/auth/otp/verify", {
+    const verifyRes = await app.request("/auth/email/otp/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9876543211", code: devOtp }),
+      body: JSON.stringify({ email: "customer@example.com", code: devOtp }),
     });
     assert.equal(verifyRes.status, 200);
     const session = (await verifyRes.json()) as {
@@ -169,10 +169,10 @@ describe("OMINO API endpoints", () => {
       cart: { id: string };
     };
 
-    const replayedOtp = await app.request("/auth/otp/verify", {
+    const replayedOtp = await app.request("/auth/email/otp/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9876543211", code: devOtp }),
+      body: JSON.stringify({ email: "customer@example.com", code: devOtp }),
     });
     assert.equal(replayedOtp.status, 401);
 
