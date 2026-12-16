@@ -2,10 +2,22 @@ import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL } from "@/lib/api";
 
+type AdminOrder = {
+  id: string;
+  status: string;
+  paymentMethod: string;
+  paymentStatus?: string;
+  bill: { grandTotalPaise: number };
+  createdAt: string;
+  address?: { city?: string; pincode?: string; label?: string };
+  items?: Array<{ name: string; quantity: number; unit?: string }>;
+};
 type Overview = {
   stats: { revenuePaise: number; totalOrders: number; activeOrders: number; totalProducts: number; outOfStockCount: number; serviceAreasCount: number };
-  orders: Array<{ id: string; status: string; paymentMethod: string; bill: { grandTotalPaise: number }; createdAt: string }>;
+  orders: AdminOrder[];
 };
+type AdminTab = "overview" | "orders";
+const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
 
@@ -14,6 +26,9 @@ export default function AdminApp() {
   const [password, setPassword] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [adminOrders, setAdminOrders] = useState<AdminOrder[]>([]);
+  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -22,6 +37,15 @@ export default function AdminApp() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load admin dashboard");
     setOverview(data as Overview);
+  }, []);
+
+  const loadOrders = useCallback(async (auth: string) => {
+    const response = await fetch(`${API_URL}/admin/orders?limit=50&offset=0`, {
+      headers: { Authorization: `Bearer ${auth}` },
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Unable to load orders");
+    setAdminOrders((data.orders ?? []) as AdminOrder[]);
   }, []);
 
   async function signIn() {
@@ -42,9 +66,41 @@ export default function AdminApp() {
   async function refresh() {
     if (!token) return;
     setBusy(true); setError("");
-    try { await loadOverview(token); }
+    try {
+      if (activeTab === "orders") await loadOrders(token);
+      else await loadOverview(token);
+    }
     catch (e) { setError(e instanceof Error ? e.message : "Refresh failed"); }
     finally { setBusy(false); }
+  }
+
+  async function openTab(tab: AdminTab) {
+    setActiveTab(tab);
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      if (tab === "orders") await loadOrders(token);
+      else await loadOverview(token);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load section");
+    } finally { setBusy(false); }
+  }
+
+  async function changeOrderStatus(order: AdminOrder, status: typeof ORDER_STATUSES[number]) {
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/orders/${order.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to update order status");
+      await Promise.all([loadOrders(token), loadOverview(token)]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Order update failed");
+    } finally { setBusy(false); }
   }
 
   async function signOut() {
@@ -66,24 +122,74 @@ export default function AdminApp() {
           </View>
         ) : (
           <>
-            <View style={styles.toolbar}><Text style={styles.heading}>Business overview</Text><Pressable onPress={refresh}><Text style={styles.link}>Refresh</Text></Pressable></View>
-            {overview ? (
-              <View style={styles.grid}>
-                <Metric label="Revenue" value={money(overview.stats.revenuePaise)} />
-                <Metric label="Total orders" value={String(overview.stats.totalOrders)} />
-                <Metric label="Active orders" value={String(overview.stats.activeOrders)} />
-                <Metric label="Products" value={String(overview.stats.totalProducts)} />
-                <Metric label="Out of stock" value={String(overview.stats.outOfStockCount)} />
-                <Metric label="Service areas" value={String(overview.stats.serviceAreasCount)} />
-              </View>
-            ) : <ActivityIndicator color="#b6f36b" />}
-            <Text style={styles.heading}>Recent orders</Text>
-            {(overview?.orders ?? []).slice(0, 20).map(order => (
-              <View key={order.id} style={styles.order}>
-                <View style={{ flex: 1 }}><Text style={styles.orderTitle}>Order #{order.id.slice(0, 8)}</Text><Text style={styles.muted}>{order.status.replaceAll("_", " ")} · {order.paymentMethod.toUpperCase()}</Text></View>
-                <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
-              </View>
-            ))}
+            <View style={styles.toolbar}>
+              <Text style={styles.heading}>Operations</Text>
+              <Pressable onPress={refresh} disabled={busy}><Text style={styles.link}>Refresh</Text></Pressable>
+            </View>
+            <View style={styles.tabs}>
+              <Pressable onPress={() => openTab("overview")} style={[styles.tab, activeTab === "overview" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "overview" && styles.tabTextActive]}>Overview</Text></Pressable>
+              <Pressable onPress={() => openTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>Orders</Text></Pressable>
+            </View>
+            {busy && <ActivityIndicator color="#b6f36b" />}
+            {activeTab === "overview" ? (
+              <>
+                {overview ? (
+                  <View style={styles.grid}>
+                    <Metric label="Revenue" value={money(overview.stats.revenuePaise)} />
+                    <Metric label="Total orders" value={String(overview.stats.totalOrders)} />
+                    <Metric label="Active orders" value={String(overview.stats.activeOrders)} />
+                    <Metric label="Products" value={String(overview.stats.totalProducts)} />
+                    <Metric label="Out of stock" value={String(overview.stats.outOfStockCount)} />
+                    <Metric label="Service areas" value={String(overview.stats.serviceAreasCount)} />
+                  </View>
+                ) : <Text style={styles.muted}>Dashboard data is not loaded yet.</Text>}
+                <Text style={styles.heading}>Recent orders</Text>
+                {(overview?.orders ?? []).slice(0, 10).map(order => (
+                  <View key={order.id} style={styles.order}>
+                    <View style={{ flex: 1 }}><Text style={styles.orderTitle}>Order #{order.id.slice(0, 8)}</Text><Text style={styles.muted}>{order.status.replaceAll("_", " ")} · {order.paymentMethod.toUpperCase()}</Text></View>
+                    <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
+                  </View>
+                ))}
+                <Pressable onPress={() => openTab("orders")} style={styles.secondary}><Text style={styles.secondaryText}>Manage all orders</Text></Pressable>
+              </>
+            ) : (
+              <>
+                <Text style={styles.sectionHint}>Review orders and update their fulfilment status.</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+                  {["all", ...ORDER_STATUSES].map(status => (
+                    <Pressable key={status} onPress={() => setStatusFilter(status)} style={[styles.filter, statusFilter === status && styles.filterActive]}>
+                      <Text style={[styles.filterText, statusFilter === status && styles.filterTextActive]}>{status === "all" ? "All" : status.replaceAll("_", " ")}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+                {adminOrders.filter(order => statusFilter === "all" || order.status === statusFilter).map(order => (
+                  <View key={order.id} style={styles.orderCard}>
+                    <View style={styles.orderTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.orderTitle}>Order #{order.id.slice(0, 8)}</Text>
+                        <Text style={styles.muted}>{new Date(order.createdAt).toLocaleString()} · {order.paymentMethod.toUpperCase()}</Text>
+                      </View>
+                      <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
+                    </View>
+                    {!!order.address && <Text style={styles.muted}>{order.address.city ?? "Delivery"} · {order.address.pincode ?? ""}</Text>}
+                    {!!order.items?.length && <Text style={styles.itemSummary}>{order.items.map(item => `${item.quantity}× ${item.name}`).join("  ·  ")}</Text>}
+                    <View style={styles.statusRow}>
+                      <Text style={styles.statusLabel}>{order.status.replaceAll("_", " ")}</Text>
+                      <Text style={styles.muted}>{order.paymentStatus ?? order.paymentMethod.toUpperCase()}</Text>
+                    </View>
+                    {order.status !== "delivered" && order.status !== "cancelled" && (
+                      <View style={styles.actionRow}>
+                        {order.status === "placed" && <Pressable disabled={busy} onPress={() => changeOrderStatus(order, "packing")} style={styles.action}><Text style={styles.actionText}>Start packing</Text></Pressable>}
+                        {order.status === "packing" && <Pressable disabled={busy} onPress={() => changeOrderStatus(order, "out_for_delivery")} style={styles.action}><Text style={styles.actionText}>Dispatch</Text></Pressable>}
+                        {order.status === "out_for_delivery" && <Pressable disabled={busy} onPress={() => changeOrderStatus(order, "delivered")} style={styles.action}><Text style={styles.actionText}>Mark delivered</Text></Pressable>}
+                        {order.status === "placed" && <Pressable disabled={busy} onPress={() => changeOrderStatus(order, "cancelled")} style={styles.cancelAction}><Text style={styles.cancelText}>Cancel</Text></Pressable>}
+                      </View>
+                    )}
+                  </View>
+                ))}
+                {!adminOrders.length && !busy && <Text style={styles.muted}>No orders found.</Text>}
+              </>
+            )}
             <Pressable onPress={signOut} style={styles.secondary}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
           </>
         )}
@@ -105,6 +211,9 @@ const styles = StyleSheet.create({
   heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff" },
   primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 15, alignItems: "center" }, primaryText: { color: "#111820", fontWeight: "900" },
   toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, link: { color: "#b6f36b", fontWeight: "800" },
+  tabs: { flexDirection: "row", gap: 8, backgroundColor: "#171f2b", padding: 5, borderRadius: 13 }, tab: { flex: 1, padding: 11, borderRadius: 9, alignItems: "center" }, tabActive: { backgroundColor: "#b6f36b" }, tabText: { color: "#9aa5b4", fontWeight: "800" }, tabTextActive: { color: "#111820" },
+  sectionHint: { color: "#9aa5b4", fontSize: 12 }, filters: { gap: 8, paddingVertical: 2 }, filter: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, backgroundColor: "#171f2b", borderWidth: 1, borderColor: "#303b4b" }, filterActive: { backgroundColor: "#263b2a", borderColor: "#b6f36b" }, filterText: { color: "#9aa5b4", fontSize: 11, fontWeight: "700", textTransform: "capitalize" }, filterTextActive: { color: "#b6f36b" },
+  orderCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#283443" }, orderTop: { flexDirection: "row", alignItems: "center", gap: 8 }, itemSummary: { color: "#d2d9e1", fontSize: 12, lineHeight: 18 }, statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#303b4b", paddingTop: 9 }, statusLabel: { color: "#b6f36b", fontWeight: "900", textTransform: "capitalize" }, actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" }, action: { backgroundColor: "#b6f36b", borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, actionText: { color: "#111820", fontSize: 12, fontWeight: "900" }, cancelAction: { borderColor: "#85434a", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, cancelText: { color: "#ff9da5", fontSize: 12, fontWeight: "800" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 }, metric: { width: "48%", flexGrow: 1, backgroundColor: "#171f2b", borderRadius: 14, padding: 15, gap: 8 },
   metricValue: { color: "#fff", fontSize: 21, fontWeight: "900" }, muted: { color: "#9aa5b4", fontSize: 12 },
   order: { backgroundColor: "#171f2b", borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 10 },
