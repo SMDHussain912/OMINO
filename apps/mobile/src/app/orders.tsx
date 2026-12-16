@@ -142,18 +142,22 @@ export default function OrdersScreen() {
         )}
         {!user ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : "Login to OMINO"}</Text>
+            <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : authMode.startsWith("legacy-") ? "Existing customer sign in" : "Login to OMINO"}</Text>
             {authMode === "register" && (
               <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
             )}
-            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
+            {authMode.startsWith("legacy-") ? (
+              <TextInput value={legacyPhone} onChangeText={(v) => setLegacyPhone(v.replace(/\\D/g, ""))} maxLength={10} keyboardType="phone-pad" placeholder="Existing 10-digit mobile number" style={styles.input} />
+            ) : (
+              <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
+            )}
             {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") ? (
               <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} style={styles.input} />
-            ) : (
-              <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
-            )}
+            ) : (authMode === "verify" || authMode === "legacy-verify") ? (
+              <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit verification code" style={styles.input} />
+            ) : null}
             <Pressable onPress={handleAuth} style={styles.btn}>
-              <Text style={styles.btnText}>{authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : "Login"}</Text>
+              <Text style={styles.btnText}>{authMode === "legacy-phone" ? "Send SMS / WhatsApp OTP" : authMode === "legacy-verify" ? "Verify existing account" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
             </Pressable>
             <View style={{ flexDirection: "row", gap: 16 }}>
               {authMode === "login" ? (
