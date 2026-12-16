@@ -3319,14 +3319,17 @@ async function scanNearbyRiders(pincode: string) {
   }));
 }
 
-function serializeCustomRequest(row: typeof customRequests.$inferSelect) {
+function serializeCustomRequest(
+  row: typeof customRequests.$inferSelect,
+  revealCustomerDetails = true,
+) {
   return {
     id: row.id,
     description: row.description,
-    imageDataUrl: row.imageDataUrl ?? null,
+    imageDataUrl: revealCustomerDetails ? row.imageDataUrl ?? null : null,
     pincode: row.pincode,
-    addressLine: row.addressLine ?? null,
-    customerPhone: row.customerPhone ?? null,
+    addressLine: revealCustomerDetails ? row.addressLine ?? null : null,
+    customerPhone: revealCustomerDetails ? row.customerPhone ?? null : null,
     status: row.status as "scanning" | "dispatched" | "accepted" | "completed" | "cancelled",
     nearbyRidersCount: row.nearbyRidersCount,
     assignedRiderName: row.assignedRiderName ?? null,
@@ -3337,19 +3340,14 @@ function serializeCustomRequest(row: typeof customRequests.$inferSelect) {
 
 app.get("/requests", async (c) => {
   const user = c.get("user");
-  const rows = user
-    ? await db
-        .select()
-        .from(customRequests)
-        .where(eq(customRequests.userId, user.id))
-        .orderBy(desc(customRequests.createdAt))
-        .limit(20)
-    : await db
-        .select()
-        .from(customRequests)
-        .orderBy(desc(customRequests.createdAt))
-        .limit(10);
-  return c.json({ requests: rows.map(serializeCustomRequest) });
+  if (!user) return c.json({ requests: [] });
+  const rows = await db
+    .select()
+    .from(customRequests)
+    .where(eq(customRequests.userId, user.id))
+    .orderBy(desc(customRequests.createdAt))
+    .limit(20);
+  return c.json({ requests: rows.map((row) => serializeCustomRequest(row)) });
 });
 
 app.post("/requests", async (c) => {
@@ -3393,7 +3391,15 @@ app.get("/rider/requests", async (c) => {
   const rows = await db.select().from(customRequests)
     .where(or(and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode)), eq(customRequests.assignedRiderPhone, rider.phone)))
     .orderBy(desc(customRequests.createdAt)).limit(40);
-  return c.json({ requests: rows.map(serializeCustomRequest) });
+  return c.json({
+    requests: rows.map((row) =>
+      serializeCustomRequest(
+        row,
+        row.assignedRiderPhone === rider.phone &&
+          (row.status === "accepted" || row.status === "completed"),
+      ),
+    ),
+  });
 });
 
 app.patch("/rider/requests/:id/accept", async (c) => {
