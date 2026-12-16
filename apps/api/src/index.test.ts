@@ -1038,6 +1038,24 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(replayOtp.status, 401);
 
+    const riderCartItem = await app.request("/cart/items", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+        "X-Cart-Id": session.cart.id,
+      },
+      body: JSON.stringify({ productId: product.id, quantity: 2 }),
+    });
+    assert.equal(riderCartItem.status, 200);
+    const riderCheckout = await app.request("/orders", {
+      method: "POST",
+      headers: checkoutHeaders,
+      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+    });
+    assert.equal(riderCheckout.status, 200);
+    const { order: riderOrder } = await riderCheckout.json() as { order: { id: string } };
+
     const wrongAreaRider = await app.request("/admin/riders", {
       method: "POST",
       headers: {
@@ -1054,7 +1072,7 @@ describe("OMINO API endpoints", () => {
     assert.equal(wrongAreaRider.status, 200);
     const wrongAreaRiderBody = await wrongAreaRider.json() as { rider: { id: string } };
     const wrongAreaAssignment = await app.request(
-      `/admin/orders/${order.id}/assign-rider`,
+      `/admin/orders/${riderOrder.id}/assign-rider`,
       {
         method: "PATCH",
         headers: {
@@ -1071,7 +1089,7 @@ describe("OMINO API endpoints", () => {
     });
 
     const assignRes = await app.request(
-      `/admin/orders/${order.id}/assign-rider`,
+      `/admin/orders/${riderOrder.id}/assign-rider`,
       {
         method: "PATCH",
         headers: {
@@ -1092,10 +1110,10 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(assignedRiderOrders.status, 200);
     const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
-    assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === order.id));
+    assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === riderOrder.id));
 
     const backwardsAdminStatus = await app.request(
-      `/admin/orders/${order.id}/status`,
+      `/admin/orders/${riderOrder.id}/status`,
       {
         method: "PATCH",
         headers: {
@@ -1108,7 +1126,7 @@ describe("OMINO API endpoints", () => {
     assert.equal(backwardsAdminStatus.status, 409);
 
     const riderPickup = await app.request(
-      `/rider/orders/${order.id}/status`,
+      `/rider/orders/${riderOrder.id}/status`,
       {
         method: "PATCH",
         headers: {
@@ -1121,7 +1139,7 @@ describe("OMINO API endpoints", () => {
     assert.equal(riderPickup.status, 200);
 
     const reassignDuringDelivery = await app.request(
-      `/admin/orders/${order.id}/assign-rider`,
+      `/admin/orders/${riderOrder.id}/assign-rider`,
       {
         method: "PATCH",
         headers: {
@@ -1134,7 +1152,7 @@ describe("OMINO API endpoints", () => {
     assert.equal(reassignDuringDelivery.status, 409);
 
     const riderDelivered = await app.request(
-      `/rider/orders/${order.id}/status`,
+      `/rider/orders/${riderOrder.id}/status`,
       {
         method: "PATCH",
         headers: {
@@ -1147,7 +1165,7 @@ describe("OMINO API endpoints", () => {
     assert.equal(riderDelivered.status, 200);
 
     const reopenDeliveredOrder = await app.request(
-      `/admin/orders/${order.id}/status`,
+      `/admin/orders/${riderOrder.id}/status`,
       {
         method: "PATCH",
         headers: {
