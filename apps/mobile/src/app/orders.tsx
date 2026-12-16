@@ -140,13 +140,25 @@ export default function OrdersScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : "Login to OMINO"}</Text>
             {authMode === "register" && (
-              <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Full name</Text>
+                <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
+              </View>
             )}
-            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>Email address</Text>
+              <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Enter your email address" style={styles.input} />
+            </View>
             {authMode !== "verify" && authMode !== "forgot" ? (
-              <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} style={styles.input} />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Password</Text>
+                <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "At least 10 characters" : "Enter your password"} style={styles.input} />
+              </View>
             ) : authMode === "verify" ? (
-              <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit verification code" style={styles.input} />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Email verification code</Text>
+                <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="Enter 6-digit code" style={styles.input} />
+              </View>
             ) : null}
             <Pressable onPress={handleAuth} style={styles.btn}>
               <Text style={styles.btnText}>{authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
@@ -398,6 +410,7 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
+  fieldLabel: { color: "#6554D9", fontSize: 12, fontWeight: "800", letterSpacing: 0.3 },
   safeArea: { flex: 1, backgroundColor: "#fafafa" },
   content: { flexGrow: 1, padding: 20, paddingBottom: 110, gap: 14, justifyContent: "center", alignItems: "center" },
   headerRow: {
