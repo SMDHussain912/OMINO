@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
+import * as Location from "expo-location";
 import {
   ActivityIndicator,
   Modal,
@@ -45,6 +46,8 @@ export default function HomeScreen() {
   const [pinInput, setPinInput] = useState(pincode);
   const [showPinEditor, setShowPinEditor] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [locating, setLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState("");
 
   const filteredShelves = useMemo(() => {
     const shelves = home?.shelves ?? [];
@@ -60,6 +63,44 @@ export default function HomeScreen() {
       }))
       .filter((shelf) => shelf.products.length > 0);
   }, [home, quickFilter]);
+
+  async function useCurrentLocation() {
+    setLocating(true);
+    setLocationMessage("");
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted") {
+        setLocationMessage("Location permission denied. Enter your pincode manually.");
+        return;
+      }
+
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const [place] = await Location.reverseGeocodeAsync({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      });
+      const detectedPin = place?.postalCode?.replace(/\\D/g, "").slice(0, 6) ?? "";
+      if (detectedPin.length !== 6) {
+        setLocationMessage("Couldn't detect a 6-digit pincode. Please enter it manually.");
+        return;
+      }
+
+      setPinInput(detectedPin);
+      const result = await checkPincode(detectedPin);
+      if (!result.serviceable) {
+        setLocationMessage(result.message || `OMINO is not serving ${detectedPin} yet.`);
+        return;
+      }
+      setLocationMessage(`Location detected: ${place?.city || place?.district || "Nearby area"} · ${detectedPin}`);
+      setShowPinEditor(false);
+    } catch (e) {
+      setLocationMessage(e instanceof Error ? e.message : "Unable to detect your location.");
+    } finally {
+      setLocating(false);
+    }
+  }
 
   async function applyPincode(nextPin: string) {
     setPinInput(nextPin);
@@ -158,6 +199,18 @@ export default function HomeScreen() {
 
           {showPinEditor && (
             <View style={styles.pinBox}>
+              <Pressable
+                onPress={useCurrentLocation}
+                disabled={locating}
+                style={styles.currentLocationBtn}
+              >
+                <Text style={styles.currentLocationText}>
+                  {locating ? "Detecting your location…" : "◎ Use my current location"}
+                </Text>
+              </Pressable>
+              {!!locationMessage && (
+                <Text style={styles.locationMessage}>{locationMessage}</Text>
+              )}
               <View style={styles.pinRow}>
                 <TextInput
                   value={pinInput}
@@ -600,6 +653,14 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 10,
   },
+  currentLocationBtn: {
+    backgroundColor: "#E8F5E9",
+    borderRadius: 10,
+    padding: 12,
+    alignItems: "center",
+  },
+  currentLocationText: { color: "#0C831F", fontWeight: "800" },
+  locationMessage: { color: "#444", fontSize: 12 },
   pinRow: {
     flexDirection: "row",
     gap: 8,
