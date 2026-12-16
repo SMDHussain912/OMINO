@@ -211,7 +211,8 @@ app.use("*", async (c, next) => {
     const [session] = await db
       .select({
         userId: users.id,
-        phone: users.phone,\n        email: users.email,
+        phone: users.phone,
+        email: users.email,
         name: users.name,
         walletBalancePaise: users.walletBalancePaise,
         hasOminoPass: users.hasOminoPass,
@@ -223,7 +224,8 @@ app.use("*", async (c, next) => {
     if (session) {
       user = {
         id: session.userId,
-        phone: session.phone ?? "",\n        email: session.email,
+        phone: session.phone ?? "",
+        email: session.email,
         name: session.name,
         walletBalancePaise: session.walletBalancePaise,
         hasOminoPass: session.hasOminoPass,
@@ -411,6 +413,7 @@ app.post("/auth/register", async (c) => {
   });
   if (process.env.NODE_ENV !== "test") {
     try { await sendVerificationOtp(body.email, code); } catch {
+      await db.delete(emailChallenges).where(eq(emailChallenges.email, body.email));
       await db.delete(users).where(eq(users.email, body.email));
       return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
     }
