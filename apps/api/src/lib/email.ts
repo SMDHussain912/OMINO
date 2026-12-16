@@ -68,7 +68,7 @@ export async function sendEmail(input: {
   if (!from) throw new Error("Gmail sender address is not configured");
 
   const safeTo = input.to.trim();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(safeTo)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(safeTo)) {
     throw new Error("Invalid recipient email address");
   }
 
