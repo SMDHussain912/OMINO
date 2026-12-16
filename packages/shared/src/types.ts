@@ -273,6 +273,15 @@ export type CustomRequest = {
   createdAt: string;
 };
 
+export type CustomRequestMessage = {
+  id: string;
+  requestId: string;
+  senderRole: "customer" | "rider";
+  senderId: string;
+  message: string;
+  createdAt: string;
+};
+
 export type RiderProfile = {
   id: string;
   name: string;
