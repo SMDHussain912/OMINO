@@ -1022,6 +1022,7 @@ describe("OMINO API endpoints", () => {
         imageDataUrl: "data:image/png;base64,iVBORw0KGgo=",
         pincode: "533001",
         addressLine: "12th Main Indiranagar",
+        contactPhone: "+91 98765 43210",
       }),
     });
     assert.equal(customReqRes.status, 200);
