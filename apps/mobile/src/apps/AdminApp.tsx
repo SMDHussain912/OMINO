@@ -22,14 +22,16 @@ type InventoryMovement = {
   id: string; productName: string; movementType: string; quantityDelta: number;
   quantityBefore: number; quantityAfter: number; reason: string; createdAt: string;
 };
+type AdminClaim = { id: string; orderId: string; userId: string; reason: string; amountPaise: number; status: "open" | "approved" | "rejected"; createdAt: string; };
 type Overview = {
+  claims: AdminClaim[];
   stats: { revenuePaise: number; totalOrders: number; activeOrders: number; totalProducts: number; outOfStockCount: number; serviceAreasCount: number };
   orders: AdminOrder[];
   products: AdminProduct[];
   inventoryMovements: InventoryMovement[];
 };
 type AdminCoupon = { id: string; code: string; label: string; description: string; discountType: "flat" | "percent" | "free_delivery"; discountValue: number; maxDiscountPaise: number; minOrderPaise: number; isActive: boolean; };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons";
+type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -85,6 +87,24 @@ export default function AdminApp() {
     if (!response.ok) throw new Error(data.error ?? "Unable to load coupons");
     setCoupons((data.coupons ?? []) as AdminCoupon[]);
   }, []);
+
+  async function resolveClaim(claim: AdminClaim, status: "approved" | "rejected") {
+    if (!token || claim.status !== "open") return;
+    const action = status === "approved" ? "approve this claim and credit the refund to the customer wallet?" : "reject this support claim?";
+    Alert.alert(status === "approved" ? "Approve refund?" : "Reject claim?", action, [
+      { text: "Go back", style: "cancel" },
+      { text: status === "approved" ? "Approve & credit" : "Reject claim", style: status === "rejected" ? "destructive" : "default", onPress: () => { void (async () => {
+        setBusy(true); setError("");
+        try {
+          const response = await fetch(`${API_URL}/admin/claims/${claim.id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ status }) });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Unable to resolve claim");
+          await loadOverview(token);
+        } catch (e) { setError(e instanceof Error ? e.message : "Claim resolution failed"); }
+        finally { setBusy(false); }
+      })(); } },
+    ]);
+  }
 
   async function toggleCoupon(coupon: AdminCoupon) {
     if (!token) return;
@@ -292,6 +312,7 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("products")} style={[styles.tab, activeTab === "products" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "products" && styles.tabTextActive]}>Products</Text></Pressable>
               <Pressable onPress={() => openTab("riders")} style={[styles.tab, activeTab === "riders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "riders" && styles.tabTextActive]}>Riders</Text></Pressable>
               <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
+              <Pressable onPress={() => openTab("support")} style={[styles.tab, activeTab === "support" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "support" && styles.tabTextActive]}>Support</Text></Pressable>
             </View>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
@@ -412,6 +433,33 @@ export default function AdminApp() {
                   </View>
                 ))}
                 {!overview?.inventoryMovements?.length && <Text style={styles.muted}>No inventory movements recorded yet.</Text>}
+              </>
+            ) : activeTab === "support" ? (
+              <>
+                <Text style={styles.sectionHint}>Review customer support claims. Approving a claim credits its requested amount to the customer wallet and sends an in-app notification.</Text>
+                <View style={styles.grid}>
+                  <Metric label="Total claims" value={String(overview?.claims?.length ?? 0)} />
+                  <Metric label="Open claims" value={String((overview?.claims ?? []).filter(c => c.status === "open").length)} />
+                </View>
+                {(overview?.claims ?? []).map(claim => (
+                  <View key={claim.id} style={styles.productCard}>
+                    <View style={styles.orderTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.orderTitle}>Order #{claim.orderId.slice(0, 8)}</Text>
+                        <Text style={styles.muted}>Claim #{claim.id.slice(0, 8)} · {new Date(claim.createdAt).toLocaleString()}</Text>
+                      </View>
+                      <Text style={[styles.stockBadge, claim.status === "approved" ? styles.stockGood : claim.status === "rejected" ? styles.stockEmpty : styles.stockLow]}>{claim.status.toUpperCase()}</Text>
+                    </View>
+                    <Text style={styles.itemSummary}>{claim.reason}</Text>
+                    <Text style={styles.amount}>Requested refund: {money(claim.amountPaise)}</Text>
+                    <Text style={styles.muted}>Customer ID: {claim.userId}</Text>
+                    {claim.status === "open" && <View style={styles.actionRow}>
+                      <Pressable disabled={busy} onPress={() => resolveClaim(claim, "approved")} style={styles.action}><Text style={styles.actionText}>Approve & credit wallet</Text></Pressable>
+                      <Pressable disabled={busy} onPress={() => resolveClaim(claim, "rejected")} style={styles.cancelAction}><Text style={styles.cancelText}>Reject</Text></Pressable>
+                    </View>}
+                  </View>
+                ))}
+                {!overview?.claims?.length && !busy && <Text style={styles.muted}>No support claims have been submitted.</Text>}
               </>
             ) : activeTab === "coupons" ? (
               <>
