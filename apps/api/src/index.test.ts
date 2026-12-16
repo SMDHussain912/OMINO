@@ -1038,6 +1038,34 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(replayOtp.status, 401);
 
+    const wrongAreaRider = await app.request("/admin/riders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({
+        name: "Wrong Area Rider",
+        phone: "+91 98111 22335",
+        vehicle: "EV Scooter",
+        pincode: "533002",
+      }),
+    });
+    assert.equal(wrongAreaRider.status, 200);
+    const wrongAreaRiderBody = await wrongAreaRider.json() as { rider: { id: string } };
+    const wrongAreaAssignment = await app.request(
+      `/admin/orders/${order.id}/assign-rider`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ riderId: wrongAreaRiderBody.rider.id }),
+      },
+    );
+    assert.equal(wrongAreaAssignment.status, 409);
+
     const assignRes = await app.request(
       `/admin/orders/${order.id}/assign-rider`,
       {
@@ -1061,6 +1089,71 @@ describe("OMINO API endpoints", () => {
     assert.equal(assignedRiderOrders.status, 200);
     const assignedRiderOrdersBody = (await assignedRiderOrders.json()) as { orders: { id: string }[] };
     assert.ok(assignedRiderOrdersBody.orders.some((entry) => entry.id === order.id));
+
+    const backwardsAdminStatus = await app.request(
+      `/admin/orders/${order.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ status: "placed" }),
+      },
+    );
+    assert.equal(backwardsAdminStatus.status, 409);
+
+    const riderPickup = await app.request(
+      `/rider/orders/${order.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ status: "out_for_delivery" }),
+      },
+    );
+    assert.equal(riderPickup.status, 200);
+
+    const reassignDuringDelivery = await app.request(
+      `/admin/orders/${order.id}/assign-rider`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ riderId: createdRider.id }),
+      },
+    );
+    assert.equal(reassignDuringDelivery.status, 409);
+
+    const riderDelivered = await app.request(
+      `/rider/orders/${order.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ status: "delivered", cashCollected: true }),
+      },
+    );
+    assert.equal(riderDelivered.status, 200);
+
+    const reopenDeliveredOrder = await app.request(
+      `/admin/orders/${order.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ status: "packing" }),
+      },
+    );
+    assert.equal(reopenDeliveredOrder.status, 409);
 
     await db.update(riderSessions)
       .set({ expiresAt: new Date(Date.now() - 1_000) })
