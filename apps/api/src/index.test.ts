@@ -484,11 +484,20 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(gpsRes.status, 401);
 
-    const cancelRes = await app.request(`/orders/${order.id}/cancel`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session.token}` },
-    });
-    assert.equal(cancelRes.status, 200);
+    // Concurrent cancellation attempts must restore inventory exactly once.
+    const cancelResponses = await Promise.all([
+      app.request(`/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}` },
+      }),
+      app.request(`/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}` },
+      }),
+    ]);
+    assert.equal(cancelResponses.filter((response) => response.status === 200).length, 1);
+    assert.equal(cancelResponses.filter((response) => response.status === 409).length, 1);
+    const cancelRes = cancelResponses.find((response) => response.status === 200)!;
     const cancelled = (await cancelRes.json()) as {
       order: { status: string; paymentStatus: string };
     };
