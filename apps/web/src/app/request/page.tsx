@@ -62,6 +62,8 @@ export default function RequestAnythingPage() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
+  const seenMessageIdsRef = useRef<Record<string, string>>({});
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const lastChatMessageIdRef = useRef<string | null>(null);
 
@@ -77,6 +79,7 @@ export default function RequestAnythingPage() {
   const openChat = (request: CustomRequest) => {
     setChatMessages([]);
     lastChatMessageIdRef.current = null;
+    setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
     setChatDraft("");
     setChatRequest(request);
   };
@@ -110,6 +113,33 @@ export default function RequestAnythingPage() {
     const timer = setInterval(() => void loadRequests(), 8000);
     return () => clearInterval(timer);
   }, [loadRequests]);
+
+  useEffect(() => {
+    const pollUnread = async () => {
+      const activeRequests = requests.filter((request) => request.status === "accepted");
+      await Promise.all(activeRequests.map(async (request) => {
+        try {
+          const result = await api.customRequestMessages(request.id);
+          const latest = result.messages[result.messages.length - 1];
+          if (!latest) return;
+          const previousId = seenMessageIdsRef.current[request.id];
+          seenMessageIdsRef.current[request.id] = latest.id;
+          if (previousId && previousId !== latest.id && latest.senderRole === "rider") {
+            if (chatRequest?.id === request.id) {
+              setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
+            } else {
+              setUnreadByRequest((current) => ({ ...current, [request.id]: (current[request.id] ?? 0) + 1 }));
+            }
+          }
+        } catch {
+          // Retry on the next unread check.
+        }
+      }));
+    };
+    void pollUnread();
+    const timer = setInterval(() => void pollUnread(), 5000);
+    return () => clearInterval(timer);
+  }, [requests, chatRequest]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -488,7 +518,7 @@ export default function RequestAnythingPage() {
                       {req.status === "accepted" && user && (
                         <button type="button" onClick={() => openChat(req)}
                           className="mt-1 rounded-lg bg-[#6554D9] px-3 py-2 text-[11px] font-extrabold text-white">
-                          💬 Chat with {req.assignedRiderName ?? "Rider"}
+                          💬 Chat with {req.assignedRiderName ?? "Rider"}{(unreadByRequest[req.id] ?? 0) > 0 ? ` · ${unreadByRequest[req.id]} new` : ""}
                         </button>
                       )}
                     </div>

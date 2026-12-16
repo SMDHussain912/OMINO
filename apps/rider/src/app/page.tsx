@@ -25,6 +25,8 @@ export default function RiderPanelPage() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
+  const seenMessageIdsRef = useRef<Record<string, string>>({});
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const lastChatMessageIdRef = useRef<string | null>(null);
   const applyChatMessages = (messages: CustomRequestMessage[]) => {
@@ -38,6 +40,7 @@ export default function RiderPanelPage() {
   const openChat = (request: CustomRequest) => {
     setChatMessages([]);
     lastChatMessageIdRef.current = null;
+    setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
     setChatDraft("");
     setChatRequest(request);
   };
@@ -123,6 +126,39 @@ export default function RiderPanelPage() {
     const timer = setInterval(() => loadOrders(), 5000);
     return () => clearInterval(timer);
   }, [savedToken, online, loadOrders]);
+
+  useEffect(() => {
+    if (!savedToken || !online) return;
+    const pollUnread = async () => {
+      const activeRequests = customRequests.filter((request) => request.status === "accepted");
+      await Promise.all(activeRequests.map(async (request) => {
+        try {
+          const response = await fetch(`${API_URL}/rider/requests/${request.id}/messages`, {
+            headers: { Authorization: `Bearer ${savedToken}` },
+          });
+          const json = await response.json().catch(() => ({}));
+          if (!response.ok) return;
+          const messages: CustomRequestMessage[] = json.messages ?? [];
+          const latest = messages[messages.length - 1];
+          if (!latest) return;
+          const previousId = seenMessageIdsRef.current[request.id];
+          seenMessageIdsRef.current[request.id] = latest.id;
+          if (previousId && previousId !== latest.id && latest.senderRole === "customer") {
+            if (chatRequest?.id === request.id) {
+              setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
+            } else {
+              setUnreadByRequest((current) => ({ ...current, [request.id]: (current[request.id] ?? 0) + 1 }));
+            }
+          }
+        } catch {
+          // Retry on the next unread check.
+        }
+      }));
+    };
+    void pollUnread();
+    const timer = setInterval(() => void pollUnread(), 5000);
+    return () => clearInterval(timer);
+  }, [savedToken, online, customRequests, chatRequest]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -484,7 +520,7 @@ export default function RiderPanelPage() {
                     {req.status === "accepted" && req.assignedRiderPhone && (
                       <button type="button" onClick={() => openChat(req)}
                         className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white">
-                        💬 Chat with customer
+                        💬 Chat with customer{(unreadByRequest[req.id] ?? 0) > 0 ? ` · ${unreadByRequest[req.id]} new` : ""}
                       </button>
                     )}
 
