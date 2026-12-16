@@ -1200,6 +1200,31 @@ describe("OMINO API endpoints", () => {
     );
     assert.equal(completeCustomRequest.status, 200);
 
+    const completedCustomerChatRead = await app.request(
+      `/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    assert.equal(completedCustomerChatRead.status, 409);
+
+    const completedRiderChatRead = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages`,
+      { headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(completedRiderChatRead.status, 409);
+
+    const completedRiderChatSend = await app.request(
+      `/rider/requests/${customReqBody.request.id}/messages`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ message: "This should be blocked after completion." }),
+      },
+    );
+    assert.equal(completedRiderChatSend.status, 409);
+
     const riderOrdersAuthed = await app.request("/rider/orders", {
       headers: { Authorization: `Bearer ${riderSession.token}` },
     });
