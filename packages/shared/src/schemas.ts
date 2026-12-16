@@ -93,9 +93,17 @@ export const adminOrderStatusSchema = z.object({
 export const adminBannerInputSchema = z.object({
   title: z.string().trim().min(2).max(60),
   subtitle: z.string().trim().min(2).max(100),
-  tint: z.string().trim().min(4).max(16).default("#1f4d3a"),
+  tint: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default("#1f4d3a"),
   emoji: z.string().trim().min(1).max(8).default("🧺"),
 });
+
+export const adminBannerPatchSchema = z.object({
+  title: z.string().trim().min(2).max(60).optional(),
+  subtitle: z.string().trim().min(2).max(100).optional(),
+  tint: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  emoji: z.string().trim().min(1).max(8).optional(),
+  sortOrder: z.number().int().min(0).max(10000).optional(),
+}).refine((value) => Object.keys(value).length > 0, "Provide at least one banner field");
 
 export const adminServiceAreaInputSchema = z.object({
   pincode: pincodeSchema,
