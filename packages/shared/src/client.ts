@@ -58,6 +58,8 @@ export function createApiClient(options: ClientOptions) {
 
   return {
     health: () => request<{ ok: boolean }>("/health"),
+    legacyRequestPhoneOtp: (phone: string) => request<{ ok: boolean; channel?: "sms" | "whatsapp" | "test" | "unconfigured"; devOtp?: string }>("/auth/otp/request", { method: "POST", body: JSON.stringify({ phone }) }),
+    legacyVerifyPhoneOtp: (phone: string, code: string, cartId?: string) => request<AuthSession>("/auth/otp/verify", { method: "POST", body: JSON.stringify({ phone, code, cartId }) }),
     register: (input: { email: string; password: string; name?: string }) => request<{ ok: boolean; devOtp?: string }>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
     requestEmailOtp: (email: string) => request<{ ok: boolean; devOtp?: string }>("/auth/email/otp/request", { method: "POST", body: JSON.stringify({ email }) }),
     requestLegacyEmailMigration: (email: string) => request<{ ok: boolean; devOtp?: string }>("/auth/migrate/email/request", { method: "POST", body: JSON.stringify({ email }) }),
