@@ -62,19 +62,35 @@ export default function OrdersScreen() {
   const [passBusy, setPassBusy] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [accountActionError, setAccountActionError] = useState<string | null>(null);
+  const [ordersRefreshError, setOrdersRefreshError] = useState<string | null>(null);
+  const hasTrackableOrders = orders.some((order) => order.status !== "delivered" && order.status !== "cancelled");
 
   useEffect(() => {
     setNameInput(user?.name ?? "");
   }, [user?.name]);
 
   useEffect(() => {
-    if (!user) return;
-    refreshOrders().catch(() => undefined);
-    const timer = setInterval(() => {
-      refreshOrders().catch(() => undefined);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [user, refreshOrders]);
+    if (!user) {
+      setOrdersRefreshError(null);
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      try {
+        await refreshOrders();
+        if (active) setOrdersRefreshError(null);
+      } catch (error) {
+        if (active) setOrdersRefreshError(error instanceof Error ? error.message : "Could not refresh orders. Check your connection.");
+      }
+    };
+    void refresh();
+    if (!hasTrackableOrders) return () => { active = false; };
+    const timer = setInterval(() => { void refresh(); }, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [user, refreshOrders, hasTrackableOrders]);
 
   async function handleSubscribePass() {
     if (passBusy) return;
@@ -242,6 +258,7 @@ export default function OrdersScreen() {
           </View>
         ) : orders.length === 0 ? (
           <View style={styles.emptyCard}>
+            {!!ordersRefreshError && <Text style={styles.err}>{ordersRefreshError}</Text>}
             <Text style={{ fontSize: 40 }}>📦</Text>
             <Text style={styles.emptyTitle}>No orders yet</Text>
             <Text style={styles.emptySub}>
@@ -291,6 +308,7 @@ export default function OrdersScreen() {
               </View>
             </View>
             {!!accountActionError && <Text style={styles.err}>{accountActionError}</Text>}
+            {!!ordersRefreshError && <Text style={styles.err}>{ordersRefreshError}</Text>}
             {orders.map((order) => {
             const activeIdx = STEPS.findIndex((s) => s.id === order.status);
             const progress = order.tracking?.progressPercent ?? (activeIdx + 1) * 25;
