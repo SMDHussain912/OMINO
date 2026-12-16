@@ -1951,7 +1951,7 @@ app.get("/admin/inventory/movements", async (c) => {
   ]);
 
   return c.json({
-    movements: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })),
+    movements: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
     total: countRows[0]?.total ?? 0,
     limit,
     offset,
