@@ -32,18 +32,14 @@ export default function CartScreen() {
     setTipPaise,
     setItemQty,
     clearCart,
-    requestOtp,
-    verifyOtp,
+    login,
     saveAddress,
     removeAddress,
     placeOrder,
   } = useOmino();
 
-  const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpChannel, setOtpChannel] = useState<string | null>(null);
-  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [selectedAddressId, setSelectedAddressId] = useState("");
@@ -91,33 +87,13 @@ export default function CartScreen() {
   );
   const totalSavingsPaise = mrpSavingsPaise + (bill?.discountPaise ?? 0);
 
-  async function handleSendOtp() {
+  async function handleLogin() {
     setAuthError(null);
     setBusy(true);
     try {
-      const res = await requestOtp(phone.trim());
-      setOtpSent(true);
-      setOtpChannel(res.channel ?? null);
-      if (res.devOtp) {
-        setDevOtp(res.devOtp);
-        setOtp(res.devOtp);
-      }
+      await login(email.trim().toLowerCase(), password);
     } catch (e) {
-      setAuthError(e instanceof Error ? e.message : "Failed to send OTP");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleVerifyOtp() {
-    setAuthError(null);
-    setBusy(true);
-    try {
-      await verifyOtp(phone.trim(), otp.trim());
-      setOtpSent(false);
-      setOtp("");
-    } catch (e) {
-      setAuthError(e instanceof Error ? e.message : "Invalid OTP");
+      setAuthError(e instanceof Error ? e.message : "Unable to log in");
     } finally {
       setBusy(false);
     }
@@ -455,49 +431,32 @@ export default function CartScreen() {
             {!user ? (
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Login to proceed</Text>
-                {!otpSent ? (
-                  <View style={styles.inputRow}>
-                    <TextInput
-                      value={phone}
-                      onChangeText={(t) => setPhone(t.replace(/\D/g, ""))}
-                      maxLength={10}
-                      keyboardType="number-pad"
-                      placeholder="10-digit mobile number"
-                      style={styles.input}
-                    />
-                    <Pressable
-                      onPress={handleSendOtp}
-                      disabled={busy || phone.length !== 10}
-                      style={styles.primaryBtn}
-                    >
-                      <Text style={styles.primaryBtnText}>Continue</Text>
-                    </Pressable>
-                  </View>
-                ) : (
-                  <View style={{ gap: 8 }}>
-                    <Text style={styles.addrLabel}>{otpChannel === "whatsapp" ? "WhatsApp verification code sent to your number." : otpChannel === "sms" ? "WhatsApp was unavailable. Verification code sent by SMS." : "Enter the verification code sent to your number."}</Text>
-                    {devOtp && (
-                      <Text style={styles.devOtp}>Dev OTP: {devOtp}</Text>
-                    )}
-                    <View style={styles.inputRow}>
-                      <TextInput
-                        value={otp}
-                        onChangeText={(t) => setOtp(t.replace(/\D/g, ""))}
-                        maxLength={6}
-                        keyboardType="number-pad"
-                        placeholder="6-digit OTP"
-                        style={styles.input}
-                      />
-                      <Pressable
-                        onPress={handleVerifyOtp}
-                        disabled={busy || otp.length !== 6}
-                        style={styles.primaryBtn}
-                      >
-                        <Text style={styles.primaryBtnText}>Verify</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                )}
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  autoComplete="email"
+                  placeholder="Email address"
+                  style={styles.input}
+                />
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                  autoComplete="password"
+                  placeholder="Password"
+                  style={styles.input}
+                />
+                <Pressable
+                  onPress={handleLogin}
+                  disabled={busy || !email.trim() || !password}
+                  style={styles.primaryBtn}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {busy ? "Signing in..." : "Login"}
+                  </Text>
+                </Pressable>
                 {authError && <Text style={styles.errText}>{authError}</Text>}
               </View>
             ) : (

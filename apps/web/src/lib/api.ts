@@ -35,8 +35,8 @@ export const storage = {
   setToken: (token: string | null) => safeSet(TOKEN_KEY, token),
   getCartId: () => safeGet(CART_ID_KEY),
   setCartId: (cartId: string | null) => safeSet(CART_ID_KEY, cartId),
-  getPincode: () => safeGet(PINCODE_KEY) ?? "560034",
-  setPincode: (pincode: string) => safeSet(PINCODE_KEY, pincode),
+  getPincode: () => "533001",
+  setPincode: (_pincode: string) => safeSet(PINCODE_KEY, "533001"),
 };
 
 export const api = createApiClient({

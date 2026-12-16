@@ -30,14 +30,30 @@ export default function OrdersPage() {
     cancelOrder,
     reorder,
     refreshOrders,
-    requestOtp,
-    verifyOtp,
+    register,
+    verifyEmailOtp,
+    login,
+    forgotPassword,
+    requestLegacyEmailMigration,
+    verifyLegacyEmailMigration,
+    legacyRequestPhoneOtp,
+    legacyVerifyPhoneOtp,
   } = useOmino();
 
-  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot" | "legacy-phone" | "legacy-verify">("login");
+  const [legacyPhone, setLegacyPhone] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [devOtp, setDevOtp] = useState("");
+  const [migrationEmail, setMigrationEmail] = useState("");
+  const [migrationPassword, setMigrationPassword] = useState("");
+  const [migrationCode, setMigrationCode] = useState("");
+  const [migrationSent, setMigrationSent] = useState(false);
+  const [migrationBusy, setMigrationBusy] = useState(false);
+  const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
   const [addingAddr, setAddingAddr] = useState(false);
@@ -61,32 +77,60 @@ export default function OrdersPage() {
     return () => clearInterval(timer);
   }, [user, refreshOrders]);
 
-  async function handleSendOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
+  async function handleAuth(event: React.FormEvent) {
+    event.preventDefault();
     setErr(null);
+    setAuthBusy(true);
     try {
-      await requestOtp(phone.trim());
-      setOtpSent(true);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to send OTP");
+      if (authMode === "register") {
+        const result = await register(email.trim().toLowerCase(), password, fullName.trim() || undefined);
+        setDevOtp(result.devOtp ?? "");
+        setAuthMode("verify");
+      } else if (authMode === "verify") {
+        await verifyEmailOtp(email.trim().toLowerCase(), otp.trim());
+        setOtp("");
+      } else if (authMode === "forgot") {
+        await forgotPassword(email.trim().toLowerCase());
+        setErr("If that account exists, password reset instructions will be sent.");
+      } else if (authMode === "legacy-phone") {
+        const result = await legacyRequestPhoneOtp(legacyPhone.trim());
+        setDevOtp(result.devOtp ?? "");
+        setAuthMode("legacy-verify");
+      } else if (authMode === "legacy-verify") {
+        await legacyVerifyPhoneOtp(legacyPhone.trim(), otp.trim());
+        setOtp("");
+      } else {
+        await login(email.trim().toLowerCase(), password);
+      }
+    } catch (cause) {
+      setErr(cause instanceof Error ? cause.message : "Authentication failed");
     } finally {
-      setBusy(false);
+      setAuthBusy(false);
     }
   }
 
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
+  async function handleMigration() {
     setErr(null);
+    setMigrationBusy(true);
     try {
-      await verifyOtp(phone.trim(), otp.trim());
-      setOtpSent(false);
-      setOtp("");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Invalid OTP");
+      if (!migrationSent) {
+        const result = await requestLegacyEmailMigration(migrationEmail.trim().toLowerCase());
+        setMigrationDevOtp(result.devOtp ?? "");
+        setMigrationSent(true);
+      } else {
+        await verifyLegacyEmailMigration(
+          migrationEmail.trim().toLowerCase(),
+          migrationCode.trim(),
+          migrationPassword,
+        );
+        setMigrationSent(false);
+        setMigrationCode("");
+        setMigrationPassword("");
+      }
+    } catch (cause) {
+      setErr(cause instanceof Error ? cause.message : "Account migration failed");
     } finally {
-      setBusy(false);
+      setMigrationBusy(false);
     }
   }
 
@@ -106,7 +150,7 @@ export default function OrdersPage() {
             </h1>
             {user && (
               <p className="text-xs text-zinc-500">
-                Signed in as +91 {user.phone}
+                Signed in as {user.email ?? user.phone}
               </p>
             )}
           </div>
@@ -124,59 +168,68 @@ export default function OrdersPage() {
         {!user ? (
           <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <h2 className="text-base font-extrabold text-[#1F1F1F]">
-              Login with mobile OTP
+              {authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : authMode.startsWith("legacy-") ? "Existing customer account migration" : "Login to OMINO"}
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
-              View past orders, reorder in one tap, and track live deliveries.
+              Sign in with your email and password to view orders and manage your account.
             </p>
-            {!otpSent ? (
-              <form
-                onSubmit={handleSendOtp}
-                className="mt-4 flex flex-col gap-2 sm:flex-row"
-              >
-                <input
-                  type="tel"
-                  maxLength={10}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                  placeholder="10-digit mobile number"
-                  className="flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={busy || phone.length !== 10}
-                  className="rounded-xl bg-[#0C831F] px-5 py-2.5 text-sm font-extrabold text-white disabled:opacity-50"
-                >
-                  {busy ? "Sending..." : "Send OTP"}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleVerifyOtp} className="mt-4 space-y-3">
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                    placeholder="6-digit OTP"
-                    className="flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || otp.length !== 6}
-                    className="rounded-xl bg-[#0C831F] px-5 py-2.5 text-sm font-extrabold text-white disabled:opacity-50"
-                  >
-                    {busy ? "Verifying..." : "Verify"}
-                  </button>
-                </div>
-              </form>
-            )}
-            {err && (
-              <p className="mt-2 text-xs font-semibold text-red-600">{err}</p>
-            )}
+            <form onSubmit={handleAuth} className="mt-4 space-y-3">
+              {authMode === "register" && (
+                <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name (optional)" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+              )}
+              {authMode.startsWith("legacy-") ? (
+                <input type="tel" maxLength={10} value={legacyPhone} onChange={(e) => setLegacyPhone(e.target.value.replace(/\D/g, ""))} placeholder="Existing 10-digit mobile number" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+              ) : (
+                <input type="email" autoComplete="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+              )}
+              {authMode === "register" && (
+                <input type="password" autoComplete="new-password" minLength={10} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (minimum 10 characters)" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+              )}
+              {authMode === "login" && (
+                <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+              )}
+              {(authMode === "verify" || authMode === "legacy-verify") && (
+                <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit verification code" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+              )}
+              <button type="submit" disabled={authBusy || (authMode.startsWith("legacy-") && legacyPhone.length !== 10) || ((authMode === "verify" || authMode === "legacy-verify") && otp.length !== 6)} className="w-full rounded-xl bg-[#0C831F] px-5 py-2.5 text-sm font-extrabold text-white disabled:opacity-50">
+                {authBusy ? "Please wait..." : authMode === "register" ? "Create account" : authMode === "verify" ? "Verify email" : authMode === "forgot" ? "Send reset link" : authMode === "legacy-phone" ? "Send migration OTP" : authMode === "legacy-verify" ? "Verify existing account" : "Login"}
+              </button>
+            </form>
+            {devOtp && (authMode === "verify" || authMode === "legacy-verify") && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-800">Development OTP: {devOtp}</p>}
+            <div className="mt-4 flex flex-wrap gap-4 text-xs font-bold text-[#0C831F]">
+              {authMode === "login" ? (
+                <>
+                  <button type="button" onClick={() => setAuthMode("register")}>Create an account</button>
+                  <button type="button" onClick={() => setAuthMode("forgot")}>Forgot password?</button>
+                  <button type="button" onClick={() => setAuthMode("legacy-phone")}>Migrate an existing phone account</button>
+                </>
+              ) : (
+                <button type="button" onClick={() => { setAuthMode("login"); setOtp(""); setDevOtp(""); setErr(null); }}>Back to login</button>
+              )}
+            </div>
+            {err && <p className="mt-2 text-xs font-semibold text-red-600">{err}</p>}
           </div>
         ) : (
+
           <>
+            {!user.email && (
+              <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                <h2 className="text-sm font-extrabold text-amber-950">Secure your existing account</h2>
+                <p className="text-xs text-amber-900">Verify an email and set a password. Your existing orders, wallet and addresses stay on this same account.</p>
+                <input type="email" autoCapitalize="none" value={migrationEmail} onChange={(e) => setMigrationEmail(e.target.value)} placeholder="New email address" className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm" />
+                {migrationSent && (
+                  <>
+                    <input inputMode="numeric" maxLength={6} value={migrationCode} onChange={(e) => setMigrationCode(e.target.value.replace(/\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm" />
+                    <input type="password" minLength={10} value={migrationPassword} onChange={(e) => setMigrationPassword(e.target.value)} placeholder="New password (10+ characters)" className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm" />
+                    {migrationDevOtp && <p className="text-xs font-semibold text-amber-900">Development OTP: {migrationDevOtp}</p>}
+                  </>
+                )}
+                <button type="button" disabled={migrationBusy || !migrationEmail.trim() || (migrationSent && (migrationCode.length !== 6 || migrationPassword.length < 10))} onClick={handleMigration} className="rounded-xl bg-amber-700 px-4 py-2.5 text-xs font-extrabold text-white disabled:opacity-50">
+                  {migrationBusy ? "Please wait..." : migrationSent ? "Verify email and set password" : "Send email verification code"}
+                </button>
+                {err && <p className="text-xs font-semibold text-red-600">{err}</p>}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#BCEAD0] bg-[#ECFDF3] p-4 shadow-xs">
               <div>
                 <div className="flex items-center gap-2">

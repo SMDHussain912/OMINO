@@ -142,6 +142,11 @@ export default function AdminPage() {
   } | null>(null);
   const [tab, setTab] = useState<AdminTab>("orders");
   const [data, setData] = useState<OverviewPayload | null>(null);
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [orderPage, setOrderPage] = useState(0);
+  const [orderTotal, setOrderTotal] = useState(0);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const ordersPerPage = 25;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -487,6 +492,7 @@ export default function AdminPage() {
   }
 
   const prevOrderCountRef = useRef<number | null>(null);
+  const ordersRequestRef = useRef(0);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -522,6 +528,55 @@ export default function AdminPage() {
     },
     [adminToken],
   );
+
+  const loadOrders = useCallback(async (requestedPage: number) => {
+    const requestId = ++ordersRequestRef.current;
+    const safeRequestedPage = Math.max(0, Math.floor(requestedPage));
+    setOrdersLoading(true);
+    try {
+      let page = safeRequestedPage;
+      let result = await adminFetch<{ orders: AdminOrder[]; total: number; limit: number; offset: number }>(
+        `/admin/orders?limit=${ordersPerPage}&offset=${page * ordersPerPage}`,
+      );
+      if (requestId !== ordersRequestRef.current) return;
+
+      // If orders were deleted while an admin was viewing the last page, load
+      // the new last page immediately instead of leaving an empty page visible.
+      const lastPage = Math.max(0, Math.ceil(result.total / ordersPerPage) - 1);
+      if (page > lastPage) {
+        page = lastPage;
+        result = await adminFetch<{ orders: AdminOrder[]; total: number; limit: number; offset: number }>(
+          `/admin/orders?limit=${ordersPerPage}&offset=${page * ordersPerPage}`,
+        );
+        if (requestId !== ordersRequestRef.current) return;
+      }
+
+      if (prevOrderCountRef.current !== null && result.total > prevOrderCountRef.current) {
+        playChime("order");
+        notifyBrowser(
+          "New OMINO Order!",
+          page === 0 && result.orders[0]
+            ? `Order #${result.orders[0].id.slice(0, 8)} just arrived.`
+            : "A new order just arrived.",
+        );
+      }
+      prevOrderCountRef.current = result.total;
+      setOrders(result.orders);
+      setOrderTotal(result.total);
+      setOrderPage(page);
+      setData((previous) =>
+        previous
+          ? { ...previous, stats: { ...previous.stats, totalOrders: result.total } }
+          : previous,
+      );
+    } catch (err) {
+      if (requestId === ordersRequestRef.current) {
+        notify(err instanceof Error ? err.message : "Could not load orders");
+      }
+    } finally {
+      if (requestId === ordersRequestRef.current) setOrdersLoading(false);
+    }
+  }, [adminFetch, notify]);
 
   const loadInventoryHistory = useCallback(async () => {
     setInventoryHistoryLoading(true);
@@ -638,7 +693,7 @@ export default function AdminPage() {
         );
         if (
           prevOrderCountRef.current !== null &&
-          res.orders.length > prevOrderCountRef.current
+          res.stats.totalOrders > prevOrderCountRef.current
         ) {
           playChime("order");
           notifyBrowser(
@@ -646,8 +701,11 @@ export default function AdminPage() {
             `Order #${res.orders[0]?.id.slice(0, 8) ?? ""} just arrived.`,
           );
         }
-        prevOrderCountRef.current = res.orders.length;
+        prevOrderCountRef.current = res.stats.totalOrders;
         setData(res);
+        setOrders(res.orders);
+        setOrderTotal(res.stats.totalOrders);
+        setOrderPage(0);
         const firstSub = res.categories[0]?.children?.[0]?.id ?? "";
         setNewProd((prev) =>
           prev.categoryId ? prev : { ...prev, categoryId: firstSub },
@@ -689,12 +747,13 @@ export default function AdminPage() {
   }, [adminFetch, loadOverview]);
 
   useEffect(() => {
-    if (!adminToken) return;
+    // Refresh only the current order page instead of downloading the full overview.
+    if (!adminToken || tab !== "orders") return;
     const timer = setInterval(() => {
-      void loadOverview();
+      if (document.visibilityState === "visible") void loadOrders(orderPage);
     }, 10000);
     return () => clearInterval(timer);
-  }, [adminToken, loadOverview]);
+  }, [adminToken, tab, orderPage, loadOrders]);
 
   async function handleCreateSupplier(e: React.FormEvent) {
     e.preventDefault(); setProcurementBusy(true);
@@ -1040,7 +1099,7 @@ export default function AdminPage() {
         <div className="flex flex-wrap gap-2">
           {(
             [
-              { id: "orders", label: `Orders (${data?.orders.length ?? 0})` },
+              { id: "orders", label: `Orders (${orderTotal})` },
               {
                 id: "products",
                 label: `Products (${data?.products.length ?? 0})`,
@@ -1092,12 +1151,12 @@ export default function AdminPage() {
           <div className="h-64 animate-pulse rounded-2xl bg-zinc-200" />
         ) : tab === "orders" ? (
           <section className="space-y-3">
-            {(data?.orders ?? []).length === 0 ? (
+            {orders.length === 0 ? (
               <div className="rounded-2xl border border-[#E7ECF0] bg-white p-10 text-center text-sm text-[#525C6A]">
                 No orders yet.
               </div>
             ) : (
-              data?.orders.map((order) => (
+              orders.map((order) => (
                 <div
                   key={order.id}
                   className="rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
@@ -1140,7 +1199,7 @@ export default function AdminPage() {
                             body: JSON.stringify({ status: st }),
                           });
                           notify(`Order #${order.id.slice(0, 8)} → ${st}`);
-                          loadOverview();
+                          void loadOrders(orderPage);
                         }}
                         className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
                           order.status === st
@@ -1164,7 +1223,7 @@ export default function AdminPage() {
                             },
                           );
                           notify(`Updated rider for #${order.id.slice(0, 8)}`);
-                          loadOverview();
+                          void loadOrders(orderPage);
                         }}
                         className="ml-auto rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#14181F]"
                       >
@@ -1184,6 +1243,17 @@ export default function AdminPage() {
                 </div>
               ))
             )}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white px-4 py-3">
+              <div className="text-xs font-semibold text-[#525C6A]" aria-live="polite">
+                {orderTotal === 0 ? "No orders" : `Showing ${orderPage * ordersPerPage + 1}–${Math.min((orderPage + 1) * ordersPerPage, orderTotal)} of ${orderTotal} orders`}
+                {ordersLoading ? " · Updating…" : ""}
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" disabled={orderPage === 0 || ordersLoading} onClick={() => void loadOrders(orderPage - 1)} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F] disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
+                <span className="min-w-16 text-center text-xs font-bold text-[#525C6A]">Page {orderTotal === 0 ? 0 : orderPage + 1} / {Math.max(1, Math.ceil(orderTotal / ordersPerPage))}</span>
+                <button type="button" disabled={(orderPage + 1) * ordersPerPage >= orderTotal || ordersLoading} onClick={() => void loadOrders(orderPage + 1)} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F] disabled:cursor-not-allowed disabled:opacity-40">Next</button>
+              </div>
+            </div>
           </section>
         ) : tab === "products" ? (
           <section className="space-y-4">
