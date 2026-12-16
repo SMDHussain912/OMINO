@@ -1218,7 +1218,6 @@ export default function AdminPage() {
                 </div>
               ))
             )}
-          </section>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white px-4 py-3">
               <div className="text-xs font-semibold text-[#525C6A]" aria-live="polite">
                 {orderTotal === 0 ? "No orders" : `Showing ${orderPage * ordersPerPage + 1}–${Math.min((orderPage + 1) * ordersPerPage, orderTotal)} of ${orderTotal} orders`}
@@ -1230,6 +1229,7 @@ export default function AdminPage() {
                 <button type="button" disabled={(orderPage + 1) * ordersPerPage >= orderTotal || ordersLoading} onClick={() => void loadOrders(orderPage + 1)} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F] disabled:cursor-not-allowed disabled:opacity-40">Next</button>
               </div>
             </div>
+          </section>
         ) : tab === "products" ? (
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
