@@ -11,7 +11,9 @@ type AdminOrder = {
   createdAt: string;
   address?: { city?: string; pincode?: string; label?: string };
   items?: Array<{ name: string; quantity: number; unit?: string }>;
+  assignedRiderId?: string | null;
 };
+type AdminRider = { id: string; name: string; phone: string; vehicle: string; pincode: string; rating: number; isActive: boolean; createdAt: string };
 type AdminProduct = {
   id: string; name: string; brand: string; unit: string; pricePaise: number; mrpPaise: number;
   stock: number; inStock: boolean; emoji?: string; categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
@@ -26,7 +28,7 @@ type Overview = {
   products: AdminProduct[];
   inventoryMovements: InventoryMovement[];
 };
-type AdminTab = "overview" | "orders" | "products";
+type AdminTab = "overview" | "orders" | "products" | "riders";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -43,6 +45,12 @@ export default function AdminApp() {
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [savingProduct, setSavingProduct] = useState<string | null>(null);
+  const [riders, setRiders] = useState<AdminRider[]>([]);
+  const [riderName, setRiderName] = useState("");
+  const [riderPhone, setRiderPhone] = useState("");
+  const [riderVehicle, setRiderVehicle] = useState("");
+  const [riderPincode, setRiderPincode] = useState("");
+  const [riderSearch, setRiderSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -81,7 +89,8 @@ export default function AdminApp() {
     if (!token) return;
     setBusy(true); setError("");
     try {
-      if (activeTab === "orders") await loadOrders(token);
+      if (activeTab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
+      else if (activeTab === "riders") await loadRiders(token);
       else await loadOverview(token);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Refresh failed"); }
@@ -93,11 +102,68 @@ export default function AdminApp() {
     if (!token) return;
     setBusy(true); setError("");
     try {
-      if (tab === "orders") await loadOrders(token);
+      if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
+      else if (tab === "riders") await loadRiders(token);
       else await loadOverview(token);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load section");
     } finally { setBusy(false); }
+  }
+
+  const loadRiders = useCallback(async (auth: string) => {
+    const response = await fetch(`${API_URL}/admin/riders`, { headers: { Authorization: `Bearer ${auth}` } });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Unable to load riders");
+    setRiders((data.riders ?? []) as AdminRider[]);
+  }, []);
+
+  async function createRider() {
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/riders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: riderName.trim(), phone: riderPhone.trim(), vehicle: riderVehicle.trim(), pincode: riderPincode.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to create rider");
+      setRiderName(""); setRiderPhone(""); setRiderVehicle(""); setRiderPincode("");
+      await loadRiders(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Rider creation failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleRider(rider: AdminRider) {
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/riders/${rider.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ isActive: !rider.isActive }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to update rider");
+      await loadRiders(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Rider update failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function assignRider(order: AdminOrder, riderId: string | null) {
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/orders/${order.id}/assign-rider`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ riderId }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to assign rider");
+      await Promise.all([loadOrders(token), loadOverview(token), loadRiders(token)]);
+    } catch (e) { setError(e instanceof Error ? e.message : "Rider assignment failed"); }
+    finally { setBusy(false); }
   }
 
   async function saveProduct(product: AdminProduct) {
@@ -175,6 +241,7 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("overview")} style={[styles.tab, activeTab === "overview" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "overview" && styles.tabTextActive]}>Overview</Text></Pressable>
               <Pressable onPress={() => openTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>Orders</Text></Pressable>
               <Pressable onPress={() => openTab("products")} style={[styles.tab, activeTab === "products" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "products" && styles.tabTextActive]}>Products</Text></Pressable>
+              <Pressable onPress={() => openTab("riders")} style={[styles.tab, activeTab === "riders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "riders" && styles.tabTextActive]}>Riders</Text></Pressable>
             </View>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
@@ -223,6 +290,21 @@ export default function AdminApp() {
                       <Text style={styles.statusLabel}>{order.status.replaceAll("_", " ")}</Text>
                       <Text style={styles.muted}>{order.paymentStatus ?? order.paymentMethod.toUpperCase()}</Text>
                     </View>
+                    {(order.status === "placed" || order.status === "packing") && (
+                      <View style={{ gap: 7 }}>
+                        <Text style={styles.fieldLabel}>Delivery rider · {order.address?.pincode ?? "Pincode unavailable"}</Text>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+                          <Pressable disabled={busy} onPress={() => assignRider(order, null)} style={[styles.filter, !order.assignedRiderId && styles.filterActive]}>
+                            <Text style={[styles.filterText, !order.assignedRiderId && styles.filterTextActive]}>Unassigned</Text>
+                          </Pressable>
+                          {riders.filter(r => r.isActive && r.pincode === order.address?.pincode).map(rider => (
+                            <Pressable key={rider.id} disabled={busy} onPress={() => assignRider(order, rider.id)} style={[styles.filter, order.assignedRiderId === rider.id && styles.filterActive]}>
+                              <Text style={[styles.filterText, order.assignedRiderId === rider.id && styles.filterTextActive]}>{rider.name}</Text>
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+                      </View>
+                    )}
                     {order.status !== "delivered" && order.status !== "cancelled" && (
                       <View style={styles.actionRow}>
                         {order.status === "placed" && <Pressable disabled={busy} onPress={() => changeOrderStatus(order, "packing")} style={styles.action}><Text style={styles.actionText}>Start packing</Text></Pressable>}
@@ -235,7 +317,7 @@ export default function AdminApp() {
                 ))}
                 {!adminOrders.length && !busy && <Text style={styles.muted}>No orders found.</Text>}
               </>
-            ) : (
+            ) : activeTab === "products" ? (
               <>
                 <Text style={styles.sectionHint}>Manage selling prices and on-hand stock. Changes are recorded in inventory history.</Text>
                 <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#8b95a5" style={styles.input} />
@@ -280,6 +362,41 @@ export default function AdminApp() {
                   </View>
                 ))}
                 {!overview?.inventoryMovements?.length && <Text style={styles.muted}>No inventory movements recorded yet.</Text>}
+              </>
+            ) : (
+              <>
+                <Text style={styles.sectionHint}>Create rider profiles and manage delivery access. Riders can only be assigned to orders in their registered pincode.</Text>
+                <View style={styles.panel}>
+                  <Text style={styles.orderTitle}>Add delivery rider</Text>
+                  <TextInput value={riderName} onChangeText={setRiderName} placeholder="Full name" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <TextInput value={riderPhone} onChangeText={setRiderPhone} placeholder="Phone number" placeholderTextColor="#8b95a5" keyboardType="phone-pad" style={styles.input} />
+                  <TextInput value={riderVehicle} onChangeText={setRiderVehicle} placeholder="Vehicle (e.g. Scooter)" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <TextInput value={riderPincode} onChangeText={value => setRiderPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="Service pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
+                  <Pressable disabled={busy || riderName.trim().length < 2 || riderPhone.trim().length < 6 || riderVehicle.trim().length < 2 || !/^\d{6}$/.test(riderPincode)} onPress={createRider} style={styles.primary}>
+                    <Text style={styles.primaryText}>Add rider</Text>
+                  </Pressable>
+                </View>
+                <TextInput value={riderSearch} onChangeText={setRiderSearch} placeholder="Search riders, phone or pincode" placeholderTextColor="#8b95a5" style={styles.input} />
+                <View style={styles.grid}>
+                  <Metric label="Total riders" value={String(riders.length)} />
+                  <Metric label="Active riders" value={String(riders.filter(r => r.isActive).length)} />
+                </View>
+                {riders.filter(r => `${r.name} ${r.phone} ${r.pincode}`.toLowerCase().includes(riderSearch.trim().toLowerCase())).map(rider => (
+                  <View key={rider.id} style={styles.productCard}>
+                    <View style={styles.orderTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.orderTitle}>{rider.name}</Text>
+                        <Text style={styles.muted}>{rider.phone} · {rider.vehicle}</Text>
+                        <Text style={styles.muted}>Pincode {rider.pincode} · Rating {Number(rider.rating ?? 0).toFixed(1)}</Text>
+                      </View>
+                      <Text style={[styles.stockBadge, rider.isActive ? styles.stockGood : styles.stockEmpty]}>{rider.isActive ? "Active" : "Inactive"}</Text>
+                    </View>
+                    <Pressable disabled={busy} onPress={() => Alert.alert(rider.isActive ? "Deactivate rider?" : "Activate rider?", rider.isActive ? "This rider will no longer be available for new assignments." : "This rider will become available for matching delivery areas.", [{ text: "Cancel", style: "cancel" }, { text: rider.isActive ? "Deactivate" : "Activate", onPress: () => { void toggleRider(rider); } }])} style={styles.secondary}>
+                      <Text style={styles.secondaryText}>{rider.isActive ? "Deactivate rider" : "Activate rider"}</Text>
+                    </Pressable>
+                  </View>
+                ))}
+                {!riders.length && !busy && <Text style={styles.muted}>No riders registered yet.</Text>}
               </>
             )}
             <Pressable onPress={signOut} style={styles.secondary}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
