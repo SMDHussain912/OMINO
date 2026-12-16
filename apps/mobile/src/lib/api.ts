@@ -1,52 +1,42 @@
 import { Platform } from "react-native";
+import * as SecureStore from "expo-secure-store";
 import { createApiClient } from "@omino/shared";
-
-export const API_URL =
-  process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:4000";
-
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:4000";
 const memoryStore = new Map<string, string>();
-
+let initialization: Promise<void> | null = null;
 function readValue(key: string): string | null {
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    try {
-      return window.localStorage.getItem(key);
-    } catch {
-      return memoryStore.get(key) ?? null;
-    }
+    try { return window.localStorage.getItem(key); } catch { return memoryStore.get(key) ?? null; }
   }
   return memoryStore.get(key) ?? null;
 }
-
-function writeValue(key: string, value: string | null) {
-  if (value === null) {
-    memoryStore.delete(key);
-  } else {
-    memoryStore.set(key, value);
-  }
+async function writeValue(key: string, value: string | null): Promise<void> {
+  if (value === null) memoryStore.delete(key); else memoryStore.set(key, value);
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    try {
-      if (value === null) {
-        window.localStorage.removeItem(key);
-      } else {
-        window.localStorage.setItem(key, value);
-      }
-    } catch {
-      // ignore
-    }
+    try { if (value === null) window.localStorage.removeItem(key); else window.localStorage.setItem(key, value); } catch {}
+    return;
   }
+  if (value === null) await SecureStore.deleteItemAsync(key); else await SecureStore.setItemAsync(key, value);
 }
-
 export const mobileStorage = {
+  initialize: (): Promise<void> => {
+    if (!initialization) initialization = (async () => {
+      for (const key of ["omino_token", "omino_cart_id", "omino_pincode", "omino_rider_name"]) {
+        const value = Platform.OS === "web" && typeof window !== "undefined"
+          ? (() => { try { return window.localStorage.getItem(key); } catch { return null; } })()
+          : await SecureStore.getItemAsync(key);
+        if (value !== null) memoryStore.set(key, value);
+      }
+    })().catch((e) => { initialization = null; throw e; });
+    return initialization;
+  },
   getToken: () => readValue("omino_token"),
-  setToken: (token: string | null) => writeValue("omino_token", token),
+  setToken: (v: string | null) => writeValue("omino_token", v),
   getCartId: () => readValue("omino_cart_id"),
-  setCartId: (cartId: string | null) => writeValue("omino_cart_id", cartId),
+  setCartId: (v: string | null) => writeValue("omino_cart_id", v),
   getPincode: () => readValue("omino_pincode") ?? "560034",
-  setPincode: (pincode: string) => writeValue("omino_pincode", pincode),
+  setPincode: (v: string) => writeValue("omino_pincode", v),
+  getRiderName: () => readValue("omino_rider_name"),
+  setRiderName: (v: string | null) => writeValue("omino_rider_name", v),
 };
-
-export const api = createApiClient({
-  baseUrl: API_URL,
-  getToken: () => mobileStorage.getToken(),
-  getCartId: () => mobileStorage.getCartId(),
-});
+export const api = createApiClient({ baseUrl: API_URL, getToken: () => mobileStorage.getToken(), getCartId: () => mobileStorage.getCartId() });

@@ -1,6 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { API_URL } from "@/lib/api";
+import { API_URL, mobileStorage } from "@/lib/api";
 
 type AdminOrder = {
   id: string;
@@ -89,6 +89,7 @@ export default function AdminApp() {
   const [poUnitCost, setPoUnitCost] = useState("");
   const [poReference, setPoReference] = useState("");
   const [busy, setBusy] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
   const [error, setError] = useState("");
 
   const loadOverview = useCallback(async (auth: string) => {
@@ -97,6 +98,19 @@ export default function AdminApp() {
     if (!response.ok) throw new Error(data.error ?? "Unable to load admin dashboard");
     setOverview(data as Overview);
   }, []);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        await mobileStorage.initialize();
+        const saved = mobileStorage.getToken();
+        if (saved) { try { await loadOverview(saved); if (active) setToken(saved); } catch { await mobileStorage.setToken(null); } }
+      } catch (e) { if (active) setError(e instanceof Error ? e.message : "Unable to restore secure session"); }
+      finally { if (active) setAuthReady(true); }
+    })();
+    return () => { active = false; };
+  }, [loadOverview]);
+
 
   const loadOrders = useCallback(async (auth: string) => {
     const response = await fetch(`${API_URL}/admin/orders?limit=50&offset=0`, {
@@ -337,6 +351,7 @@ export default function AdminApp() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Admin sign-in failed");
+      await mobileStorage.setToken(data.token);
       setToken(data.token);
       await loadOverview(data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Connection failed"); }
@@ -480,6 +495,7 @@ export default function AdminApp() {
 
   async function signOut() {
     if (token) await fetch(`${API_URL}/admin/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+    await mobileStorage.setToken(null);
     setToken(null); setOverview(null); setPassword("");
   }
 
@@ -488,7 +504,7 @@ export default function AdminApp() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>OMINO <Text style={styles.accent}>ADMIN</Text></Text>
         <Text style={styles.sub}>ArcOrganization · Operations console</Text>
-        {!token ? (
+        {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#b6f36b" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
           <View style={styles.panel}>
             <Text style={styles.heading}>Administrator sign in</Text>
             <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Admin email" placeholderTextColor="#8b95a5" style={styles.input} />

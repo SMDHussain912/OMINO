@@ -108,11 +108,12 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const syncCart = useCallback((nextCart: Cart) => {
     setCart(nextCart);
-    mobileStorage.setCartId(nextCart.id);
+    void mobileStorage.setCartId(nextCart.id);
   }, []);
 
   const refreshNotifications = useCallback(async () => {
     try {
+      await mobileStorage.initialize();
       const res = await api.notifications();
       setNotifications(res.notifications);
       setUnreadCount(res.unreadCount);
@@ -162,7 +163,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       setAddresses(addrRes.addresses);
       setOrders(ordRes.orders);
     } catch {
-      mobileStorage.setToken(null);
+      await mobileStorage.setToken(null);
       setUser(null);
       setAddresses([]);
       setOrders([]);
@@ -175,7 +176,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       api.home(pin).catch(() => null),
     ]);
     setPincode(pin);
-    mobileStorage.setPincode(pin);
+    await mobileStorage.setPincode(pin);
     setServiceability(res);
     if (homeRes) setHome(homeRes);
     return res;
@@ -187,7 +188,9 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       setLoading(true);
       setError(null);
       try {
+        await mobileStorage.initialize();
         const savedPin = mobileStorage.getPincode();
+        if (active) setPincode(savedPin);
         const [homeRes, cartRes, svcRes] = await Promise.all([
           api.home(savedPin),
           api.getCart(),
@@ -239,7 +242,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const completeEmailLogin = useCallback(async (session: Awaited<ReturnType<typeof api.verifyEmailOtp>>) => {
-    mobileStorage.setToken(session.token);
+    await mobileStorage.setToken(session.token);
     setUser(session.user);
     syncCart(session.cart);
     await loadAuthedData();
@@ -274,14 +277,14 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const legacyVerifyPhoneOtp = useCallback(async (phone: string, code: string) => {
     const session = await api.legacyVerifyPhoneOtp(phone, code, mobileStorage.getCartId() ?? undefined);
-    mobileStorage.setToken(session.token);
+    await mobileStorage.setToken(session.token);
     setUser(session.user);
     syncCart(session.cart);
     await loadAuthedData();
   }, [loadAuthedData, syncCart]);
 
-  const logout = useCallback(() => {
-    mobileStorage.setToken(null);
+  const logout = useCallback(async () => {
+    await mobileStorage.setToken(null);
     setUser(null);
     setAddresses([]);
     setOrders([]);
@@ -374,6 +377,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshOrders = useCallback(async () => {
+    await mobileStorage.initialize();
     if (!mobileStorage.getToken()) return;
     const res = await api.orders();
     setOrders(res.orders);
