@@ -1,5 +1,4 @@
 import { Platform } from "react-native";
-import * as SecureStore from "expo-secure-store";
 import { createApiClient } from "@omino/shared";
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:4000";
 const memoryStore = new Map<string, string>();
@@ -16,6 +15,7 @@ async function writeValue(key: string, value: string | null): Promise<void> {
     try { if (value === null) window.localStorage.removeItem(key); else window.localStorage.setItem(key, value); } catch {}
     return;
   }
+  const SecureStore = await import("expo-secure-store");
   if (value === null) await SecureStore.deleteItemAsync(key); else await SecureStore.setItemAsync(key, value);
 }
 export const mobileStorage = {
@@ -24,7 +24,7 @@ export const mobileStorage = {
       for (const key of ["omino_token", "omino_cart_id", "omino_pincode", "omino_rider_name"]) {
         const value = Platform.OS === "web" && typeof window !== "undefined"
           ? (() => { try { return window.localStorage.getItem(key); } catch { return null; } })()
-          : await SecureStore.getItemAsync(key);
+          : await (await import("expo-secure-store")).getItemAsync(key);
         if (value !== null) memoryStore.set(key, value);
       }
     })().catch((e) => { initialization = null; throw e; });
