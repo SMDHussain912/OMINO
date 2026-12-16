@@ -111,7 +111,19 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
-          jarsigner -verify -strict "$AAB"
+          # Android upload keys are normally self-signed. -strict treats the
+          # expected untrusted-certificate warning as a fatal error even when
+          # the AAB signature itself is valid. Verify cryptographic integrity
+          # without requiring a public CA trust chain.
+          JARSIGNER_OUTPUT="$(jarsigner -verify "$AAB" 2>&1)" || {
+            printf '%s\n' "$JARSIGNER_OUTPUT"
+            exit 1
+          }
+          printf '%s\n' "$JARSIGNER_OUTPUT"
+          grep -qi "jar verified" <<< "$JARSIGNER_OUTPUT" || {
+            echo "::error::AAB signature verification did not report a verified JAR."
+            exit 1
+          }
 
       - name: Prepare release files
         shell: bash
