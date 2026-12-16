@@ -2842,9 +2842,10 @@ app.patch("/admin/orders/:id/status", async (c) => {
 app.post("/admin/banners", async (c) => {
   await requireAdmin(c);
   const body = adminBannerInputSchema.parse(await c.req.json());
+  const [latest] = await db.select({ sortOrder: banners.sortOrder }).from(banners).orderBy(desc(banners.sortOrder)).limit(1);
   const [created] = await db
     .insert(banners)
-    .values({ ...body, sortOrder: 10 })
+    .values({ ...body, sortOrder: (latest?.sortOrder ?? 0) + 10 })
     .returning();
   return c.json({ banner: created });
 });
