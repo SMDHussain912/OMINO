@@ -312,3 +312,36 @@ html.omino-dark main .omino-hero-light-button:hover {
 html.omino-dark main .omino-hero-light-button svg {
   color: #14181f !important;
 }
+
+
+/* OMINO visual identity — Midnight / Iris / Lavender / Coral */
+:root {
+  --background: #f7f6fc;
+  --foreground: #19172b;
+  --omino-primary: #6554d9;
+  --omino-primary-strong: #5141c5;
+  --omino-primary-soft: #efedff;
+  --omino-midnight: #17152b;
+  --omino-lavender: #f1efff;
+  --omino-coral: #ff806e;
+  --omino-border: #e8e5f2;
+  --omino-muted: #706d83;
+}
+body { background: var(--background); color: var(--foreground); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid rgba(101,84,217,.28); outline-offset: 2px;
+}
+::selection { background: rgba(101,84,217,.18); }
+/* Translate legacy utility classes while screens are progressively refreshed. */
+[class*="bg-[#0C831F]"], [class*="bg-[#096b19]"], [class*="bg-[#0c831f]"] { background-color: #6554d9 !important; }
+[class*="hover:bg-[#096b19]"]:hover { background-color: #5141c5 !important; }
+[class*="text-[#0C831F]"], [class*="text-[#0c831f]"] { color: #6554d9 !important; }
+[class*="border-[#0C831F]"], [class*="border-[#0c831f]"] { border-color: #6554d9 !important; }
+[class*="bg-[#F8CB46]"], [class*="bg-[#f8cb46]"] { background-color: #17152b !important; }
+[class*="text-[#F8CB46]"], [class*="text-[#f8cb46]"] { color: #b7adff !important; }
+[class*="bg-[#ECFDF3]"], [class*="bg-[#F1FBF3]"], [class*="bg-[#E8F5E9]"] { background-color: #efedff !important; }
+[class*="border-[#C6E9CE]"], [class*="border-[#BCEAD0]"] { border-color: #d7d1ff !important; }
+.omino-interactive-card { border-color: #e8e5f2; box-shadow: 0 3px 12px rgba(31,24,76,.045); }
+@media (hover:hover) and (pointer:fine) {
+ .omino-interactive-card:hover { border-color: rgba(101,84,217,.32); box-shadow: 0 16px 34px rgba(81,65,197,.11); }
+}
