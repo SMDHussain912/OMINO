@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { and, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { logger } from "hono/logger";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import {
@@ -107,6 +108,10 @@ type Variables = {
 };
 
 const app = new Hono<{ Variables: Variables }>();
+
+// Morgan-style request logging for Hono: method, path, status, and duration.
+// Hono is not Express, so its native logger middleware is the compatible choice.
+app.use("*", logger((message) => console.info(`[api] ${message}`)));
 
 const allowedOrigins = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
@@ -469,7 +474,11 @@ app.post("/auth/register", async (c) => {
     expiresAt: new Date(Date.now() + 5 * 60_000),
   });
   if (process.env.NODE_ENV !== "test") {
-    try { await sendVerificationOtp(body.email, code); } catch {
+    try {
+      await sendVerificationOtp(body.email, code);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Unknown email provider error";
+      console.error(`[email] Registration verification delivery failed: ${reason}`);
       await db.delete(emailChallenges).where(eq(emailChallenges.email, body.email));
       await db.delete(users).where(eq(users.email, body.email));
       return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
