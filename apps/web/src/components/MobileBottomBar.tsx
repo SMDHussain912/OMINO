@@ -22,7 +22,7 @@ export function MobileBottomBar({
   const itemCount = cart?.itemCount ?? 0;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 md:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-40 xl:hidden">
       {itemCount > 0 && (
         <div className="px-3 pb-2">
           <button
