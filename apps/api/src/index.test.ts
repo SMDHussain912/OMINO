@@ -31,6 +31,7 @@ import { hashPassword, hashValue } from "./lib/crypto";
 import { statusFromAge } from "./lib/status";
 
 after(async () => {
+  try {
   const [testUser] = await db
     .select({ id: users.id })
     .from(users)
@@ -108,7 +109,10 @@ after(async () => {
     await db.delete(inventory).where(eq(inventory.productId, p.id));
     await db.delete(products).where(eq(products.id, p.id));
   }
-  await sql.end();
+  } finally {
+    // Never leave postgres-js sockets open when cleanup itself fails.
+    await sql.end({ timeout: 5 });
+  }
 });
 
 describe("pricing & status helpers", () => {
