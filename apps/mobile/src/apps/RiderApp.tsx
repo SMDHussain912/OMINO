@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as Location from "expo-location";
+import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL } from "@/lib/api";
 
 type RiderOrder = {
@@ -29,6 +30,8 @@ export default function RiderApp() {
   const [otpRequested, setOtpRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [gpsStatus, setGpsStatus] = useState("Waiting for an active delivery");
+  const [lastLocationAt, setLastLocationAt] = useState<string | null>(null);
 
   const refreshWorkspace = useCallback(async (auth: string) => {
     const [orderResponse, requestResponse] = await Promise.all([
@@ -118,6 +121,92 @@ export default function RiderApp() {
   }
 
   const activeOrders = orders.filter(order => order.status !== "delivered" && order.status !== "cancelled");
+  const activeDeliveryIds = activeOrders
+    .filter(order => order.status === "out_for_delivery")
+    .map(order => order.id)
+    .join(",");
+
+  useEffect(() => {
+    if (!token) {
+      setGpsStatus("Sign in to enable delivery location sharing");
+      return;
+    }
+    if (!online) {
+      setGpsStatus("Location sharing paused while offline");
+      return;
+    }
+    if (!activeDeliveryIds) {
+      setGpsStatus("Waiting for an active delivery");
+      return;
+    }
+    if (Platform.OS === "web") {
+      setGpsStatus("Live GPS tracking is available in the Android and iOS app");
+      return;
+    }
+
+    let cancelled = false;
+    let subscription: Location.LocationSubscription | null = null;
+
+    async function startLocationSharing() {
+      setGpsStatus("Requesting location permission…");
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted") {
+        setGpsStatus("Location permission denied — enable it in device settings");
+        return;
+      }
+      if (cancelled) return;
+
+      subscription = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 10000,
+          distanceInterval: 25,
+        },
+        async position => {
+          if (cancelled) return;
+          setLastLocationAt(new Date(position.timestamp).toLocaleTimeString());
+          const coordinates = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          };
+          try {
+            const deliveryIds = activeDeliveryIds.split(",");
+            const responses = await Promise.all(deliveryIds.map(orderId =>
+              fetch(`${API_URL}/rider/orders/${orderId}/location`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify(coordinates),
+              }),
+            ));
+            const failed = responses.find(response => !response.ok);
+            if (failed) {
+              const data = await failed.json().catch(() => ({}));
+              throw new Error(data.error ?? "Unable to share rider location");
+            }
+            if (!cancelled) setGpsStatus("Sharing live location with the customer");
+          } catch (e) {
+            if (!cancelled) {
+              setGpsStatus(e instanceof Error ? e.message : "Location update failed");
+            }
+          }
+        },
+      );
+      if (cancelled) subscription.remove();
+      else setGpsStatus("GPS active — waiting for first location fix");
+    }
+
+    void startLocationSharing().catch(e => {
+      if (!cancelled) setGpsStatus(e instanceof Error ? e.message : "Unable to start GPS tracking");
+    });
+
+    return () => {
+      cancelled = true;
+      subscription?.remove();
+    };
+  }, [token, online, activeDeliveryIds]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -142,6 +231,10 @@ export default function RiderApp() {
                 <Pressable onPress={() => setOnline(v => !v)}><Text style={[styles.link, { color: online ? "#b6f36b" : "#9aa5b4" }]}>{online ? "● Online" : "○ Offline"}</Text></Pressable>
                 <Pressable onPress={() => refreshWorkspace(token).catch(e => setError(e.message))}><Text style={styles.link}>Refresh</Text></Pressable>
               </View>
+            </View>
+            <View style={styles.gpsPanel}>
+              <Text style={styles.gpsText}>📍 {gpsStatus}</Text>
+              {!!lastLocationAt && <Text style={styles.gpsTime}>Last location update: {lastLocationAt}</Text>}
             </View>
             <View style={styles.tabs}>
               <Pressable onPress={() => setActiveTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>📦 Deliveries ({activeOrders.length})</Text></Pressable>
@@ -194,7 +287,8 @@ const styles = StyleSheet.create({
   sub: { color: "#9aa5b4", marginTop: -12 }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24 },
   heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff" },
   primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 14, alignItems: "center", marginTop: 8 }, primaryText: { color: "#111820", fontWeight: "900" },
-  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, toolbarActions: { flexDirection: "row", gap: 12 }, link: { color: "#b6f36b", fontWeight: "800", fontSize: 12 },
+  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, toolbarActions: { flexDirection: "row", gap: 12 },
+  gpsPanel: { backgroundColor: "#14231b", borderColor: "#355a3d", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 }, gpsText: { color: "#b6f36b", fontSize: 12, fontWeight: "800" }, gpsTime: { color: "#9aa5b4", fontSize: 11 }, link: { color: "#b6f36b", fontWeight: "800", fontSize: 12 },
   muted: { color: "#9aa5b4", fontSize: 12, marginTop: 5 }, order: { backgroundColor: "#171f2b", borderRadius: 14, padding: 16, gap: 8 },
   orderTitle: { color: "#fff", fontSize: 17, fontWeight: "900" }, address: { color: "#dce3ec", lineHeight: 20 }, amount: { color: "#b6f36b", fontSize: 20, fontWeight: "900" },
   empty: { color: "#dce3ec", backgroundColor: "#171f2b", padding: 20, borderRadius: 14, textAlign: "center" },
