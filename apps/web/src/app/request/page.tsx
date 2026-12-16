@@ -135,16 +135,18 @@ export default function RequestAnythingPage() {
             const newRiderMessages = previousId && previousIndex >= 0
               ? result.messages.slice(previousIndex + 1).filter((message) => message.senderRole === "rider")
               : [];
-            if (newRiderMessages.length > 0) {
-              if (chatRequest?.id === request.id) {
-                setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
-              } else {
-                setUnreadByRequest((current) => ({ ...current, [request.id]: (current[request.id] ?? 0) + newRiderMessages.length }));
-                const newestMessage = newRiderMessages[newRiderMessages.length - 1];
-                playChime("alert");
-                notifyBrowser("New message from your OMINO rider", newestMessage.message.slice(0, 120));
-                setSuccessMsg("New message from your rider");
-              }
+            const unreadCount = result.messages.filter(
+              (message) => message.senderRole === "rider" && message.readAt === null,
+            ).length;
+            setUnreadByRequest((current) => ({
+              ...current,
+              [request.id]: chatRequest?.id === request.id ? 0 : unreadCount,
+            }));
+            if (newRiderMessages.length > 0 && chatRequest?.id !== request.id) {
+              const newestMessage = newRiderMessages[newRiderMessages.length - 1];
+              playChime("alert");
+              notifyBrowser("New message from your OMINO rider", newestMessage.message.slice(0, 120));
+              setSuccessMsg("New message from your rider");
             }
           } catch {
             // Retry on the next unread check.
