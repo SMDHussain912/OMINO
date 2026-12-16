@@ -21,7 +21,7 @@ async function writeValue(key: string, value: string | null): Promise<void> {
 export const mobileStorage = {
   initialize: (): Promise<void> => {
     if (!initialization) initialization = (async () => {
-      for (const key of ["omino_token", "omino_cart_id", "omino_pincode", "omino_rider_name"]) {
+      for (const key of ["omino_token", "omino_cart_id", "omino_pincode", "omino_rider_name", "omino_favorites"]) {
         const value = Platform.OS === "web" && typeof window !== "undefined"
           ? (() => { try { return window.localStorage.getItem(key); } catch { return null; } })()
           : await (await import("expo-secure-store")).getItemAsync(key);
@@ -38,5 +38,15 @@ export const mobileStorage = {
   setPincode: (v: string) => writeValue("omino_pincode", v),
   getRiderName: () => readValue("omino_rider_name"),
   setRiderName: (v: string | null) => writeValue("omino_rider_name", v),
+  getFavorites: (): string[] => {
+    try {
+      const value = readValue("omino_favorites");
+      const parsed: unknown = value ? JSON.parse(value) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+    } catch {
+      return [];
+    }
+  },
+  setFavorites: (ids: string[]) => writeValue("omino_favorites", JSON.stringify([...new Set(ids)])),
 };
 export const api = createApiClient({ baseUrl: API_URL, getToken: () => mobileStorage.getToken(), getCartId: () => mobileStorage.getCartId() });
