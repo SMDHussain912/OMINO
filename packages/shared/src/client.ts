@@ -60,6 +60,8 @@ export function createApiClient(options: ClientOptions) {
     health: () => request<{ ok: boolean }>("/health"),
     register: (input: { email: string; password: string; name?: string }) => request<{ ok: boolean; devOtp?: string }>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
     requestEmailOtp: (email: string) => request<{ ok: boolean; devOtp?: string }>("/auth/email/otp/request", { method: "POST", body: JSON.stringify({ email }) }),
+    requestLegacyEmailMigration: (email: string) => request<{ ok: boolean; devOtp?: string }>("/auth/migrate/email/request", { method: "POST", body: JSON.stringify({ email }) }),
+    verifyLegacyEmailMigration: (email: string, code: string, password: string) => request<{ ok: boolean; user: User }>("/auth/migrate/email/verify", { method: "POST", body: JSON.stringify({ email, code, password }) }),
     verifyEmailOtp: (email: string, code: string, cartId?: string) => request<AuthSession>("/auth/email/otp/verify", { method: "POST", body: JSON.stringify({ email, code, cartId }) }),
     login: (email: string, password: string, cartId?: string) => request<AuthSession>("/auth/login", { method: "POST", body: JSON.stringify({ email, password, cartId }) }),
     forgotPassword: (email: string) => request<{ ok: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
