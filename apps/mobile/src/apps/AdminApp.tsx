@@ -671,15 +671,15 @@ export default function AdminApp() {
                     <View style={styles.productFields}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>Selling price (₹)</Text>
-                        <TextInput value={priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setPriceDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\\..*)\\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
+                        <TextInput value={priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setPriceDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>MRP (₹)</Text>
-                        <TextInput value={mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setMrpDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\\..*)\\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
+                        <TextInput value={mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setMrpDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>Available stock</Text>
-                        <TextInput value={stockDrafts[product.id] ?? String(product.stock)} onChangeText={value => setStockDrafts(current => ({ ...current, [product.id]: value.replace(/\D/g, "") }))} keyboardType="number-pad" style={styles.smallInput} />
+                        <TextInput value={stockDrafts[product.id] ?? String(product.stock)} editable={savingProduct !== product.id} onChangeText={value => setStockDrafts(current => ({ ...current, [product.id]: value.replace(/\D/g, "") }))} keyboardType="number-pad" style={styles.smallInput} />
                       </View>
                     </View>
                     <View style={styles.actionRow}>
