@@ -28,6 +28,8 @@ export function OrdersModal({
     register,
     verifyEmailOtp,
     login,
+    legacyRequestPhoneOtp,
+    legacyVerifyPhoneOtp,
     forgotPassword,
     requestLegacyEmailMigration,
     verifyLegacyEmailMigration,
@@ -40,11 +42,12 @@ export function OrdersModal({
   const [savingName, setSavingName] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [legacyPhone, setLegacyPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
-  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot" | "legacy-phone" | "legacy-verify">("login");
   const [migrationEmail, setMigrationEmail] = useState("");
   const [migrationPassword, setMigrationPassword] = useState("");
   const [migrationCode, setMigrationCode] = useState("");
@@ -98,6 +101,13 @@ export function OrdersModal({
         const result = await register(email.trim(), password, fullName.trim() || undefined);
         setOtp(result.devOtp ?? "");
         setAuthMode("verify");
+      } else if (authMode === "legacy-phone") {
+        const result = await legacyRequestPhoneOtp(legacyPhone.trim());
+        setOtp(result.devOtp ?? "");
+        setAuthMode("legacy-verify");
+      } else if (authMode === "legacy-verify") {
+        await legacyVerifyPhoneOtp(legacyPhone.trim(), otp.trim());
+        setOtp("");
       } else if (authMode === "forgot") {
         await forgotPassword(email.trim());
         setErr("If that account exists, password reset instructions will be sent.");
@@ -183,14 +193,14 @@ export function OrdersModal({
               <form onSubmit={handleAuth} className="space-y-3">
                 {authMode === "register" && <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name (optional)" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
                 <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="email" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />
-                {authMode !== "verify" && authMode !== "forgot" && <input type="password" required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
+                {authMode !== "verify" && authMode !== "forgot" && !authMode.startsWith("legacy-") && <input type="password" required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
                 {authMode === "verify" && <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
                 <button type="submit" disabled={busy || !email.trim() || (authMode === "verify" ? otp.length !== 6 : authMode === "forgot" ? false : !password)} className="w-full rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
-                  {busy ? "Please wait..." : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}
+                  {busy ? "Please wait..." : authMode === "legacy-phone" ? "Send SMS / WhatsApp OTP" : authMode === "legacy-verify" ? "Verify existing account" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}
                 </button>
               </form>
               <div className="flex gap-4 text-xs font-semibold text-emerald-700">
-                {authMode === "login" ? <><button type="button" onClick={() => setAuthMode("register")}>Create account</button><button type="button" onClick={() => setAuthMode("forgot")}>Forgot password?</button></> : authMode === "register" || authMode === "forgot" ? <button type="button" onClick={() => setAuthMode("login")}>Back to login</button> : <button type="button" onClick={() => setAuthMode("register")}>Back</button>}
+                {authMode === "login" ? <><button type="button" onClick={() => setAuthMode("register")}>Create account</button><button type="button" onClick={() => setAuthMode("forgot")}>Forgot password?</button><button type="button" onClick={() => setAuthMode("legacy-phone")}>Existing customer? Phone OTP</button></> : authMode === "register" || authMode === "forgot" || authMode.startsWith("legacy-") ? <button type="button" onClick={() => setAuthMode("login")}>Back to login</button> : <button type="button" onClick={() => setAuthMode("register")}>Back</button>}
               </div>
               {err && <p className="text-xs font-medium text-red-600">{err}</p>}
             </div>
