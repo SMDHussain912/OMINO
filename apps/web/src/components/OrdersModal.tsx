@@ -25,8 +25,9 @@ export function OrdersModal({
     reorder,
     refreshOrders,
     refreshOrder,
-    requestOtp,
-    verifyOtp,
+    register,
+    verifyEmailOtp,
+    login,
   } = useOmino();
 
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -36,9 +37,11 @@ export function OrdersModal({
   const [savingName, setSavingName] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify">("login");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -77,30 +80,23 @@ export function OrdersModal({
 
   if (!open) return null;
 
-  async function handleSendOtp(e: React.FormEvent) {
+  async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
-      await requestOtp(phone.trim());
-      setOtpSent(true);
+      if (authMode === "register") {
+        const result = await register(email.trim(), password, fullName.trim() || undefined);
+        setOtp(result.devOtp ?? "");
+        setAuthMode("verify");
+      } else if (authMode === "verify") {
+        await verifyEmailOtp(email.trim(), otp.trim());
+        setOtp("");
+      } else {
+        await login(email.trim(), password);
+      }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to send OTP");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    try {
-      await verifyOtp(phone.trim(), otp.trim());
-      setOtpSent(false);
-      setOtp("");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Invalid OTP");
+      setErr(e instanceof Error ? e.message : "Authentication failed");
     } finally {
       setBusy(false);
     }
@@ -142,48 +138,20 @@ export function OrdersModal({
           {!user ? (
             <div className="space-y-4">
               <p className="text-sm text-zinc-600">
-                Sign in with your 10-digit Indian mobile number to view your
-                orders and saved addresses.
+                Sign in or create an account with your email to view orders and saved addresses.
               </p>
-              {!otpSent ? (
-                <form onSubmit={handleSendOtp} className="flex gap-2">
-                  <input
-                    type="tel"
-                    maxLength={10}
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                    placeholder="9876543210"
-                    className="flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-emerald-600 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || phone.length !== 10}
-                    className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                  >
-                    {busy ? "Sending..." : "Send OTP"}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleVerifyOtp} className="space-y-3">
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      maxLength={6}
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                      placeholder="Enter 6-digit OTP"
-                      className="flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-emerald-600 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy || otp.length !== 6}
-                      className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                    >
-                      {busy ? "Verifying..." : "Verify"}
-                    </button>
-                  </div>
-                </form>
-              )}
+              <form onSubmit={handleAuth} className="space-y-3">
+                {authMode === "register" && <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name (optional)" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
+                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" autoComplete="email" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />
+                {authMode !== "verify" && <input type="password" required minLength={authMode === "register" ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} autoComplete={authMode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
+                {authMode === "verify" && <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm" />}
+                <button type="submit" disabled={busy || !email.trim() || (authMode === "verify" ? otp.length !== 6 : !password)} className="w-full rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
+                  {busy ? "Please wait..." : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : "Login"}
+                </button>
+              </form>
+              <div className="flex gap-4 text-xs font-semibold text-emerald-700">
+                {authMode === "login" ? <button type="button" onClick={() => setAuthMode("register")}>Create account</button> : authMode === "register" ? <button type="button" onClick={() => setAuthMode("login")}>Already registered? Login</button> : <button type="button" onClick={() => setAuthMode("register")}>Back</button>}
+              </div>
               {err && <p className="text-xs font-medium text-red-600">{err}</p>}
             </div>
           ) : orders.length === 0 ? (
