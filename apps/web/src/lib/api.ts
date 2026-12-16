@@ -1,7 +1,8 @@
 import { createApiClient } from "@omino/shared";
 
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4000";
+// Browser requests use the same-origin Next.js API proxy. The backend URL
+// stays server-side in BACKEND_URL and is never exposed in the client bundle.
+export const API_URL = "/api";
 
 const TOKEN_KEY = "omino_token";
 const CART_ID_KEY = "omino_cart_id";
