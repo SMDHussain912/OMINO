@@ -57,6 +57,8 @@ export default function CartScreen() {
 
   const [orderError, setOrderError] = useState<string | null>(null);
   const [cartActionError, setCartActionError] = useState<string | null>(null);
+  const [itemActionError, setItemActionError] = useState<string | null>(null);
+  const [itemActionBusy, setItemActionBusy] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -172,6 +174,19 @@ export default function CartScreen() {
     }
   }
 
+  async function handleSetItemQuantity(productId: string, quantity: number) {
+    if (itemActionBusy) return;
+    setItemActionError(null);
+    setItemActionBusy(true);
+    try {
+      await setItemQty(productId, quantity);
+    } catch (e) {
+      setItemActionError(e instanceof Error ? e.message : "Could not update this item. Try again.");
+    } finally {
+      setItemActionBusy(false);
+    }
+  }
+
   async function handleRemoveAddress(addressId: string) {
     setAddrError(null);
     setBusy(true);
@@ -233,6 +248,7 @@ export default function CartScreen() {
         </View>
 
         {cartActionError && <Text style={styles.errText}>{cartActionError}</Text>}
+        {itemActionError && <Text style={styles.errText}>{itemActionError}</Text>}
 
         {items.length === 0 ? (
           <View style={{ gap: 12 }}>
@@ -253,8 +269,9 @@ export default function CartScreen() {
                     .map((p) => (
                       <Pressable
                         key={p.id}
-                        onPress={() => setItemQty(p.id, 1).catch(() => undefined)}
-                        style={styles.quickPickCard}
+                        onPress={() => handleSetItemQuantity(p.id, 1)}
+                        disabled={itemActionBusy}
+                        style={[styles.quickPickCard, itemActionBusy && { opacity: 0.5 }]}
                       >
                         <Text style={{ fontSize: 22 }}>{p.emoji}</Text>
                         <View style={{ flex: 1 }}>
@@ -340,23 +357,17 @@ export default function CartScreen() {
                   </View>
                   <View style={styles.stepper}>
                     <Pressable
-                      onPress={() =>
-                        setItemQty(product.id, quantity - 1).catch(
-                          () => undefined,
-                        )
-                      }
-                      style={styles.stepBtn}
+                      onPress={() => handleSetItemQuantity(product.id, quantity - 1)}
+                      disabled={itemActionBusy}
+                      style={[styles.stepBtn, itemActionBusy && { opacity: 0.5 }]}
                     >
                       <Text style={styles.stepText}>−</Text>
                     </Pressable>
                     <Text style={styles.qtyText}>{quantity}</Text>
                     <Pressable
-                      onPress={() =>
-                        setItemQty(product.id, quantity + 1).catch(
-                          () => undefined,
-                        )
-                      }
-                      style={styles.stepBtn}
+                      onPress={() => handleSetItemQuantity(product.id, quantity + 1)}
+                      disabled={itemActionBusy}
+                      style={[styles.stepBtn, itemActionBusy && { opacity: 0.5 }]}
                     >
                       <Text style={styles.stepText}>+</Text>
                     </Pressable>
