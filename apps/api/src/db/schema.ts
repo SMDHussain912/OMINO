@@ -12,7 +12,10 @@ import {
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
-  phone: text("phone").notNull().unique(),
+  phone: text("phone").unique(),
+  email: text("email").unique(),
+  passwordHash: text("password_hash"),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   name: text("name"),
   walletBalancePaise: integer("wallet_balance_paise").notNull().default(50000),
   hasOminoPass: boolean("has_omino_pass").notNull().default(false),
@@ -38,7 +41,7 @@ export const otpChallenges = pgTable("otp_challenges", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const serviceAreas = pgTable("service_areas", {
+export const emailChallenges = pgTable("email_challenges", {\n  id: uuid("id").defaultRandom().primaryKey(),\n  email: text("email").notNull(),\n  codeHash: text("code_hash").notNull(),\n  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),\n  consumedAt: timestamp("consumed_at", { withTimezone: true }),\n  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),\n});\n\nexport const passwordResetTokens = pgTable("password_reset_tokens", {\n  id: uuid("id").defaultRandom().primaryKey(),\n  userId: uuid("user_id").notNull().references(() => users.id),\n  tokenHash: text("token_hash").notNull().unique(),\n  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),\n  consumedAt: timestamp("consumed_at", { withTimezone: true }),\n  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),\n});\n\nexport const serviceAreas = pgTable("service_areas", {
   id: uuid("id").defaultRandom().primaryKey(),
   pincode: text("pincode").notNull().unique(),
   city: text("city").notNull(),
