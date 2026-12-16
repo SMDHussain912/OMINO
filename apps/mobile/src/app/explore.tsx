@@ -25,6 +25,7 @@ export default function BrowseScreen() {
   const [products, setProducts] = useState<Product[]>([]);
   const [subcategories, setSubcategories] = useState<Category[]>([]);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (params.categoryId) {
@@ -40,23 +41,40 @@ export default function BrowseScreen() {
   }, [home, selectedCatId]);
 
   useEffect(() => {
+    let active = true;
     const q = query.trim();
+    setLoadError(null);
+
     if (q) {
+      setBusy(true);
       const timer = setTimeout(async () => {
-        setBusy(true);
         try {
           const res = await api.search(q);
+          if (!active) return;
           setProducts(res.products);
           setSubcategories([]);
+        } catch {
+          if (!active) return;
+          setProducts([]);
+          setSubcategories([]);
+          setLoadError("Search is temporarily unavailable. Check your connection and try again.");
         } finally {
-          setBusy(false);
+          if (active) setBusy(false);
         }
       }, 220);
-      return () => clearTimeout(timer);
+      return () => {
+        active = false;
+        clearTimeout(timer);
+      };
     }
 
-    if (!selectedCatId) return;
-    let active = true;
+    if (!selectedCatId) {
+      setProducts([]);
+      setSubcategories([]);
+      setBusy(false);
+      return () => { active = false; };
+    }
+
     setBusy(true);
     api
       .categoryProducts(selectedCatId)
@@ -64,6 +82,12 @@ export default function BrowseScreen() {
         if (!active) return;
         setProducts(res.products);
         setSubcategories(res.category.children ?? []);
+      })
+      .catch(() => {
+        if (!active) return;
+        setProducts([]);
+        setSubcategories([]);
+        setLoadError("Couldn't load this category. Check your connection and try again.");
       })
       .finally(() => {
         if (active) setBusy(false);
@@ -136,7 +160,7 @@ export default function BrowseScreen() {
               style={{ marginTop: 32 }}
             />
           ) : products.length === 0 ? (
-            <Text style={styles.empty}>No products found.</Text>
+            <Text style={styles.empty}>{loadError ?? "No products found."}</Text>
           ) : (
             <View style={styles.grid}>
               {products.map((product) => (
