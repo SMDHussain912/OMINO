@@ -631,11 +631,12 @@ export default function AdminApp() {
                     <Text style={styles.fieldLabel}>Category</Text>
                     <View style={styles.filters}>
                       {categoryOptions.map(category => (
-                        <Pressable key={category.id} onPress={() => setNewProduct(p => ({ ...p, categoryId: category.id }))} style={[styles.filter, newProduct.categoryId === category.id && styles.filterActive]}>
+                        <Pressable key={category.id} disabled={busy} onPress={() => setNewProduct(p => ({ ...p, categoryId: category.id }))} style={[styles.filter, newProduct.categoryId === category.id && styles.filterActive]}>
                           <Text style={[styles.filterText, newProduct.categoryId === category.id && styles.filterTextActive]}>{category.name}</Text>
                         </Pressable>
                       ))}
                     </View>
+                    {categoryOptions.length === 0 && <Text style={styles.muted}>No selectable categories are available. Add a category in the catalogue before creating a product.</Text>}
                     <Text style={styles.fieldLabel}>Selling price (₹) and MRP (₹)</Text>
                     <View style={styles.productFields}>
                       <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
@@ -651,7 +652,7 @@ export default function AdminApp() {
                       <Pressable onPress={() => setNewProduct(p => ({ ...p, isBestseller: !p.isBestseller }))} style={[styles.filter, newProduct.isBestseller && styles.filterActive]}><Text style={[styles.filterText, newProduct.isBestseller && styles.filterTextActive]}>Bestseller {newProduct.isBestseller ? "✓" : ""}</Text></Pressable>
                       <Pressable onPress={() => setNewProduct(p => ({ ...p, isDeal: !p.isDeal }))} style={[styles.filter, newProduct.isDeal && styles.filterActive]}><Text style={[styles.filterText, newProduct.isDeal && styles.filterTextActive]}>Deal {newProduct.isDeal ? "✓" : ""}</Text></Pressable>
                     </View>
-                    <Pressable disabled={busy} onPress={createProduct} style={styles.primary}><Text style={styles.primaryText}>{busy ? "Adding..." : "Add product to catalogue"}</Text></Pressable>
+                    <Pressable disabled={busy || categoryOptions.length === 0} onPress={createProduct} style={[styles.primary, (busy || categoryOptions.length === 0) && { opacity: 0.5 }]}><Text style={styles.primaryText}>{busy ? "Adding..." : categoryOptions.length === 0 ? "Categories required" : "Add product to catalogue"}</Text></Pressable>
                   </View>
                 )}
                 <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#8b95a5" style={styles.input} />
@@ -691,7 +692,7 @@ export default function AdminApp() {
                     </Pressable>
                   </View>
                 ))}
-                {!overview?.products?.length && !busy && <Text style={styles.muted}>No products returned by the API.</Text>}
+                {!!overview?.products?.length && !overview.products.some(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())) && <Text style={styles.muted}>No products match “{productSearch.trim()}”. Try another name or brand.</Text>}{!overview?.products?.length && !busy && <Text style={styles.muted}>No products returned by the API.</Text>}
                 <Text style={styles.heading}>Recent inventory activity</Text>
                 {(overview?.inventoryMovements ?? []).slice(0, 15).map(movement => (
                   <View key={movement.id} style={styles.movementRow}>
