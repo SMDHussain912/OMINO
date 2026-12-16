@@ -172,6 +172,18 @@ export default function CartScreen() {
     }
   }
 
+  async function handleRemoveAddress(addressId: string) {
+    setAddrError(null);
+    setBusy(true);
+    try {
+      await removeAddress(addressId);
+    } catch (e) {
+      setAddrError(e instanceof Error ? e.message : "Cannot delete address. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleClearCart() {
     setCartActionError(null);
     setBusy(true);
@@ -553,23 +565,17 @@ export default function CartScreen() {
                             <Text style={styles.addrLine}>{addr.line1}</Text>
                           </Pressable>
                           <Pressable
-                            onPress={() =>
-                              removeAddress(addr.id).catch((e) =>
-                                setAddrError(
-                                  e instanceof Error
-                                    ? e.message
-                                    : "Cannot delete address",
-                                ),
-                              )
-                            }
+                            onPress={() => handleRemoveAddress(addr.id)}
+                            disabled={busy}
                           >
-                            <Text style={styles.clearText}>Delete</Text>
+                            <Text style={[styles.clearText, busy && { opacity: 0.5 }]}>Delete</Text>
                           </Pressable>
                         </View>
                       </View>
                     ))}
                   </View>
                 )}
+                {addrError && <Text style={styles.errText}>{addrError}</Text>}
 
                 <Text style={[styles.cardTitle, { marginTop: 8 }]}>
                   Payment method
