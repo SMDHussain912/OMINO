@@ -10,6 +10,7 @@ import type {
   Cart,
   Category,
   CustomRequest,
+  CustomRequestMessage,
   DynamicCoupon,
   HomePayload,
   NearbyRiderMatch,
@@ -148,6 +149,12 @@ export function createApiClient(options: ClientOptions) {
       }),
     customRequests: () =>
       request<{ requests: CustomRequest[] }>("/requests"),
+    customRequestMessages: (id: string) =>
+      request<{ messages: CustomRequestMessage[] }>(`/requests/${id}/messages`),
+    sendCustomRequestMessage: (id: string, message: string) =>
+      request<{ message: CustomRequestMessage }>(`/requests/${id}/messages`, {
+        method: "POST", body: JSON.stringify({ message }),
+      }),
     createCustomRequest: (input: CustomRequestInput) =>
       request<{ request: CustomRequest; nearbyRiders: NearbyRiderMatch[] }>(
         "/requests",
