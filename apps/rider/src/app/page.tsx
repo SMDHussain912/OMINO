@@ -151,15 +151,18 @@ export default function RiderPanelPage() {
           const previousIndex = previousId
             ? messages.findIndex((message) => message.id === previousId)
             : -1;
+          const incomingMessages = messages.filter((message) => message.senderRole === "customer");
+          const unreadCount = incomingMessages.filter((message) => !message.readAt).length;
           const newCustomerMessages = previousId && previousIndex >= 0
             ? messages.slice(previousIndex + 1).filter((message) => message.senderRole === "customer").length
             : 0;
-          if (newCustomerMessages > 0) {
-            if (chatRequest?.id === request.id) {
-              setUnreadByRequest((current) => ({ ...current, [request.id]: 0 }));
-            } else {
-              setUnreadByRequest((current) => ({ ...current, [request.id]: (current[request.id] ?? 0) + newCustomerMessages }));
-            }
+          const chatIsOpen = chatRequest?.id === request.id;
+          setUnreadByRequest((current) => ({ ...current, [request.id]: chatIsOpen ? 0 : unreadCount }));
+          if (newCustomerMessages > 0 && !chatIsOpen) {
+            const latestIncoming = messages.slice(previousIndex + 1).filter((message) => message.senderRole === "customer").at(-1);
+            playChime("alert");
+            notifyBrowser("New message from OMINO customer", latestIncoming?.message.slice(0, 120) ?? "You have a new custom request message.");
+            notify(`New customer message · ${request.id.slice(0, 8)}`);
           }
         } catch {
           // Retry on the next unread check.
