@@ -57,6 +57,8 @@ export default function OrdersScreen() {
   const [submittedReviews, setSubmittedReviews] = useState<Record<string, boolean>>({});
   const [reviewBusy, setReviewBusy] = useState<Record<string, boolean>>({});
   const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
+  const [orderActionBusy, setOrderActionBusy] = useState<Record<string, "cancel" | "reorder" | undefined>>({});
+  const [orderActionErrors, setOrderActionErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setNameInput(user?.name ?? "");
@@ -70,6 +72,39 @@ export default function OrdersScreen() {
     }, 5000);
     return () => clearInterval(timer);
   }, [user, refreshOrders]);
+
+  async function handleCancelOrder(orderId: string) {
+    if (orderActionBusy[orderId]) return;
+    setOrderActionErrors((prev) => ({ ...prev, [orderId]: "" }));
+    setOrderActionBusy((prev) => ({ ...prev, [orderId]: "cancel" }));
+    try {
+      await cancelOrder(orderId);
+    } catch (error) {
+      setOrderActionErrors((prev) => ({
+        ...prev,
+        [orderId]: error instanceof Error ? error.message : "Could not cancel this order. Try again.",
+      }));
+    } finally {
+      setOrderActionBusy((prev) => ({ ...prev, [orderId]: undefined }));
+    }
+  }
+
+  async function handleReorder(order: (typeof orders)[number]) {
+    if (orderActionBusy[order.id]) return;
+    setOrderActionErrors((prev) => ({ ...prev, [order.id]: "" }));
+    setOrderActionBusy((prev) => ({ ...prev, [order.id]: "reorder" }));
+    try {
+      await reorder(order);
+      router.push("/cart");
+    } catch (error) {
+      setOrderActionErrors((prev) => ({
+        ...prev,
+        [order.id]: error instanceof Error ? error.message : "Could not reorder these items. Try again.",
+      }));
+    } finally {
+      setOrderActionBusy((prev) => ({ ...prev, [order.id]: undefined }));
+    }
+  }
 
   async function handleAuth() {
     setErr(null);
@@ -380,23 +415,23 @@ export default function OrdersScreen() {
                   </View>
                 )}
 
+                {!!orderActionErrors[order.id] && <Text style={styles.err}>{orderActionErrors[order.id]}</Text>}
                 <View style={styles.actionRow}>
                   {order.status === "placed" && (
                     <Pressable
-                      onPress={() => cancelOrder(order.id).catch(() => undefined)}
-                      style={styles.cancelBtn}
+                      onPress={() => handleCancelOrder(order.id)}
+                      disabled={!!orderActionBusy[order.id]}
+                      style={[styles.cancelBtn, !!orderActionBusy[order.id] && { opacity: 0.5 }]}
                     >
-                      <Text style={styles.cancelText}>Cancel Order</Text>
+                      <Text style={styles.cancelText}>{orderActionBusy[order.id] === "cancel" ? "Cancelling…" : "Cancel Order"}</Text>
                     </Pressable>
                   )}
                   <Pressable
-                    onPress={async () => {
-                      await reorder(order);
-                      router.push("/cart");
-                    }}
-                    style={styles.reorderBtn}
+                    onPress={() => handleReorder(order)}
+                    disabled={!!orderActionBusy[order.id]}
+                    style={[styles.reorderBtn, !!orderActionBusy[order.id] && { opacity: 0.5 }]}
                   >
-                    <Text style={styles.reorderText}>Reorder items</Text>
+                    <Text style={styles.reorderText}>{orderActionBusy[order.id] === "reorder" ? "Adding items…" : "Reorder items"}</Text>
                   </Pressable>
                 </View>
               </View>
