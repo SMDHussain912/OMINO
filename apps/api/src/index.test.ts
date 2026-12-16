@@ -80,6 +80,9 @@ after(async () => {
     const emailCarts = await db.select({ id: carts.id }).from(carts).where(eq(carts.userId, emailTestUser.id));
     for (const cart of emailCarts) await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
     await db.delete(carts).where(eq(carts.userId, emailTestUser.id));
+    await db.delete(customRequests).where(eq(customRequests.userId, emailTestUser.id));
+    await db.delete(productReviews).where(eq(productReviews.userId, emailTestUser.id));
+    await db.delete(notifications).where(eq(notifications.userId, emailTestUser.id));
     await db.delete(addresses).where(eq(addresses.userId, emailTestUser.id));
     await db.delete(sessions).where(eq(sessions.userId, emailTestUser.id));
     await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, emailTestUser.id));
@@ -92,6 +95,9 @@ after(async () => {
     const legacyCarts = await db.select({ id: carts.id }).from(carts).where(eq(carts.userId, legacyTestUser.id));
     for (const cart of legacyCarts) await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
     await db.delete(carts).where(eq(carts.userId, legacyTestUser.id));
+    await db.delete(customRequests).where(eq(customRequests.userId, legacyTestUser.id));
+    await db.delete(productReviews).where(eq(productReviews.userId, legacyTestUser.id));
+    await db.delete(notifications).where(eq(notifications.userId, legacyTestUser.id));
     await db.delete(addresses).where(eq(addresses.userId, legacyTestUser.id));
     await db.delete(sessions).where(eq(sessions.userId, legacyTestUser.id));
     await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, legacyTestUser.id));
