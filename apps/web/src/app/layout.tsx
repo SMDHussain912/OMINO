@@ -15,8 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "OMINO — Groceries in 10 minutes",
-  description: "One Click, Many Solutions — Groceries, Medicines, Hot Food & More in 10 minutes",
+  title: "OMINO",
+  description: "OMINO",
+  icons: { icon: "/omino-mark.svg", shortcut: "/omino-mark.svg", apple: "/omino-mark.svg" },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

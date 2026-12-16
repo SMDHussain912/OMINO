@@ -86,7 +86,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [pincode, setPincode] = useState<string>("560034");
+  const [pincode, setPincode] = useState<string>("533001");
   const [serviceability, setServiceability] = useState<Serviceability | null>(
     null,
   );

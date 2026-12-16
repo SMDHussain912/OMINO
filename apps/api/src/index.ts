@@ -3436,8 +3436,11 @@ if (process.env.NODE_ENV !== "test") {
   // Keep the production Kakinada launch area present without running the
   // destructive demo seed script against the live database.
   void db
-    .insert(serviceAreas)
-    .values({
+    .delete(serviceAreas)
+    .where(sql`pincode <> '533001'`)
+    .then(() => db
+      .insert(serviceAreas)
+      .values({
       pincode: "533001",
       city: "Kakinada",
       storeName: "OMINO Kakinada Hub",
@@ -3456,6 +3459,8 @@ if (process.env.NODE_ENV !== "test") {
         console.log(`OMINO API on http://127.0.0.1:${port}`);
       });
     })
+      )
+    )
     .catch((error) => {
       console.error("Failed to initialize OMINO service areas:", error);
       process.exitCode = 1;
