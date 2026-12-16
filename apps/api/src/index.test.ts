@@ -560,9 +560,49 @@ describe("OMINO API endpoints", () => {
       else process.env.NODE_ENV = originalNodeEnv;
     }
     const overview = (await adminOk.json()) as {
-      stats: { totalProducts: number };
+      stats: { totalProducts: number; totalOrders: number };
     };
     assert.ok(overview.stats.totalProducts >= 1);
+
+    const firstOrderPage = await app.request("/admin/orders?limit=1&offset=0", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(firstOrderPage.status, 200);
+    const firstPagePayload = await firstOrderPage.json() as {
+      orders: { id: string }[];
+      total: number;
+      limit: number;
+      offset: number;
+    };
+    assert.equal(firstPagePayload.limit, 1);
+    assert.equal(firstPagePayload.offset, 0);
+    assert.equal(firstPagePayload.total, overview.stats.totalOrders);
+    assert.ok(firstPagePayload.orders.length <= 1);
+
+    const secondOrderPage = await app.request("/admin/orders?limit=1&offset=1", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(secondOrderPage.status, 200);
+    const secondPagePayload = await secondOrderPage.json() as {
+      orders: { id: string }[];
+      total: number;
+      limit: number;
+      offset: number;
+    };
+    assert.equal(secondPagePayload.offset, 1);
+    assert.equal(secondPagePayload.total, firstPagePayload.total);
+    if (firstPagePayload.total > 1) {
+      assert.equal(secondPagePayload.orders.length, 1);
+      assert.notEqual(secondPagePayload.orders[0]?.id, firstPagePayload.orders[0]?.id);
+    }
+
+    const cappedOrderPage = await app.request("/admin/orders?limit=500&offset=-5", {
+      headers: { "X-Admin-Key": "omino-admin-2026" },
+    });
+    assert.equal(cappedOrderPage.status, 200);
+    const cappedPagePayload = await cappedOrderPage.json() as { limit: number; offset: number };
+    assert.equal(cappedPagePayload.limit, 100);
+    assert.equal(cappedPagePayload.offset, 0);
 
     const targetStock = initialProductStock + 5;
     const stockPatch = await app.request(`/admin/products/${product.id}`, {
