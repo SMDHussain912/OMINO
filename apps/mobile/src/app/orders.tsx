@@ -33,6 +33,7 @@ export default function OrdersScreen() {
     register,
     verifyEmailOtp,
     login,
+    forgotPassword,
     requestLegacyEmailMigration,
     verifyLegacyEmailMigration,
   } = useOmino();
@@ -41,7 +42,7 @@ export default function OrdersScreen() {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
-  const [authMode, setAuthMode] = useState<"login" | "register" | "verify">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot">("login");
   const [migrationEmail, setMigrationEmail] = useState("");
   const [migrationPassword, setMigrationPassword] = useState("");
   const [migrationCode, setMigrationCode] = useState("");
@@ -71,6 +72,9 @@ export default function OrdersScreen() {
         const result = await register(email.trim(), password, fullName.trim() || undefined);
         setOtp(result.devOtp ?? "");
         setAuthMode("verify");
+      } else if (authMode === "forgot") {
+        await forgotPassword(email.trim());
+        setErr("If that account exists, password reset instructions will be sent.");
       } else if (authMode === "verify") {
         await verifyEmailOtp(email.trim(), otp.trim());
         setOtp("");
@@ -133,7 +137,7 @@ export default function OrdersScreen() {
               <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
             )}
             <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
-            {authMode !== "verify" ? (
+            {authMode !== "verify" && authMode !== "forgot" ? (
               <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} style={styles.input} />
             ) : (
               <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
@@ -141,9 +145,16 @@ export default function OrdersScreen() {
             <Pressable onPress={handleAuth} style={styles.btn}>
               <Text style={styles.btnText}>{authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : "Login"}</Text>
             </Pressable>
-            <Pressable onPress={() => setAuthMode(authMode === "login" ? "register" : "login")}>
-              <Text style={styles.linkText}>{authMode === "login" ? "Create an account" : "Already registered? Login"}</Text>
-            </Pressable>
+            <View style={{ flexDirection: "row", gap: 16 }}>
+              {authMode === "login" ? (
+                <>
+                  <Pressable onPress={() => setAuthMode("register")}><Text style={styles.linkText}>Create an account</Text></Pressable>
+                  <Pressable onPress={() => setAuthMode("forgot")}><Text style={styles.linkText}>Forgot password?</Text></Pressable>
+                </>
+              ) : (
+                <Pressable onPress={() => setAuthMode("login")}><Text style={styles.linkText}>Back to login</Text></Pressable>
+              )}
+            </View>
             {err && <Text style={styles.err}>{err}</Text>}
           </View>
         ) : orders.length === 0 ? (
