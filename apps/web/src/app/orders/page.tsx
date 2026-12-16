@@ -30,8 +30,8 @@ export default function OrdersPage() {
     cancelOrder,
     reorder,
     refreshOrders,
-    requestOtp,
-    verifyOtp,
+    legacyRequestPhoneOtp,
+    legacyVerifyPhoneOtp,
   } = useOmino();
 
   const [phone, setPhone] = useState("");
@@ -66,7 +66,7 @@ export default function OrdersPage() {
     setBusy(true);
     setErr(null);
     try {
-      await requestOtp(phone.trim());
+      await legacyRequestPhoneOtp(phone.trim());
       setOtpSent(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to send OTP");
@@ -80,7 +80,7 @@ export default function OrdersPage() {
     setBusy(true);
     setErr(null);
     try {
-      await verifyOtp(phone.trim(), otp.trim());
+      await legacyVerifyPhoneOtp(phone.trim(), otp.trim());
       setOtpSent(false);
       setOtp("");
     } catch (e) {
