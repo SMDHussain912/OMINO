@@ -127,8 +127,8 @@ export default function RiderApp() {
         {!token ? (
           <View style={styles.panel}>
             <Text style={styles.heading}>Rider sign in</Text>
-            <TextInput value={phone} onChangeText={v => setPhone(v.replace(/\\D/g, "").slice(0, 10))} keyboardType="phone-pad" placeholder="10-digit mobile number" placeholderTextColor="#8b95a5" style={styles.input} />
-            {otpRequested && <TextInput value={otp} onChangeText={v => setOtp(v.replace(/\\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="6-digit OTP" placeholderTextColor="#8b95a5" style={styles.input} />}
+            <TextInput value={phone} onChangeText={v => setPhone(v.replace(/\D/g, "").slice(0, 10))} keyboardType="phone-pad" placeholder="10-digit mobile number" placeholderTextColor="#8b95a5" style={styles.input} />
+            {otpRequested && <TextInput value={otp} onChangeText={v => setOtp(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="6-digit OTP" placeholderTextColor="#8b95a5" style={styles.input} />}
             <Pressable disabled={busy || phone.length !== 10 || (otpRequested && otp.length !== 6)} onPress={otpRequested ? verifyOtp : requestOtp} style={styles.primary}>
               {busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>{otpRequested ? "Verify OTP" : "Send OTP"}</Text>}
             </Pressable>
