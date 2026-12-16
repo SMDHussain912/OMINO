@@ -452,7 +452,7 @@ export default function AdminApp() {
   }
 
   async function saveProduct(product: AdminProduct) {
-    if (!token) return;
+    if (!token || savingProduct === product.id) return;
     const stockText = stockDrafts[product.id] ?? String(product.stock);
     const priceText = priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2));
     const mrpText = mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2));
@@ -671,11 +671,11 @@ export default function AdminApp() {
                     <View style={styles.productFields}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>Selling price (₹)</Text>
-                        <TextInput value={priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2))} onChangeText={value => setPriceDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" style={styles.smallInput} />
+                        <TextInput value={priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setPriceDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\\..*)\\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>MRP (₹)</Text>
-                        <TextInput value={mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2))} onChangeText={value => setMrpDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" style={styles.smallInput} />
+                        <TextInput value={mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setMrpDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\\..*)\\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>Available stock</Text>
@@ -683,10 +683,10 @@ export default function AdminApp() {
                       </View>
                     </View>
                     <View style={styles.actionRow}>
-                      <Pressable onPress={() => saveProduct({ ...product, isBestseller: !(product.isBestseller ?? false) })} style={[styles.filter, product.isBestseller && styles.filterActive]}><Text style={[styles.filterText, product.isBestseller && styles.filterTextActive]}>Bestseller {product.isBestseller ? "✓" : ""}</Text></Pressable>
-                      <Pressable onPress={() => saveProduct({ ...product, isDeal: !(product.isDeal ?? false) })} style={[styles.filter, product.isDeal && styles.filterActive]}><Text style={[styles.filterText, product.isDeal && styles.filterTextActive]}>Deal {product.isDeal ? "✓" : ""}</Text></Pressable>
+                      <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct({ ...product, isBestseller: !(product.isBestseller ?? false) })} style={[styles.filter, product.isBestseller && styles.filterActive, savingProduct === product.id && { opacity: 0.5 }]}><Text style={[styles.filterText, product.isBestseller && styles.filterTextActive]}>Bestseller {product.isBestseller ? "✓" : ""}</Text></Pressable>
+                      <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct({ ...product, isDeal: !(product.isDeal ?? false) })} style={[styles.filter, product.isDeal && styles.filterActive, savingProduct === product.id && { opacity: 0.5 }]}><Text style={[styles.filterText, product.isDeal && styles.filterTextActive]}>Deal {product.isDeal ? "✓" : ""}</Text></Pressable>
                     </View>
-                    <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct(product)} style={styles.action}>
+                    <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct(product)} style={[styles.action, savingProduct === product.id && { opacity: 0.5 }]}>
                       <Text style={styles.actionText}>{savingProduct === product.id ? "Saving..." : "Save changes"}</Text>
                     </Pressable>
                   </View>
