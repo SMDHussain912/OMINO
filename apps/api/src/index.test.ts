@@ -411,7 +411,7 @@ describe("OMINO API endpoints", () => {
         Authorization: `Bearer ${session.token}`,
         "X-Cart-Id": session.cart.id,
       },
-      body: JSON.stringify({ productId: product.id, quantity: 1 }),
+      body: JSON.stringify({ productId: product.id, quantity: initialProductStock }),
     });
     assert.equal(cartRes.status, 200);
 
@@ -422,17 +422,29 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(topupRes.status, 410);
 
-    const orderRes = await app.request("/orders", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.token}`,
-        "X-Cart-Id": session.cart.id,
-      },
-      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
-    });
-    assert.equal(orderRes.status, 200);
-    const { order } = (await orderRes.json()) as {
+    const checkoutHeaders = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.token}`,
+      "X-Cart-Id": session.cart.id,
+    };
+    // Two simultaneous checkout submissions for the same full-stock cart
+    // must never create two orders or drive inventory below zero.
+    const checkoutResponses = await Promise.all([
+      app.request("/orders", {
+        method: "POST",
+        headers: checkoutHeaders,
+        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+      }),
+      app.request("/orders", {
+        method: "POST",
+        headers: checkoutHeaders,
+        body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
+      }),
+    ]);
+    const successfulCheckouts = checkoutResponses.filter((response) => response.status === 200);
+    assert.equal(successfulCheckouts.length, 1);
+    assert.ok(checkoutResponses.every((response) => [200, 400, 409].includes(response.status)));
+    const { order } = (await successfulCheckouts[0]!.json()) as {
       order: {
         id: string;
         paymentStatus: string;
@@ -443,6 +455,10 @@ describe("OMINO API endpoints", () => {
         };
       };
     };
+    const soldOutProduct = await app.request(`/products/${product.id}`);
+    assert.equal(soldOutProduct.status, 200);
+    const soldOutData = await soldOutProduct.json() as { product: { stock: number } };
+    assert.equal(soldOutData.product.stock, 0);
     assert.ok(order.id);
     assert.equal(order.paymentStatus, "pending");
     assert.ok(order.tracking);
