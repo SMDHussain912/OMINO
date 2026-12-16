@@ -301,3 +301,14 @@ html.omino-dark main .omino-glass-panel {
 html.omino-dark main .omino-skeleton {
   background: #243240;
 }
+
+
+/* Preserve readable foreground on the white Hot Food CTA in dark mode. */
+html.omino-dark main .omino-hero-light-button,
+html.omino-dark main .omino-hero-light-button:hover {
+  background-color: #ffffff !important;
+  color: #14181f !important;
+}
+html.omino-dark main .omino-hero-light-button svg {
+  color: #14181f !important;
+}
