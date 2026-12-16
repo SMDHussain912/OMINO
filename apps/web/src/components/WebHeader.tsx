@@ -126,8 +126,8 @@ export function WebHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#EEEEEE] bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-3 py-2.5 sm:px-4 md:flex-row md:items-center md:gap-4 md:py-3">
-        <div className="flex items-center justify-between gap-3 md:justify-start">
+      <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-3 py-2.5 sm:px-4 xl:flex-row xl:items-center xl:gap-4 xl:py-3">
+        <div className="flex items-center justify-between gap-3 xl:justify-start">
           <div className="flex items-center gap-3">
             {onResetHome ? (
               <button
@@ -160,7 +160,7 @@ export function WebHeader({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 md:hidden">
+          <div className="flex items-center gap-1.5 xl:hidden">
             <button
               type="button"
               onClick={toggleDarkMode}
@@ -181,7 +181,7 @@ export function WebHeader({
 
         <form
           onSubmit={handleSearchSubmit}
-          className="relative w-full md:min-w-[240px] md:flex-1"
+          className="relative w-full xl:min-w-[240px] xl:flex-1"
         >
           <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-zinc-400">
             🔍
@@ -269,7 +269,7 @@ export function WebHeader({
           )}
         </form>
 
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden items-center gap-2 xl:flex">
           <Link
             href="/request"
             className="inline-flex items-center gap-1 rounded-xl bg-[#F8CB46] px-3 py-2 text-xs font-black text-[#14181F] transition hover:brightness-95"
