@@ -492,6 +492,7 @@ export default function AdminPage() {
   }
 
   const prevOrderCountRef = useRef<number | null>(null);
+  const ordersRequestRef = useRef(0);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -528,28 +529,52 @@ export default function AdminPage() {
     [adminToken],
   );
 
-  const loadOrders = useCallback(async (page: number) => {
+  const loadOrders = useCallback(async (requestedPage: number) => {
+    const requestId = ++ordersRequestRef.current;
+    const safeRequestedPage = Math.max(0, Math.floor(requestedPage));
     setOrdersLoading(true);
     try {
-      const offset = page * ordersPerPage;
-      const result = await adminFetch<{ orders: AdminOrder[]; total: number; limit: number; offset: number }>(`/admin/orders?limit=${ordersPerPage}&offset=${offset}`);
-      if (result.orders.length === 0 && result.total > 0 && page > 0) {
-        setOrderPage(Math.max(0, Math.ceil(result.total / ordersPerPage) - 1));
-        return;
+      let page = safeRequestedPage;
+      let result = await adminFetch<{ orders: AdminOrder[]; total: number; limit: number; offset: number }>(
+        `/admin/orders?limit=${ordersPerPage}&offset=${page * ordersPerPage}`,
+      );
+      if (requestId !== ordersRequestRef.current) return;
+
+      // If orders were deleted while an admin was viewing the last page, load
+      // the new last page immediately instead of leaving an empty page visible.
+      const lastPage = Math.max(0, Math.ceil(result.total / ordersPerPage) - 1);
+      if (page > lastPage) {
+        page = lastPage;
+        result = await adminFetch<{ orders: AdminOrder[]; total: number; limit: number; offset: number }>(
+          `/admin/orders?limit=${ordersPerPage}&offset=${page * ordersPerPage}`,
+        );
+        if (requestId !== ordersRequestRef.current) return;
       }
+
       if (prevOrderCountRef.current !== null && result.total > prevOrderCountRef.current) {
         playChime("order");
-        notifyBrowser("New OMINO Order!", page === 0 && result.orders[0] ? `Order #${result.orders[0].id.slice(0, 8)} just arrived.` : "A new order just arrived.");
+        notifyBrowser(
+          "New OMINO Order!",
+          page === 0 && result.orders[0]
+            ? `Order #${result.orders[0].id.slice(0, 8)} just arrived.`
+            : "A new order just arrived.",
+        );
       }
       prevOrderCountRef.current = result.total;
       setOrders(result.orders);
       setOrderTotal(result.total);
       setOrderPage(page);
-      setData((previous) => previous ? { ...previous, stats: { ...previous.stats, totalOrders: result.total } } : previous);
+      setData((previous) =>
+        previous
+          ? { ...previous, stats: { ...previous.stats, totalOrders: result.total } }
+          : previous,
+      );
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Could not load orders");
+      if (requestId === ordersRequestRef.current) {
+        notify(err instanceof Error ? err.message : "Could not load orders");
+      }
     } finally {
-      setOrdersLoading(false);
+      if (requestId === ordersRequestRef.current) setOrdersLoading(false);
     }
   }, [adminFetch, notify]);
 
