@@ -399,6 +399,17 @@ describe("OMINO API endpoints", () => {
       assert.equal(createProdRes.status, 200);
       product = ((await createProdRes.json()) as { product: { id: string } }).product;
     }
+    // Give the race test a small, deterministic stock level.
+    const raceStockSetup = await app.request(`/admin/products/${product.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": "omino-admin-2026",
+      },
+      body: JSON.stringify({ stock: 2 }),
+    });
+    assert.equal(raceStockSetup.status, 200);
+
     const initialProductRes = await app.request(`/products/${product.id}`);
     assert.equal(initialProductRes.status, 200);
     const initialProductData = (await initialProductRes.json()) as { product: { stock: number } };
@@ -411,7 +422,7 @@ describe("OMINO API endpoints", () => {
         Authorization: `Bearer ${session.token}`,
         "X-Cart-Id": session.cart.id,
       },
-      body: JSON.stringify({ productId: product.id, quantity: initialProductStock }),
+      body: JSON.stringify({ productId: product.id, quantity: 2 }),
     });
     assert.equal(cartRes.status, 200);
 
