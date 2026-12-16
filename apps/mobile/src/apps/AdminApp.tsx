@@ -33,7 +33,7 @@ type Overview = {
 };
 type AdminCoupon = { id: string; code: string; label: string; description: string; discountType: "flat" | "percent" | "free_delivery"; discountValue: number; maxDiscountPaise: number; minOrderPaise: number; isActive: boolean; };
 type AdminBanner = { id: string; title: string; subtitle: string; tint: string; emoji: string; sortOrder: number };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support" | "banners";
+type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support" | "banners" | "announcements";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -69,6 +69,8 @@ export default function AdminApp() {
   const [bannerEmoji, setBannerEmoji] = useState("🧺");
   const [bannerTint, setBannerTint] = useState("#1f4d3a");
   const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
+  const [announcementTitle, setAnnouncementTitle] = useState("");
+  const [announcementBody, setAnnouncementBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -94,6 +96,34 @@ export default function AdminApp() {
     if (!response.ok) throw new Error(data.error ?? "Unable to load coupons");
     setCoupons((data.coupons ?? []) as AdminCoupon[]);
   }, []);
+
+  async function sendAnnouncement() {
+    if (!token) return;
+    const title = announcementTitle.trim();
+    const body = announcementBody.trim();
+    if (title.length < 2 || title.length > 80 || body.length < 2 || body.length > 240) {
+      setError("Announcement title must be 2–80 characters and message 2–240 characters.");
+      return;
+    }
+    Alert.alert("Send announcement to all customers?", "This creates an in-app notification for every OMINO customer. This action cannot be recalled.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Send to everyone", style: "destructive", onPress: () => { void (async () => {
+        setBusy(true); setError("");
+        try {
+          const response = await fetch(API_URL + "/admin/notifications", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+            body: JSON.stringify({ title, body }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Unable to send announcement");
+          setAnnouncementTitle(""); setAnnouncementBody("");
+          Alert.alert("Announcement sent", "The in-app announcement was saved for all customers.");
+        } catch (e) { setError(e instanceof Error ? e.message : "Announcement failed"); }
+        finally { setBusy(false); }
+      })(); } },
+    ]);
+  }
 
   async function saveBanner() {
     if (!token) return;
@@ -386,6 +416,7 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
               <Pressable onPress={() => openTab("support")} style={[styles.tab, activeTab === "support" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "support" && styles.tabTextActive]}>Support</Text></Pressable>
               <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
+              <Pressable onPress={() => openTab("announcements")} style={[styles.tab, activeTab === "announcements" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "announcements" && styles.tabTextActive]}>Announcements</Text></Pressable>
             </View>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
@@ -542,6 +573,22 @@ export default function AdminApp() {
                   </View>
                 ))}
                 {!overview?.banners?.length && !busy && <Text style={styles.muted}>No homepage banners created yet.</Text>}
+              </>
+            ) : activeTab === "announcements" ? (
+              <>
+                <Text style={styles.sectionHint}>Send an in-app announcement to every OMINO customer. Sending is immediate and cannot be undone.</Text>
+                <View style={styles.panel}>
+                  <Text style={styles.orderTitle}>New customer announcement</Text>
+                  <TextInput value={announcementTitle} onChangeText={setAnnouncementTitle} placeholder="Announcement title" placeholderTextColor="#8b95a5" style={styles.input} maxLength={80} />
+                  <Text style={styles.muted}>{announcementTitle.length}/80 characters</Text>
+                  <TextInput value={announcementBody} onChangeText={setAnnouncementBody} placeholder="Write your message to customers..." placeholderTextColor="#8b95a5" style={[styles.input, { minHeight: 120, textAlignVertical: "top" }]} multiline maxLength={240} />
+                  <Text style={styles.muted}>{announcementBody.length}/240 characters</Text>
+                  <View style={styles.bannerPreview}>
+                    <Text style={styles.bannerEmoji}>📣</Text>
+                    <View style={{ flex: 1 }}><Text style={styles.bannerTitle}>{announcementTitle || "Announcement preview"}</Text><Text style={styles.bannerSubtitle}>{announcementBody || "Your message will appear in customer notifications."}</Text></View>
+                  </View>
+                  <Pressable disabled={busy || announcementTitle.trim().length < 2 || announcementBody.trim().length < 2} onPress={sendAnnouncement} style={styles.primary}><Text style={styles.primaryText}>Review & send to all customers</Text></Pressable>
+                </View>
               </>
             ) : activeTab === "support" ? (
               <>
