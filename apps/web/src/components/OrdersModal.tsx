@@ -28,6 +28,8 @@ export function OrdersModal({
     register,
     verifyEmailOtp,
     login,
+    requestLegacyEmailMigration,
+    verifyLegacyEmailMigration,
   } = useOmino();
 
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -42,6 +44,12 @@ export function OrdersModal({
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register" | "verify">("login");
+  const [migrationEmail, setMigrationEmail] = useState("");
+  const [migrationPassword, setMigrationPassword] = useState("");
+  const [migrationCode, setMigrationCode] = useState("");
+  const [migrationSent, setMigrationSent] = useState(false);
+  const [migrationBusy, setMigrationBusy] = useState(false);
+  const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -135,6 +143,34 @@ export function OrdersModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-6">
+          {user && !user.email && (
+            <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <h3 className="text-sm font-bold text-zinc-900">Secure your existing account</h3>
+              <p className="mt-1 text-xs text-zinc-600">Verify an email and set a password. Your existing orders, wallet and addresses stay on this same account.</p>
+              <form className="mt-3 space-y-2" onSubmit={async (e) => {
+                e.preventDefault(); setMigrationBusy(true); setErr(null);
+                try {
+                  if (!migrationSent) {
+                    const result = await requestLegacyEmailMigration(migrationEmail.trim());
+                    setMigrationDevOtp(result.devOtp ?? ""); setMigrationSent(true);
+                  } else {
+                    await verifyLegacyEmailMigration(migrationEmail.trim(), migrationCode.trim(), migrationPassword);
+                    setMigrationSent(false);
+                  }
+                } catch (error) { setErr(error instanceof Error ? error.message : "Account migration failed"); }
+                finally { setMigrationBusy(false); }
+              }}>
+                <input type="email" required value={migrationEmail} onChange={(e) => setMigrationEmail(e.target.value)} placeholder="New email address" className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                {migrationSent && <>
+                  <input inputMode="numeric" maxLength={6} required value={migrationCode} onChange={(e) => setMigrationCode(e.target.value.replace(/\\D/g, ""))} placeholder="6-digit email code" className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                  <input type="password" minLength={10} required value={migrationPassword} onChange={(e) => setMigrationPassword(e.target.value)} placeholder="New password (10+ characters)" className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                  {migrationDevOtp && <p className="text-xs text-amber-800">Development OTP: {migrationDevOtp}</p>}
+                </>}
+                <button disabled={migrationBusy || !migrationEmail.trim() || (migrationSent && (migrationCode.length !== 6 || migrationPassword.length < 10))} className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{migrationBusy ? "Please wait..." : migrationSent ? "Verify and migrate account" : "Send verification code"}</button>
+              </form>
+            </div>
+          )}
+
           {!user ? (
             <div className="space-y-4">
               <p className="text-sm text-zinc-600">
