@@ -25,14 +25,26 @@ export default function RiderPanelPage() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const lastChatMessageIdRef = useRef<string | null>(null);
+  const applyChatMessages = (messages: CustomRequestMessage[]) => {
+    const latest = messages[messages.length - 1];
+    if (lastChatMessageIdRef.current && latest && latest.id !== lastChatMessageIdRef.current && latest.senderRole === "customer") {
+      notify("New message from customer");
+    }
+    if (latest) lastChatMessageIdRef.current = latest.id;
+    setChatMessages(messages);
+  };
   const openChat = (request: CustomRequest) => {
     setChatMessages([]);
+    lastChatMessageIdRef.current = null;
     setChatDraft("");
     setChatRequest(request);
   };
   const closeChat = () => {
     setChatRequest(null);
     setChatMessages([]);
+    lastChatMessageIdRef.current = null;
     setChatDraft("");
   };
   const [riderTab, setRiderTab] = useState<"orders" | "requests">("orders");
@@ -113,6 +125,10 @@ export default function RiderPanelPage() {
   }, [savedToken, online, loadOrders]);
 
   useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages]);
+
+  useEffect(() => {
     if (!savedToken || !chatRequest) return;
     const loadMessages = async () => {
       try {
@@ -120,7 +136,7 @@ export default function RiderPanelPage() {
           headers: { Authorization: `Bearer ${savedToken}` },
         });
         const json = await response.json().catch(() => ({}));
-        if (response.ok) setChatMessages(json.messages ?? []);
+        if (response.ok) applyChatMessages(json.messages ?? []);
       } catch { /* retry on next poll */ }
     };
     void loadMessages();
@@ -146,7 +162,7 @@ export default function RiderPanelPage() {
         headers: { Authorization: `Bearer ${savedToken}` },
       });
       const data = await latest.json().catch(() => ({}));
-      if (latest.ok) setChatMessages(data.messages ?? []);
+      if (latest.ok) applyChatMessages(data.messages ?? []);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not send message");
     } finally {
@@ -653,6 +669,7 @@ export default function RiderPanelPage() {
                 chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
                   <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</p>
                 </div>)}
+              <div ref={chatEndRef} />
             </div>
             <form onSubmit={sendChatMessage} className="flex gap-2 border-t border-[#E8E5F2] p-3">
               <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message customer…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CustomRequest, CustomRequestMessage, NearbyRiderMatch } from "@omino/shared";
 import { CartDrawer } from "@/components/CartDrawer";
 import { MobileBottomBar } from "@/components/MobileBottomBar";
@@ -62,9 +62,21 @@ export default function RequestAnythingPage() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const lastChatMessageIdRef = useRef<string | null>(null);
+
+  const applyChatMessages = (messages: CustomRequestMessage[]) => {
+    const latest = messages[messages.length - 1];
+    if (lastChatMessageIdRef.current && latest && latest.id !== lastChatMessageIdRef.current && latest.senderRole === "rider") {
+      setSuccessMsg("New message from your rider");
+    }
+    if (latest) lastChatMessageIdRef.current = latest.id;
+    setChatMessages(messages);
+  };
 
   const openChat = (request: CustomRequest) => {
     setChatMessages([]);
+    lastChatMessageIdRef.current = null;
     setChatDraft("");
     setChatRequest(request);
   };
@@ -72,6 +84,7 @@ export default function RequestAnythingPage() {
   const closeChat = () => {
     setChatRequest(null);
     setChatMessages([]);
+    lastChatMessageIdRef.current = null;
     setChatDraft("");
   };
 
@@ -99,11 +112,15 @@ export default function RequestAnythingPage() {
   }, [loadRequests]);
 
   useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages]);
+
+  useEffect(() => {
     if (!chatRequest) return;
     const loadMessages = async () => {
       try {
         const result = await api.customRequestMessages(chatRequest.id);
-        setChatMessages(result.messages);
+        applyChatMessages(result.messages);
       } catch {
         // Keep the last messages visible if a temporary refresh fails.
       }
@@ -123,7 +140,7 @@ export default function RequestAnythingPage() {
       await api.sendCustomRequestMessage(chatRequest.id, message);
       setChatDraft("");
       const result = await api.customRequestMessages(chatRequest.id);
-      setChatMessages(result.messages);
+      applyChatMessages(result.messages);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send message");
     } finally {
@@ -496,6 +513,7 @@ export default function RequestAnythingPage() {
                 chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "customer" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
                   <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</p>
                 </div>)}
+              <div ref={chatEndRef} />
             </div>
             <form onSubmit={sendChatMessage} className="flex gap-2 border-t border-[#E8E5F2] p-3">
               <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message your rider…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" />
