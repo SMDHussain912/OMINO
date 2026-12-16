@@ -20,7 +20,8 @@ export default function RiderPanelPage() {
   const [gpsActive, setGpsActive] = useState(false);
   const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [customRequests, setCustomRequests] = useState<CustomRequest[]>([]);\n  const [chatRequest, setChatRequest] = useState<CustomRequest | null>(null);\n  const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);\n  const [chatDraft, setChatDraft] = useState("");\n  const [chatSending, setChatSending] = useState(false);
+  const [customRequests, setCustomRequests] = useState<CustomRequest[]>([]);
+  const [chatRequest, setChatRequest] = useState<CustomRequest | null>(null);\n  const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);\n  const [chatDraft, setChatDraft] = useState("");\n  const [chatSending, setChatSending] = useState(false);
   const [riderTab, setRiderTab] = useState<"orders" | "requests">("orders");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
