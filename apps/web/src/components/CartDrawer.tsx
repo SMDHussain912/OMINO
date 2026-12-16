@@ -203,9 +203,6 @@ export function CartDrawer({
       } else if (authMode === "forgot") {
         await forgotPassword(email.trim());
         setAuthError("If that account exists, password reset instructions will be sent.");
-      } else if (authMode === "forgot") {
-        await forgotPassword(email.trim());
-        setErr("If that account exists, password reset instructions will be sent.");
       } else if (authMode === "verify") {
         await verifyEmailOtp(email.trim(), otp.trim());
         setOtp("");
