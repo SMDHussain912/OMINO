@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { API_URL } from "@/lib/api";
+import { API_URL, mobileStorage } from "@/lib/api";
 
 type RiderOrder = {
   id: string; status: string; paymentMethod: string; paymentStatus?: string;
@@ -29,6 +29,7 @@ export default function RiderApp() {
   const [online, setOnline] = useState(true);
   const [otpRequested, setOtpRequested] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
   const [error, setError] = useState("");
   const [gpsStatus, setGpsStatus] = useState("Waiting for an active delivery");
   const [lastLocationAt, setLastLocationAt] = useState<string | null>(null);
@@ -46,6 +47,22 @@ export default function RiderApp() {
       setRequests(requestData.requests ?? []);
     }
   }, []);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        await mobileStorage.initialize();
+        const saved = mobileStorage.getToken();
+        if (saved) {
+          try { await refreshWorkspace(saved); if (active) { setToken(saved); setRiderName(mobileStorage.getRiderName() ?? "Rider"); } }
+          catch { await mobileStorage.setToken(null); await mobileStorage.setRiderName(null); }
+        }
+      } catch (e) { if (active) setError(e instanceof Error ? e.message : "Unable to restore secure session"); }
+      finally { if (active) setAuthReady(true); }
+    })();
+    return () => { active = false; };
+  }, [refreshWorkspace]);
+
 
   useEffect(() => {
     if (token) refreshWorkspace(token).catch(e => setError(e instanceof Error ? e.message : "Unable to refresh workspace"));
@@ -75,6 +92,9 @@ export default function RiderApp() {
       const response = await fetch(`${API_URL}/rider/auth/verify-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone, code: otp }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "OTP verification failed");
+      await refreshWorkspace(data.token);
+      await mobileStorage.setToken(data.token);
+      await mobileStorage.setRiderName(data.rider?.name ?? "Rider");
       setToken(data.token); setRiderName(data.rider?.name ?? "Rider");
     } catch (e) { setError(e instanceof Error ? e.message : "Sign in failed"); }
     finally { setBusy(false); }
@@ -117,6 +137,8 @@ export default function RiderApp() {
 
   async function signOut() {
     if (token) await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+    await mobileStorage.setToken(null);
+    await mobileStorage.setRiderName(null);
     setToken(null); setOrders([]); setRequests([]); setOtp(""); setOtpRequested(false); setRiderName("");
   }
 
@@ -213,7 +235,7 @@ export default function RiderApp() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>OMINO <Text style={styles.accent}>RIDER</Text></Text>
         <Text style={styles.sub}>ArcOrganization · Delivery partner</Text>
-        {!token ? (
+        {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#b6f36b" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
           <View style={styles.panel}>
             <Text style={styles.heading}>Rider sign in</Text>
             <TextInput value={phone} onChangeText={v => setPhone(v.replace(/\D/g, "").slice(0, 10))} keyboardType="phone-pad" placeholder="10-digit mobile number" placeholderTextColor="#8b95a5" style={styles.input} />

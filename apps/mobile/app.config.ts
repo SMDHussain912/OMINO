@@ -18,6 +18,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: variant.name,
     slug: variant.slug,
     scheme: variant.scheme,
+    plugins: [...(config.plugins ?? []), ["expo-secure-store", { configureAndroidBackup: true }]],
     version: process.env.OMINO_APP_VERSION ?? config.version ?? "1.0.0",
     android: {
       ...config.android,
