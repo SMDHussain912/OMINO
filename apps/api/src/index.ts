@@ -22,8 +22,12 @@ import {
   calculateBill,
   cartItemInputSchema,
   customRequestInputSchema,
-  otpRequestSchema,
-  otpVerifySchema,
+  registerSchema,
+  emailOtpRequestSchema,
+  emailOtpVerifySchema,
+  loginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
   pincodeSchema,
   placeOrderSchema,
   productReviewInputSchema,
@@ -54,6 +58,8 @@ import {
   orderItems,
   orders,
   otpChallenges,
+  emailChallenges,
+  passwordResetTokens,
   productReviews,
   products,
   riders,
@@ -78,8 +84,8 @@ import {
   searchProducts,
 } from "./lib/catalog";
 import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
-import { hashValue, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
-import { dispatchOtp } from "./lib/messaging";
+import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
+import { sendVerificationOtp, sendPasswordReset } from "./lib/email";
 import {
   createRazorpayRefund,
   fetchRazorpayPayment,
@@ -205,7 +211,7 @@ app.use("*", async (c, next) => {
     const [session] = await db
       .select({
         userId: users.id,
-        phone: users.phone,
+        phone: users.phone,\n        email: users.email,
         name: users.name,
         walletBalancePaise: users.walletBalancePaise,
         hasOminoPass: users.hasOminoPass,
@@ -217,7 +223,7 @@ app.use("*", async (c, next) => {
     if (session) {
       user = {
         id: session.userId,
-        phone: session.phone,
+        phone: session.phone ?? "",\n        email: session.email,
         name: session.name,
         walletBalancePaise: session.walletBalancePaise,
         hasOminoPass: session.hasOminoPass,
@@ -383,34 +389,152 @@ app.onError((error, c) => {
 
 app.get("/health", (c) => c.json({ ok: true }));
 
-app.post("/auth/otp/request", async (c) => {
+app.post("/auth/register", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`otp-req:${ip}`, 6, 60_000);
-  const body = otpRequestSchema.parse(await c.req.json());
-  const normalizedPhone = normalizeIndianPhone(body.phone);
-  checkRateLimit(`otp-req-phone:${normalizedPhone}`, 3, 15 * 60_000);
+  checkRateLimit(`auth-register:${ip}`, 5, 60_000);
+  const body = registerSchema.parse(await c.req.json());
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
+  if (existing) return c.json({ error: "An account with this email already exists" }, 409);
+
+  const passwordHashValue = hashPassword(body.password);
+  await db.insert(users).values({
+    email: body.email,
+    passwordHash: passwordHashValue,
+    name: body.name ?? null,
+    phone: null,
+  });
   const code = randomOtp();
-  await db.insert(otpChallenges).values({
-    phone: normalizedPhone,
+  await db.insert(emailChallenges).values({
+    email: body.email,
     codeHash: hashValue(code),
     expiresAt: new Date(Date.now() + 5 * 60_000),
   });
-  const dispatch = await dispatchOtp(body.phone, code);
-  if (!dispatch.delivered && process.env.NODE_ENV === "production") {
-    return c.json(
-      { error: "WhatsApp OTP delivery failed. Configure the WhatsApp Cloud API or Twilio WhatsApp credentials." },
-      503,
-    );
+  try {
+    await sendVerificationOtp(body.email, code);
+  } catch {
+    await db.delete(users).where(eq(users.email, body.email));
+    return c.json({ error: "Email delivery is temporarily unavailable. Please try again later." }, 503);
   }
-  if (process.env.NODE_ENV !== "production") {
-    console.log(`[omino otp:${dispatch.channel}] ${body.phone} -> ${code}`);
+  const payload: { ok: boolean; devOtp?: string } = { ok: true };
+  if (process.env.NODE_ENV !== "production") payload.devOtp = code;
+  return c.json(payload, 201);
+});
+
+app.post("/auth/email/otp/request", async (c) => {
+  const body = emailOtpRequestSchema.parse(await c.req.json());
+  checkRateLimit(`email-otp:${body.email}`, 3, 15 * 60_000);
+  const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
+  if (!user || user.emailVerifiedAt) return c.json({ ok: true });
+  const code = randomOtp();
+  await db.insert(emailChallenges).values({
+    email: body.email,
+    codeHash: hashValue(code),
+    expiresAt: new Date(Date.now() + 5 * 60_000),
+  });
+  try {
+    await sendVerificationOtp(body.email, code);
+  } catch {
+    return c.json({ error: "Email delivery is temporarily unavailable" }, 503);
   }
-  const payload: { ok: boolean; channel: string; devOtp?: string } = {
-    ok: true,
-    channel: dispatch.channel,
-  };
-  if (process.env.NODE_ENV === "test") payload.devOtp = code;
-  return c.json(payload);
+  return c.json({ ok: true, ...(process.env.NODE_ENV !== "production" ? { devOtp: code } : {}) });
+});
+
+app.post("/auth/email/otp/verify", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`email-verify:${ip}`, 10, 60_000);
+  const body = emailOtpVerifySchema.parse(await c.req.json());
+  const [challenge] = await db.select().from(emailChallenges)
+    .where(and(eq(emailChallenges.email, body.email), eq(emailChallenges.codeHash, hashValue(body.code))))
+    .orderBy(desc(emailChallenges.createdAt)).limit(1);
+  if (!challenge || challenge.consumedAt || challenge.expiresAt.getTime() < Date.now()) {
+    return c.json({ error: "Invalid or expired verification code" }, 401);
+  }
+  const [consumed] = await db.update(emailChallenges).set({ consumedAt: new Date() })
+    .where(and(eq(emailChallenges.id, challenge.id), isNull(emailChallenges.consumedAt)))
+    .returning({ id: emailChallenges.id });
+  if (!consumed) return c.json({ error: "Invalid or expired verification code" }, 401);
+
+  const [user] = await db.update(users).set({ emailVerifiedAt: new Date() })
+    .where(eq(users.email, body.email)).returning();
+  if (!user) return c.json({ error: "Account not found" }, 404);
+  const token = randomToken();
+  await db.insert(sessions).values({
+    userId: user.id,
+    tokenHash: hashValue(token),
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+  });
+  const guestCartId = body.cartId ?? c.get("cartId");
+  const userCartId = await ensureCart(null, user.id);
+  const cart = await mergeCarts(guestCartId, userCartId);
+  return c.json({
+    token,
+    user: { id: user.id, phone: user.phone ?? "", email: user.email, name: user.name,
+      walletBalancePaise: user.walletBalancePaise, hasOminoPass: user.hasOminoPass },
+    cart,
+  });
+});
+
+app.post("/auth/login", async (c) => {
+  const body = loginSchema.parse(await c.req.json());
+  checkRateLimit(`login:${body.email}`, 8, 15 * 60_000);
+  const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
+  if (!user || !user.passwordHash || !user.emailVerifiedAt || !verifyPassword(body.password, user.passwordHash)) {
+    return c.json({ error: "Invalid email or password" }, 401);
+  }
+  const token = randomToken();
+  await db.insert(sessions).values({
+    userId: user.id,
+    tokenHash: hashValue(token),
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+  });
+  const guestCartId = body.cartId ?? c.get("cartId");
+  const userCartId = await ensureCart(null, user.id);
+  const cart = await mergeCarts(guestCartId, userCartId);
+  return c.json({
+    token,
+    user: { id: user.id, phone: user.phone ?? "", email: user.email, name: user.name,
+      walletBalancePaise: user.walletBalancePaise, hasOminoPass: user.hasOminoPass },
+    cart,
+  });
+});
+
+app.post("/auth/password/forgot", async (c) => {
+  const body = forgotPasswordSchema.parse(await c.req.json());
+  checkRateLimit(`password-forgot:${body.email}`, 3, 15 * 60_000);
+  const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
+  if (user?.emailVerifiedAt) {
+    const rawToken = randomToken();
+    await db.insert(passwordResetTokens).values({
+      userId: user.id,
+      tokenHash: hashValue(rawToken),
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+    });
+    const baseUrl = process.env.WEB_APP_URL?.trim();
+    if (baseUrl) {
+      const resetUrl = new URL("/reset-password", baseUrl);
+      resetUrl.searchParams.set("token", rawToken);
+      try { await sendPasswordReset(body.email, resetUrl.toString()); } catch {
+        return c.json({ error: "Password reset email could not be sent" }, 503);
+      }
+    }
+  }
+  return c.json({ ok: true, message: "If the account exists, password reset instructions will be sent." });
+});
+
+app.post("/auth/password/reset", async (c) => {
+  const body = resetPasswordSchema.parse(await c.req.json());
+  const [reset] = await db.select().from(passwordResetTokens)
+    .where(eq(passwordResetTokens.tokenHash, hashValue(body.token))).limit(1);
+  if (!reset || reset.consumedAt || reset.expiresAt.getTime() < Date.now()) {
+    return c.json({ error: "Invalid or expired password reset link" }, 400);
+  }
+  const [consumed] = await db.update(passwordResetTokens).set({ consumedAt: new Date() })
+    .where(and(eq(passwordResetTokens.id, reset.id), isNull(passwordResetTokens.consumedAt)))
+    .returning({ id: passwordResetTokens.id });
+  if (!consumed) return c.json({ error: "Invalid or expired password reset link" }, 400);
+  await db.update(users).set({ passwordHash: hashPassword(body.password) }).where(eq(users.id, reset.userId));
+  await db.delete(sessions).where(eq(sessions.userId, reset.userId));
+  return c.json({ ok: true });
 });
 
 app.get("/payments/config", (c) => c.json({
