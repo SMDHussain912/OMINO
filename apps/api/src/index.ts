@@ -1081,7 +1081,8 @@ app.post("/pass/subscribe", async (c) => {
   return c.json({
     user: {
       id: u.id,
-      phone: u.phone,
+      phone: u.phone ?? "",
+      email: u.email,
       name: u.name,
       walletBalancePaise: u.walletBalancePaise,
       hasOminoPass: u.hasOminoPass,
