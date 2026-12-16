@@ -1003,7 +1003,8 @@ app.post("/auth/otp/verify", async (c) => {
     token,
     user: {
       id: user.id,
-      phone: user.phone,
+      phone: user.phone ?? "",
+      email: user.email,
       name: user.name,
       walletBalancePaise: user.walletBalancePaise,
       hasOminoPass: user.hasOminoPass,
@@ -1037,7 +1038,8 @@ app.patch("/me", async (c) => {
   return c.json({
     user: {
       id: updated.id,
-      phone: updated.phone,
+      phone: updated.phone ?? "",
+      email: updated.email,
       name: updated.name,
       walletBalancePaise: updated.walletBalancePaise,
       hasOminoPass: updated.hasOminoPass,
