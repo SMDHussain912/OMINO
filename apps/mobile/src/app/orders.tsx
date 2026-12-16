@@ -33,6 +33,8 @@ export default function OrdersScreen() {
     register,
     verifyEmailOtp,
     login,
+    requestLegacyEmailMigration,
+    verifyLegacyEmailMigration,
   } = useOmino();
 
   const [email, setEmail] = useState("");
@@ -40,6 +42,12 @@ export default function OrdersScreen() {
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register" | "verify">("login");
+  const [migrationEmail, setMigrationEmail] = useState("");
+  const [migrationPassword, setMigrationPassword] = useState("");
+  const [migrationCode, setMigrationCode] = useState("");
+  const [migrationSent, setMigrationSent] = useState(false);
+  const [migrationBusy, setMigrationBusy] = useState(false);
+  const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
 
@@ -91,6 +99,33 @@ export default function OrdersScreen() {
           )}
         </View>
 
+        {user && !user.email && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Secure your existing account</Text>
+            <Text style={styles.subtitle}>Verify an email and set a password. Your orders, wallet and addresses remain on this same account.</Text>
+            <TextInput value={migrationEmail} onChangeText={setMigrationEmail} autoCapitalize="none" keyboardType="email-address" placeholder="New email address" style={styles.input} />
+            {migrationSent && <>
+              <TextInput value={migrationCode} onChangeText={(v) => setMigrationCode(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
+              <TextInput value={migrationPassword} onChangeText={setMigrationPassword} secureTextEntry placeholder="New password (10+ characters)" style={styles.input} />
+              {!!migrationDevOtp && <Text style={styles.err}>Development OTP: {migrationDevOtp}</Text>}
+            </>}
+            <Pressable disabled={migrationBusy || !migrationEmail.trim() || (migrationSent && (migrationCode.length !== 6 || migrationPassword.length < 10))} style={styles.btn} onPress={async () => {
+              setMigrationBusy(true); setErr(null);
+              try {
+                if (!migrationSent) {
+                  const result = await requestLegacyEmailMigration(migrationEmail.trim());
+                  setMigrationDevOtp(result.devOtp ?? ""); setMigrationSent(true);
+                } else {
+                  await verifyLegacyEmailMigration(migrationEmail.trim(), migrationCode.trim(), migrationPassword);
+                  setMigrationSent(false);
+                }
+              } catch (error) { setErr(error instanceof Error ? error.message : "Account migration failed"); }
+              finally { setMigrationBusy(false); }
+            }}>
+              <Text style={styles.btnText}>{migrationBusy ? "Please wait..." : migrationSent ? "Verify and migrate account" : "Send verification code"}</Text>
+            </Pressable>
+          </View>
+        )}
         {!user ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : "Login to OMINO"}</Text>
