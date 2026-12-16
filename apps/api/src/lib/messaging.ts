@@ -66,7 +66,7 @@ async function sendViaGenericSmsGateway(
 async function sendViaWhatsAppCloud(to: string, code: string): Promise<boolean> {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-  const template = process.env.WHATSAPP_OTP_TEMPLATE ?? "omino_otp";
+  const template = process.env.WHATSAPP_OTP_TEMPLATE?.trim() || "omino_otp";
   if (!phoneId || !accessToken) return false;
 
   const waNumber = to.replace(/\D/g, "");
