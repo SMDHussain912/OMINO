@@ -115,7 +115,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.topYellow}>
+        <View style={styles.brandHeader}>
           <View style={styles.header}>
             <View>
               <Text style={styles.brandSub}>OMINO in</Text>
@@ -260,7 +260,7 @@ export default function HomeScreen() {
           {loading ? (
             <ActivityIndicator
               size="large"
-              color={OminoTheme.green}
+              color={OminoTheme.primary}
               style={{ marginTop: 40 }}
             />
           ) : error ? (
@@ -550,14 +550,14 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: OminoTheme.yellow,
+    backgroundColor: OminoTheme.midnight,
   },
   scrollContent: {
     paddingBottom: 140,
     backgroundColor: OminoTheme.canvas,
   },
-  topYellow: {
-    backgroundColor: OminoTheme.yellow,
+  brandHeader: {
+    backgroundColor: OminoTheme.midnight,
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 16,
@@ -638,7 +638,7 @@ const styles = StyleSheet.create({
   liveOrderTitle: {
     fontSize: 12,
     fontWeight: "800",
-    color: OminoTheme.green,
+    color: OminoTheme.primary,
   },
   liveOrderCta: {
     fontSize: 12,
@@ -850,7 +850,7 @@ const styles = StyleSheet.create({
     color: OminoTheme.ink,
   },
   comboBtn: {
-    backgroundColor: OminoTheme.green,
+    backgroundColor: OminoTheme.primary,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -872,8 +872,8 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   filterChipActive: {
-    borderColor: OminoTheme.green,
-    backgroundColor: OminoTheme.green,
+    borderColor: OminoTheme.primary,
+    backgroundColor: OminoTheme.primary,
   },
   filterChipText: {
     fontSize: 12,
