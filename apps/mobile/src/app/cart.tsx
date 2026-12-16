@@ -64,7 +64,15 @@ export default function CartScreen() {
   }, [pincode]);
 
   useEffect(() => {
-    if (addresses.length > 0 && !selectedAddressId) {
+    if (addresses.length === 0) {
+      if (selectedAddressId) setSelectedAddressId("");
+      return;
+    }
+
+    const selectionStillExists = addresses.some(
+      (address) => address.id === selectedAddressId,
+    );
+    if (!selectionStillExists) {
       setSelectedAddressId(addresses[0].id);
     }
   }, [addresses, selectedAddressId]);
