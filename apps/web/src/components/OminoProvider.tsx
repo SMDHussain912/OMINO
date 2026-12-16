@@ -54,6 +54,8 @@ type OminoContextValue = {
   verifyEmailOtp: (email: string, code: string) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
+  requestLegacyEmailMigration: (email: string) => Promise<{ devOtp?: string }>;
+  verifyLegacyEmailMigration: (email: string, code: string, password: string) => Promise<void>;
   logout: () => void;
   updateProfile: (name: string) => Promise<void>;
   topupWallet: (payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => Promise<void>;
@@ -311,6 +313,15 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     await api.forgotPassword(email);
   }, []);
 
+  const requestLegacyEmailMigration = useCallback(async (email: string) => {
+    return api.requestLegacyEmailMigration(email);
+  }, []);
+
+  const verifyLegacyEmailMigration = useCallback(async (email: string, code: string, password: string) => {
+    const result = await api.verifyLegacyEmailMigration(email, code, password);
+    setUser(result.user);
+  }, []);
+
   const logout = useCallback(() => {
     storage.setToken(null);
     setUser(null);
@@ -504,6 +515,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     verifyEmailOtp,
     login,
     forgotPassword,
+    requestLegacyEmailMigration,
+    verifyLegacyEmailMigration,
     logout,
     updateProfile,
     topupWallet,
