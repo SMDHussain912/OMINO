@@ -94,6 +94,7 @@ jobs:
           writeFileSync(process.env.KEYSTORE_OUTPUT, bytes, { mode: 0o600 });
           NODE
           keytool -list -keystore "$KEYSTORE_OUTPUT" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          export OMINO_KEYSTORE_PATH="$KEYSTORE_OUTPUT"
           echo "OMINO_KEYSTORE_PATH=$KEYSTORE_OUTPUT" >> "$GITHUB_ENV"
           node scripts/prepare-android-release.mjs
 
