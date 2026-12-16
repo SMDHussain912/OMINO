@@ -16,11 +16,11 @@ export const Colors = {
     textSecondary: '#706D83',
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: '#FFFFFF',
+    background: '#17152B',
+    backgroundElement: '#25213F',
+    backgroundSelected: '#39315E',
+    textSecondary: '#C5C0DA',
   },
 } as const;
 
@@ -52,6 +52,11 @@ export const Fonts = Platform.select({
 });
 
 export const OminoTheme = {
+  primary: '#6554D9',
+  primaryStrong: '#5141C5',
+  primarySoft: '#EFEDFF',
+  midnight: '#17152B',
+  // Backward-compatible aliases for screens not yet migrated.
   green: '#6554D9',
   greenDark: '#5141C5',
   greenSoft: '#EFEDFF',
