@@ -401,8 +401,8 @@ export default function RiderPanelPage() {
   return (
     <div className="min-h-screen bg-[#F7F6FC] pb-12 text-[#14181F]">
       <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="rounded-xl bg-[#17152B] px-3 py-1.5 text-sm font-black tracking-tight text-white">
               🛵 OMINO RIDER
             </span>
@@ -446,9 +446,9 @@ export default function RiderPanelPage() {
         </div>
       </header>
 
-      <main className="omino-page-enter mx-auto max-w-3xl space-y-4 px-4 py-5">
-        <div className="grid grid-cols-3 gap-3">
-          <div className="omino-interactive-card rounded-2xl border border-[#E8E5F2] bg-white p-3.5">
+      <main className="omino-page-enter mx-auto max-w-3xl space-y-4 px-3 py-4 sm:px-4 sm:py-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+          <div className="omino-interactive-card min-w-0 rounded-2xl border border-[#E8E5F2] bg-white p-3 sm:p-3.5">
             <div className="text-[10px] font-bold uppercase text-[#706D83]">
               Active Tasks
             </div>
@@ -456,7 +456,7 @@ export default function RiderPanelPage() {
               {activeDeliveries.length}
             </div>
           </div>
-          <div className="rounded-2xl border border-[#E8E5F2] bg-white p-3.5">
+          <div className="min-w-0 rounded-2xl border border-[#E8E5F2] bg-white p-3 sm:p-3.5">
             <div className="text-[10px] font-bold uppercase text-[#706D83]">
               Completed
             </div>
@@ -480,11 +480,11 @@ export default function RiderPanelPage() {
           </div>
         )}
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setRiderTab("orders")}
-            className={`rounded-xl px-4 py-2 text-xs font-extrabold ${
+            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:flex-none sm:px-4 ${
               riderTab === "orders"
                 ? "bg-[#6554D9] text-white"
                 : "border border-[#E8E5F2] bg-white text-[#706D83]"
