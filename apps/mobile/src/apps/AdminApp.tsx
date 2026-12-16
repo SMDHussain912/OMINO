@@ -28,7 +28,8 @@ type Overview = {
   products: AdminProduct[];
   inventoryMovements: InventoryMovement[];
 };
-type AdminTab = "overview" | "orders" | "products" | "riders";
+type AdminCoupon = { id: string; code: string; label: string; description: string; discountType: "flat" | "percent" | "free_delivery"; discountValue: number; maxDiscountPaise: number; minOrderPaise: number; isActive: boolean; };
+type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -51,6 +52,14 @@ export default function AdminApp() {
   const [riderVehicle, setRiderVehicle] = useState("");
   const [riderPincode, setRiderPincode] = useState("");
   const [riderSearch, setRiderSearch] = useState("");
+  const [coupons, setCoupons] = useState<AdminCoupon[]>([]);
+  const [couponCode, setCouponCode] = useState("");
+  const [couponLabel, setCouponLabel] = useState("");
+  const [couponDescription, setCouponDescription] = useState("");
+  const [couponType, setCouponType] = useState<"flat" | "percent" | "free_delivery">("flat");
+  const [couponValue, setCouponValue] = useState("");
+  const [couponMinimum, setCouponMinimum] = useState("0");
+  const [couponMaximum, setCouponMaximum] = useState("50");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -69,6 +78,44 @@ export default function AdminApp() {
     if (!response.ok) throw new Error(data.error ?? "Unable to load orders");
     setAdminOrders((data.orders ?? []) as AdminOrder[]);
   }, []);
+
+  const loadCoupons = useCallback(async (auth: string) => {
+    const response = await fetch(`${API_URL}/admin/coupons`, { headers: { Authorization: `Bearer ${auth}` } });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Unable to load coupons");
+    setCoupons((data.coupons ?? []) as AdminCoupon[]);
+  }, []);
+
+  async function toggleCoupon(coupon: AdminCoupon) {
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/coupons/${coupon.id}`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ isActive: !coupon.isActive }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to update coupon");
+      await loadCoupons(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Coupon update failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function createCoupon() {
+    if (!token) return;
+    const value = couponType === "free_delivery" ? 0 : Number(couponValue);
+    const minimum = Number(couponMinimum);
+    const maximum = Number(couponMaximum);
+    if (!/^[A-Za-z0-9_-]{3,24}$/.test(couponCode.trim()) || couponLabel.trim().length < 2 || couponDescription.trim().length < 2 || !Number.isInteger(value) || value < 0 || (couponType === "percent" && (value < 1 || value > 100)) || !Number.isFinite(minimum) || minimum < 0 || !Number.isFinite(maximum) || maximum < 0) {
+      setError("Check the coupon code, description and discount limits."); return;
+    }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/coupons`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ code: couponCode.trim().toUpperCase(), label: couponLabel.trim(), description: couponDescription.trim(), discountType: couponType, discountValue: couponType === "flat" ? Math.round(value * 100) : value, maxDiscountPaise: Math.round(maximum * 100), minOrderPaise: Math.round(minimum * 100) }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to create coupon");
+      setCouponCode(""); setCouponLabel(""); setCouponDescription(""); setCouponValue("");
+      await loadCoupons(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Coupon creation failed"); }
+    finally { setBusy(false); }
+  }
 
   async function signIn() {
     setBusy(true); setError("");
@@ -91,6 +138,7 @@ export default function AdminApp() {
     try {
       if (activeTab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
       else if (activeTab === "riders") await loadRiders(token);
+      else if (activeTab === "coupons") await loadCoupons(token);
       else await loadOverview(token);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Refresh failed"); }
@@ -104,6 +152,7 @@ export default function AdminApp() {
     try {
       if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
       else if (tab === "riders") await loadRiders(token);
+      else if (tab === "coupons") await loadCoupons(token);
       else await loadOverview(token);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load section");
@@ -242,6 +291,7 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>Orders</Text></Pressable>
               <Pressable onPress={() => openTab("products")} style={[styles.tab, activeTab === "products" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "products" && styles.tabTextActive]}>Products</Text></Pressable>
               <Pressable onPress={() => openTab("riders")} style={[styles.tab, activeTab === "riders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "riders" && styles.tabTextActive]}>Riders</Text></Pressable>
+              <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
             </View>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
@@ -362,6 +412,32 @@ export default function AdminApp() {
                   </View>
                 ))}
                 {!overview?.inventoryMovements?.length && <Text style={styles.muted}>No inventory movements recorded yet.</Text>}
+              </>
+            ) : activeTab === "coupons" ? (
+              <>
+                <Text style={styles.sectionHint}>Create and manage flat, percentage and free-delivery promotions. Flat discounts and limits are entered in rupees.</Text>
+                <View style={styles.panel}>
+                  <Text style={styles.orderTitle}>Create promotion</Text>
+                  <TextInput value={couponCode} onChangeText={setCouponCode} autoCapitalize="characters" placeholder="Coupon code (e.g. WELCOME50)" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <TextInput value={couponLabel} onChangeText={setCouponLabel} placeholder="Promotion title" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <TextInput value={couponDescription} onChangeText={setCouponDescription} placeholder="Customer-facing description" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <View style={styles.actionRow}>
+                    {(["flat", "percent", "free_delivery"] as const).map(type => <Pressable key={type} onPress={() => setCouponType(type)} style={[styles.filter, couponType === type && styles.filterActive]}><Text style={[styles.filterText, couponType === type && styles.filterTextActive]}>{type === "flat" ? "Flat ₹" : type === "percent" ? "Percent %" : "Free delivery"}</Text></Pressable>)}
+                  </View>
+                  {couponType !== "free_delivery" && <TextInput value={couponValue} onChangeText={setCouponValue} keyboardType="number-pad" placeholder={couponType === "flat" ? "Discount amount (₹)" : "Discount percentage (1–100)"} placeholderTextColor="#8b95a5" style={styles.input} />}
+                  <TextInput value={couponMinimum} onChangeText={setCouponMinimum} keyboardType="decimal-pad" placeholder="Minimum order (₹)" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <TextInput value={couponMaximum} onChangeText={setCouponMaximum} keyboardType="decimal-pad" placeholder="Maximum discount (₹)" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <Pressable disabled={busy || couponCode.trim().length < 3 || couponLabel.trim().length < 2 || couponDescription.trim().length < 2 || (couponType !== "free_delivery" && !couponValue)} onPress={createCoupon} style={styles.primary}><Text style={styles.primaryText}>Create coupon</Text></Pressable>
+                </View>
+                <View style={styles.grid}><Metric label="Total coupons" value={String(coupons.length)} /><Metric label="Active" value={String(coupons.filter(c => c.isActive).length)} /></View>
+                {coupons.map(coupon => (
+                  <View key={coupon.id} style={styles.productCard}>
+                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{coupon.code}</Text><Text style={styles.muted}>{coupon.label} · {coupon.description}</Text></View><Text style={[styles.stockBadge, coupon.isActive ? styles.stockGood : styles.stockEmpty]}>{coupon.isActive ? "Active" : "Paused"}</Text></View>
+                    <Text style={styles.muted}>{coupon.discountType === "flat" ? money(coupon.discountValue) + " off" : coupon.discountType === "percent" ? coupon.discountValue + "% off" : "Free delivery"} · Min order {money(coupon.minOrderPaise)} · Max discount {money(coupon.maxDiscountPaise)}</Text>
+                    <Pressable disabled={busy} onPress={() => toggleCoupon(coupon)} style={styles.secondary}><Text style={styles.secondaryText}>{coupon.isActive ? "Pause coupon" : "Activate coupon"}</Text></Pressable>
+                  </View>
+                ))}
+                {!coupons.length && !busy && <Text style={styles.muted}>No coupons created yet.</Text>}
               </>
             ) : (
               <>
