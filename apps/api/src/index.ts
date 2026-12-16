@@ -23,6 +23,8 @@ import {
   cartItemInputSchema,
   customRequestInputSchema,
   registerSchema,
+  legacyPhoneOtpRequestSchema,
+  legacyPhoneOtpVerifySchema,
   emailOtpRequestSchema,
   emailOtpVerifySchema,
   legacyEmailMigrationRequestSchema,
@@ -88,6 +90,7 @@ import {
 import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
 import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
 import { sendVerificationOtp, sendPasswordReset } from "./lib/email";
+import { dispatchOtp } from "./lib/messaging";
 import {
   createRazorpayRefund,
   fetchRazorpayPayment,
@@ -930,15 +933,39 @@ app.post("/admin/payments/refunds/:refundId/reconcile", async (c) => {
   });
 });
 
+app.post("/auth/otp/request", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`otp-req:${ip}`, 5, 60_000);
+  const body = legacyPhoneOtpRequestSchema.parse(await c.req.json());
+  const phone = normalizeIndianPhone(body.phone);
+  checkRateLimit(`otp-req-phone:${phone}`, 3, 5 * 60_000);
+  const code = randomOtp();
+  await db.insert(otpChallenges).values({
+    phone,
+    codeHash: hashValue(code),
+    expiresAt: new Date(Date.now() + 5 * 60_000),
+  });
+  const delivery = await dispatchOtp(phone, code);
+  if (!delivery.delivered) {
+    await db.delete(otpChallenges).where(and(eq(otpChallenges.phone, phone), eq(otpChallenges.codeHash, hashValue(code))));
+    if (process.env.NODE_ENV === "production") return c.json({ error: "OTP delivery is temporarily unavailable" }, 503);
+  }
+  return c.json({
+    ok: true,
+    channel: delivery.channel,
+    ...(process.env.NODE_ENV !== "production" ? { devOtp: code } : {}),
+  });
+});
+
 app.post("/auth/otp/verify", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`otp-ver:${ip}`, 10, 60_000);
-  const body = otpVerifySchema.parse(await c.req.json());
+  const body = legacyPhoneOtpVerifySchema.parse(await c.req.json());
   checkRateLimit(`otp-ver-phone:${normalizeIndianPhone(body.phone)}`, 5, 5 * 60_000);
   const [challenge] = await db
     .select()
     .from(otpChallenges)
-    .where(and(eq(otpChallenges.phone, body.phone), eq(otpChallenges.codeHash, hashValue(body.code))))
+    .where(and(eq(otpChallenges.phone, normalizeIndianPhone(body.phone)), eq(otpChallenges.codeHash, hashValue(body.code))))
     .orderBy(desc(otpChallenges.createdAt))
     .limit(1);
 
