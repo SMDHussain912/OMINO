@@ -30,14 +30,16 @@ export default function OrdersScreen() {
     cancelOrder,
     reorder,
     refreshOrders,
-    requestOtp,
-    verifyOtp,
+    register,
+    verifyEmailOtp,
+    login,
   } = useOmino();
 
-  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "register" | "verify">("login");
   const [err, setErr] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
 
@@ -54,28 +56,21 @@ export default function OrdersScreen() {
     return () => clearInterval(timer);
   }, [user, refreshOrders]);
 
-  async function handleSendOtp() {
+  async function handleAuth() {
     setErr(null);
     try {
-      const res = await requestOtp(phone.trim());
-      setOtpSent(true);
-      if (res.devOtp) {
-        setDevOtp(res.devOtp);
-        setOtp(res.devOtp);
+      if (authMode === "register") {
+        const result = await register(email.trim(), password, fullName.trim() || undefined);
+        setOtp(result.devOtp ?? "");
+        setAuthMode("verify");
+      } else if (authMode === "verify") {
+        await verifyEmailOtp(email.trim(), otp.trim());
+        setOtp("");
+      } else {
+        await login(email.trim(), password);
       }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to send OTP");
-    }
-  }
-
-  async function handleVerifyOtp() {
-    setErr(null);
-    try {
-      await verifyOtp(phone.trim(), otp.trim());
-      setOtpSent(false);
-      setOtp("");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Invalid OTP");
+      setErr(e instanceof Error ? e.message : "Authentication failed");
     }
   }
 
@@ -86,7 +81,7 @@ export default function OrdersScreen() {
           <View>
             <Text style={styles.title}>Orders & Account</Text>
             {user && (
-              <Text style={styles.subtitle}>Signed in as +91 {user.phone}</Text>
+              <Text style={styles.subtitle}>Signed in as {user.email ?? user.phone}</Text>
             )}
           </View>
           {user && (
@@ -98,39 +93,22 @@ export default function OrdersScreen() {
 
         {!user ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Sign in with mobile OTP</Text>
-            {!otpSent ? (
-              <View style={styles.row}>
-                <TextInput
-                  value={phone}
-                  onChangeText={(t) => setPhone(t.replace(/\D/g, ""))}
-                  maxLength={10}
-                  keyboardType="number-pad"
-                  placeholder="9876543210"
-                  style={styles.input}
-                />
-                <Pressable onPress={handleSendOtp} style={styles.btn}>
-                  <Text style={styles.btnText}>Send OTP</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={{ gap: 8 }}>
-                {devOtp && <Text style={styles.devOtp}>Dev OTP: {devOtp}</Text>}
-                <View style={styles.row}>
-                  <TextInput
-                    value={otp}
-                    onChangeText={(t) => setOtp(t.replace(/\D/g, ""))}
-                    maxLength={6}
-                    keyboardType="number-pad"
-                    placeholder="6-digit OTP"
-                    style={styles.input}
-                  />
-                  <Pressable onPress={handleVerifyOtp} style={styles.btn}>
-                    <Text style={styles.btnText}>Verify</Text>
-                  </Pressable>
-                </View>
-              </View>
+            <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : "Login to OMINO"}</Text>
+            {authMode === "register" && (
+              <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
             )}
+            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
+            {authMode !== "verify" ? (
+              <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} style={styles.input} />
+            ) : (
+              <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
+            )}
+            <Pressable onPress={handleAuth} style={styles.btn}>
+              <Text style={styles.btnText}>{authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : "Login"}</Text>
+            </Pressable>
+            <Pressable onPress={() => setAuthMode(authMode === "login" ? "register" : "login")}>
+              <Text style={styles.linkText}>{authMode === "login" ? "Create an account" : "Already registered? Login"}</Text>
+            </Pressable>
             {err && <Text style={styles.err}>{err}</Text>}
           </View>
         ) : orders.length === 0 ? (
