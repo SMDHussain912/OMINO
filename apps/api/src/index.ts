@@ -25,6 +25,8 @@ import {
   registerSchema,
   emailOtpRequestSchema,
   emailOtpVerifySchema,
+  legacyEmailMigrationRequestSchema,
+  legacyEmailMigrationVerifySchema,
   loginSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
@@ -390,6 +392,57 @@ app.onError((error, c) => {
 });
 
 app.get("/health", (c) => c.json({ ok: true }));
+
+app.post("/auth/migrate/email/request", async (c) => {
+  const current = requireUser(c.get("user"));
+  const body = legacyEmailMigrationRequestSchema.parse(await c.req.json());
+  checkRateLimit(`legacy-email-migration:${current.id}`, 3, 15 * 60_000);
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
+  if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
+  const code = randomOtp();
+  await db.insert(emailChallenges).values({
+    email: body.email,
+    codeHash: hashValue(code),
+    expiresAt: new Date(Date.now() + 5 * 60_000),
+  });
+  if (process.env.NODE_ENV !== "test") {
+    try { await sendVerificationOtp(body.email, code); } catch {
+      return c.json({ error: "Email delivery is temporarily unavailable" }, 503);
+    }
+  }
+  return c.json({ ok: true, ...(process.env.NODE_ENV !== "production" ? { devOtp: code } : {}) });
+});
+
+app.post("/auth/migrate/email/verify", async (c) => {
+  const current = requireUser(c.get("user"));
+  const body = legacyEmailMigrationVerifySchema.parse(await c.req.json());
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
+  if (existing && existing.id !== current.id) return c.json({ error: "This email is already linked to another account" }, 409);
+  const [challenge] = await db.select().from(emailChallenges)
+    .where(and(eq(emailChallenges.email, body.email), eq(emailChallenges.codeHash, hashValue(body.code))))
+    .orderBy(desc(emailChallenges.createdAt)).limit(1);
+  if (!challenge || challenge.consumedAt || challenge.expiresAt.getTime() < Date.now()) {
+    return c.json({ error: "Invalid or expired verification code" }, 401);
+  }
+  const [consumed] = await db.update(emailChallenges).set({ consumedAt: new Date() })
+    .where(and(eq(emailChallenges.id, challenge.id), isNull(emailChallenges.consumedAt)))
+    .returning({ id: emailChallenges.id });
+  if (!consumed) return c.json({ error: "Invalid or expired verification code" }, 401);
+  const [updated] = await db.update(users).set({
+    email: body.email,
+    passwordHash: hashPassword(body.password),
+    emailVerifiedAt: new Date(),
+  }).where(and(eq(users.id, current.id), isNull(users.email))).returning();
+  if (!updated) return c.json({ error: "This account has already been migrated" }, 409);
+  return c.json({ ok: true, user: {
+    id: updated.id,
+    phone: updated.phone ?? "",
+    email: updated.email,
+    name: updated.name,
+    walletBalancePaise: updated.walletBalancePaise,
+    hasOminoPass: updated.hasOminoPass,
+  } });
+});
 
 app.post("/auth/register", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
