@@ -1878,7 +1878,7 @@ export default function AdminPage() {
                           notify(
                             `${rider.name} ${rider.isActive ? "paused" : "activated"}`,
                           );
-                          void loadOrders(orderPage);
+                          loadOverview();
                         }}
                         className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-bold text-[#14181F]"
                       >
@@ -1891,7 +1891,7 @@ export default function AdminPage() {
                             method: "DELETE",
                           });
                           notify(`Removed ${rider.name}`);
-                          void loadOrders(orderPage);
+                          loadOverview();
                         }}
                         className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600"
                       >
@@ -2372,7 +2372,7 @@ export default function AdminPage() {
                               body: JSON.stringify({ status: "approved" }),
                             });
                             notify("Claim approved & wallet refunded");
-                            void loadOrders(orderPage);
+                            loadOverview();
                           }}
                           className="rounded-xl bg-[#0C831F] px-3 py-1.5 text-xs font-extrabold text-white"
                         >
@@ -2386,7 +2386,7 @@ export default function AdminPage() {
                               body: JSON.stringify({ status: "rejected" }),
                             });
                             notify("Claim rejected");
-                            void loadOrders(orderPage);
+                            loadOverview();
                           }}
                           className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600"
                         >
