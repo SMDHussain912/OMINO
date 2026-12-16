@@ -9,11 +9,11 @@ import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: '#19172B',
+    background: '#F7F6FC',
+    backgroundElement: '#EFEDFF',
+    backgroundSelected: '#DCD7FF',
+    textSecondary: '#706D83',
   },
   dark: {
     text: '#ffffff',
@@ -52,17 +52,19 @@ export const Fonts = Platform.select({
 });
 
 export const OminoTheme = {
-  green: '#0C831F',
-  greenDark: '#096B19',
-  greenSoft: '#ECFDF3',
-  yellow: '#F8CB46',
-  canvas: '#F6F8FA',
+  green: '#6554D9',
+  greenDark: '#5141C5',
+  greenSoft: '#EFEDFF',
+  yellow: '#17152B',
+  canvas: '#F7F6FC',
   surface: '#FFFFFF',
-  border: '#E7ECF0',
-  ink: '#14181F',
-  muted: '#525C6A',
-  dealBlue: '#1D4ED8',
+  border: '#E8E5F2',
+  ink: '#19172B',
+  muted: '#706D83',
+  dealBlue: '#FF806E',
 } as const;
+
+export const OminoBrand = { primary: "#6554D9", primaryStrong: "#5141C5", midnight: "#17152B", lavender: "#EFEDFF", coral: "#FF806E", canvas: "#F7F6FC", ink: "#19172B", muted: "#706D83", border: "#E8E5F2" } as const;
 
 export const Spacing = {
   half: 2,
