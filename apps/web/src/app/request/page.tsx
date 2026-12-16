@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { CustomRequest, NearbyRiderMatch } from "@omino/shared";
+import type { CustomRequest, CustomRequestMessage, NearbyRiderMatch } from "@omino/shared";
 import { CartDrawer } from "@/components/CartDrawer";
 import { MobileBottomBar } from "@/components/MobileBottomBar";
 import { useOmino } from "@/components/OminoProvider";
@@ -58,6 +58,10 @@ export default function RequestAnythingPage() {
   const [requests, setRequests] = useState<CustomRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [chatRequest, setChatRequest] = useState<CustomRequest | null>(null);
+  const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatSending, setChatSending] = useState(false);
 
   const [pincodeOpen, setPincodeOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
@@ -170,7 +174,7 @@ export default function RequestAnythingPage() {
                 ⚡ ONE CLICK · MANY SOLUTIONS
               </span>
               <h1 className="mt-2 text-2xl font-black sm:text-3xl">
-                Request Anything Near You
+                Custom Request
               </h1>
               <p className="mt-1 text-sm text-white/90">
                 Type what you need or upload a photo/prescription — OMINO scans
@@ -415,6 +419,12 @@ export default function RequestAnythingPage() {
                           {req.assignedRiderPhone})
                         </div>
                       )}
+                      {req.status === "accepted" && user && (
+                        <button type="button" onClick={() => setChatRequest(req)}
+                          className="mt-1 rounded-lg bg-[#6554D9] px-3 py-2 text-[11px] font-extrabold text-white">
+                          💬 Chat with {req.assignedRiderName ?? "Rider"}
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -424,6 +434,27 @@ export default function RequestAnythingPage() {
         </div>
       </main>
 
+      {chatRequest && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+          <section className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+            <header className="flex items-center justify-between border-b border-[#E8E5F2] p-4">
+              <div><h2 className="font-extrabold text-[#19172B]">Chat with {chatRequest.assignedRiderName ?? "your rider"}</h2>
+                <p className="text-[11px] text-[#706D83]">Custom request · {chatRequest.id.slice(0,8)}</p></div>
+              <button type="button" onClick={() => setChatRequest(null)} className="rounded-lg px-3 py-2 text-sm font-bold text-[#706D83]">✕</button>
+            </header>
+            <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
+              {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">Start the conversation with your rider.</p> :
+                chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "customer" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
+                  <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</p>
+                </div>)}
+            </div>
+            <form onSubmit={sendChatMessage} className="flex gap-2 border-t border-[#E8E5F2] p-3">
+              <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message your rider…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" />
+              <button disabled={!chatDraft.trim() || chatSending} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button>
+            </form>
+          </section>
+        </div>
+      )}
       <MobileBottomBar onOpenCart={() => setCartOpen(true)} />
       <PincodeModal open={pincodeOpen} onClose={() => setPincodeOpen(false)} />
       <CartDrawer
