@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatInr, type AdminOrder, type CustomRequest } from "@omino/shared";
+import { formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage } from "@omino/shared";
 import { API_URL } from "@/lib/api";
 import {
   notifyBrowser,
@@ -20,7 +20,7 @@ export default function RiderPanelPage() {
   const [gpsActive, setGpsActive] = useState(false);
   const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [customRequests, setCustomRequests] = useState<CustomRequest[]>([]);
+  const [customRequests, setCustomRequests] = useState<CustomRequest[]>([]);\n  const [chatRequest, setChatRequest] = useState<CustomRequest | null>(null);\n  const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);\n  const [chatDraft, setChatDraft] = useState("");\n  const [chatSending, setChatSending] = useState(false);
   const [riderTab, setRiderTab] = useState<"orders" | "requests">("orders");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +92,48 @@ export default function RiderPanelPage() {
     const timer = setInterval(() => loadOrders(), 5000);
     return () => clearInterval(timer);
   }, [savedToken, online, loadOrders]);
+
+  useEffect(() => {
+    if (!savedToken || !chatRequest) return;
+    const loadMessages = async () => {
+      try {
+        const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+          headers: { Authorization: `Bearer ${savedToken}` },
+        });
+        const json = await response.json().catch(() => ({}));
+        if (response.ok) setChatMessages(json.messages ?? []);
+      } catch { /* retry on next poll */ }
+    };
+    void loadMessages();
+    const timer = setInterval(() => void loadMessages(), 3000);
+    return () => clearInterval(timer);
+  }, [savedToken, chatRequest]);
+
+  async function sendChatMessage(e: React.FormEvent) {
+    e.preventDefault();
+    const message = chatDraft.trim();
+    if (!savedToken || !chatRequest || !message || chatSending) return;
+    setChatSending(true);
+    try {
+      const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` },
+        body: JSON.stringify({ message }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json.error ?? "Could not send message");
+      setChatDraft("");
+      const latest = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+        headers: { Authorization: `Bearer ${savedToken}` },
+      });
+      const data = await latest.json().catch(() => ({}));
+      if (latest.ok) setChatMessages(data.messages ?? []);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not send message");
+    } finally {
+      setChatSending(false);
+    }
+  }
 
   async function requestOtp() {
     const cleanPhone = phone.replace(/\D/g, "").slice(-10);
@@ -404,6 +446,13 @@ export default function RiderPanelPage() {
                     {req.customerPhone && <span>📞 {req.customerPhone}</span>}
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
+                    {req.status === "accepted" && req.assignedRiderPhone && (
+                      <button type="button" onClick={() => setChatRequest(req)}
+                        className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white">
+                        💬 Chat with customer
+                      </button>
+                    )}
+
                     {req.status === "dispatched" && (
                       <button
                         type="button"
@@ -573,6 +622,26 @@ export default function RiderPanelPage() {
         )}
       </main>
 
+      {chatRequest && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+          <section className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+            <header className="flex items-center justify-between border-b border-[#E8E5F2] p-4">
+              <div><h2 className="font-extrabold text-[#19172B]">Customer chat</h2><p className="text-[11px] text-[#706D83]">Custom request · {chatRequest.id.slice(0,8)}</p></div>
+              <button type="button" onClick={() => setChatRequest(null)} className="rounded-lg px-3 py-2 text-sm font-bold text-[#706D83]">✕</button>
+            </header>
+            <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
+              {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">No messages yet. Message the customer with an update.</p> :
+                chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
+                  <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</p>
+                </div>)}
+            </div>
+            <form onSubmit={sendChatMessage} className="flex gap-2 border-t border-[#E8E5F2] p-3">
+              <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message customer…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" />
+              <button disabled={!chatDraft.trim() || chatSending} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button>
+            </form>
+          </section>
+        </div>
+      )}
       {toast && (
         <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#14181F] px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
           {toast}
