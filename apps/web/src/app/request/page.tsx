@@ -71,6 +71,10 @@ export default function RequestAnythingPage() {
     try {
       const res = await api.customRequests();
       setRequests(res.requests);
+      setChatRequest((current) => {
+        if (!current) return null;
+        return res.requests.find((request) => request.id === current.id && request.status === "accepted") ?? null;
+      });
     } catch {
       // ignore
     }
