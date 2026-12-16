@@ -156,7 +156,7 @@ export function WebHeader({
               className="text-left transition hover:opacity-80"
             >
               <div className="text-xs font-extrabold leading-tight text-[#1F1F1F] sm:text-sm">Kakinada</div>
-              <div className="text-[11px] text-[#666666] sm:text-xs">533001 · Andhra Pradesh</div>
+              <div className="text-[11px] text-[#666666] max-[380px]:hidden sm:text-xs">533001 · Andhra Pradesh</div>
             </button>
           </div>
 
@@ -172,7 +172,7 @@ export function WebHeader({
             <button
               type="button"
               onClick={onOpenOrders}
-              className="rounded-xl border border-zinc-200 px-3 py-1.5 text-xs font-bold text-[#1F1F1F]"
+              className="max-w-[104px] truncate rounded-xl border border-zinc-200 px-2.5 py-1.5 text-xs font-bold text-[#1F1F1F] sm:max-w-none sm:px-3"
             >
               {user ? user.name || "Account" : "Login"}
             </button>
