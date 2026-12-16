@@ -2749,9 +2749,43 @@ app.patch("/admin/orders/:id/status", async (c) => {
       }
     });
   } else {
-    await db.update(orders)
-      .set({ statusOverride: body.status })
-      .where(eq(orders.id, row.id));
+    const statusRank: Record<string, number> = {
+      placed: 0,
+      packing: 1,
+      out_for_delivery: 2,
+      delivered: 3,
+    };
+    const currentStatus = statusFromAge(
+      row.createdAt,
+      new Date(),
+      row.cancelledAt,
+      row.statusOverride,
+    );
+    if (currentStatus === "cancelled" || currentStatus === "delivered") {
+      return c.json({ error: "Completed or cancelled orders cannot be changed" }, 409);
+    }
+    if (
+      statusRank[body.status] === undefined ||
+      statusRank[body.status]! < (statusRank[currentStatus] ?? -1)
+    ) {
+      return c.json({ error: "Order status cannot move backwards" }, 409);
+    }
+    if (body.status !== currentStatus) {
+      const statusCondition = row.statusOverride === null
+        ? isNull(orders.statusOverride)
+        : eq(orders.statusOverride, row.statusOverride);
+      const [updated] = await db.update(orders)
+        .set({ statusOverride: body.status })
+        .where(and(
+          eq(orders.id, row.id),
+          isNull(orders.cancelledAt),
+          statusCondition,
+        ))
+        .returning({ id: orders.id });
+      if (!updated) {
+        return c.json({ error: "Order status changed. Refresh and try again." }, 409);
+      }
+    }
   }
 
   return c.json({ order: await serializeOrder(row.id) });
@@ -3453,6 +3487,16 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
     .limit(1);
   if (!order) return c.json({ error: "Order not found" }, 404);
 
+  const currentStatus = statusFromAge(
+    order.createdAt,
+    new Date(),
+    order.cancelledAt,
+    order.statusOverride,
+  );
+  if (currentStatus !== "placed" && currentStatus !== "packing") {
+    return c.json({ error: "Riders can only be assigned before delivery starts" }, 409);
+  }
+
   if (body.riderId) {
     const [rider] = await db
       .select()
@@ -3460,12 +3504,30 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
       .where(and(eq(riders.id, body.riderId), eq(riders.isActive, true)))
       .limit(1);
     if (!rider) return c.json({ error: "Active rider not found" }, 404);
+    const [destination] = await db.select({ pincode: addresses.pincode })
+      .from(orders)
+      .innerJoin(addresses, eq(orders.addressId, addresses.id))
+      .where(eq(orders.id, orderId))
+      .limit(1);
+    if (!destination || rider.pincode !== destination.pincode) {
+      return c.json({ error: "Rider is not assigned to this delivery area" }, 409);
+    }
   }
 
-  await db
+  const statusCondition = order.statusOverride === null
+    ? isNull(orders.statusOverride)
+    : eq(orders.statusOverride, order.statusOverride);
+  const [updated] = await db
     .update(orders)
-    .set({ assignedRiderId: body.riderId, ...(body.riderId && !order.statusOverride ? { statusOverride: "packing" } : {}) })
-    .where(eq(orders.id, orderId));
+    .set({
+      assignedRiderId: body.riderId,
+      ...(body.riderId && currentStatus === "placed" ? { statusOverride: "packing" } : {}),
+    })
+    .where(and(eq(orders.id, orderId), isNull(orders.cancelledAt), statusCondition))
+    .returning({ id: orders.id });
+  if (!updated) {
+    return c.json({ error: "Order changed while assigning rider. Refresh and try again." }, 409);
+  }
 
   return c.json({ order: await serializeOrder(orderId) });
 });
