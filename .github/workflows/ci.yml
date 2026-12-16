@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/email-password-auth
   workflow_dispatch:
 
 permissions:
