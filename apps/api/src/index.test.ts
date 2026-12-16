@@ -406,7 +406,7 @@ describe("OMINO API endpoints", () => {
         "Content-Type": "application/json",
         "X-Admin-Key": "omino-admin-2026",
       },
-      body: JSON.stringify({ stock: 2 }),
+      body: JSON.stringify({ stock: 4 }),
     });
     assert.equal(raceStockSetup.status, 200);
 
@@ -469,7 +469,7 @@ describe("OMINO API endpoints", () => {
     const soldOutProduct = await app.request(`/products/${product.id}`);
     assert.equal(soldOutProduct.status, 200);
     const soldOutData = await soldOutProduct.json() as { product: { stock: number } };
-    assert.equal(soldOutData.product.stock, 0);
+    assert.equal(soldOutData.product.stock, 2);
     assert.ok(order.id);
     assert.equal(order.paymentStatus, "pending");
     assert.ok(order.tracking);

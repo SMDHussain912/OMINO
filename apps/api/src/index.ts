@@ -1423,7 +1423,24 @@ app.post("/orders", async (c) => {
       };
     }
   }
+  const cartId = c.get("cartId");
   const orderId = await db.transaction(async (tx) => {
+    // Serialize checkout submissions for one cart across API instances.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cartId}))`);
+    const lockedCart = await readCart(cartId);
+    if (!lockedCart.items.length) {
+      throw Object.assign(new Error("This cart has already been checked out"), { status: 409 });
+    }
+    const cartChanged =
+      lockedCart.items.length !== cart.items.length ||
+      lockedCart.items.some((item) => {
+        const previous = cart.items.find((entry) => entry.product.id === item.product.id);
+        return !previous || previous.quantity !== item.quantity;
+      });
+    if (cartChanged) {
+      throw Object.assign(new Error("Cart changed during checkout; please retry"), { status: 409 });
+    }
+
 
     if (bill.cashbackPaise > 0) {
       await tx
@@ -1451,7 +1468,7 @@ app.post("/orders", async (c) => {
       })
       .returning();
 
-    for (const item of cart.items) {
+    for (const item of lockedCart.items) {
       const updatedInventory = await tx
         .update(inventory)
         .set({ quantity: sql`${inventory.quantity} - ${item.quantity}` })
@@ -1493,7 +1510,7 @@ app.post("/orders", async (c) => {
       });
     }
 
-    await tx.delete(cartItems).where(eq(cartItems.cartId, c.get("cartId")));
+    await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
     return order.id;
   });
 
