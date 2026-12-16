@@ -811,6 +811,16 @@ export function Storefront() {
             <h3 className="font-extrabold uppercase tracking-wider text-[#1F1F1F]">Delivery Location</h3>
             <p>Kakinada, Andhra Pradesh · 533001</p>
           </div>
+          <div className="space-y-2">
+            <h3 className="font-extrabold uppercase tracking-wider text-[#1F1F1F]">Help & Policies</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <a href="/privacy-policy" className="hover:text-[#0C831F]">Privacy Policy</a>
+              <a href="/terms-and-conditions" className="hover:text-[#0C831F]">Terms & Conditions</a>
+              <a href="/refund-cancellation" className="hover:text-[#0C831F]">Refunds & Cancellations</a>
+              <a href="/shipping-delivery" className="hover:text-[#0C831F]">Shipping & Delivery</a>
+              <a href="/contact" className="hover:text-[#0C831F]">Contact Us</a>
+            </div>
+          </div>
         </div>
       </footer>
 
