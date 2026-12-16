@@ -64,6 +64,8 @@ export default function RequestAnythingPage() {
   const [chatSending, setChatSending] = useState(false);
   const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
   const seenMessageIdsRef = useRef<Record<string, string>>({});
+  const unreadPollInFlightRef = useRef(false);
+  const chatPollInFlightRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const lastChatMessageIdRef = useRef<string | null>(null);
 
@@ -116,6 +118,9 @@ export default function RequestAnythingPage() {
 
   useEffect(() => {
     const pollUnread = async () => {
+      if (unreadPollInFlightRef.current) return;
+      unreadPollInFlightRef.current = true;
+      try {
       const activeRequests = requests.filter((request) => request.status === "accepted");
       await Promise.all(activeRequests.map(async (request) => {
         try {
@@ -135,6 +140,9 @@ export default function RequestAnythingPage() {
           // Retry on the next unread check.
         }
       }));
+      } finally {
+        unreadPollInFlightRef.current = false;
+      }
     };
     void pollUnread();
     const timer = setInterval(() => void pollUnread(), 5000);
@@ -147,17 +155,25 @@ export default function RequestAnythingPage() {
 
   useEffect(() => {
     if (!chatRequest) return;
+    let cancelled = false;
     const loadMessages = async () => {
+      if (chatPollInFlightRef.current) return;
+      chatPollInFlightRef.current = true;
       try {
         const result = await api.customRequestMessages(chatRequest.id);
-        applyChatMessages(result.messages);
+        if (!cancelled) applyChatMessages(result.messages);
       } catch {
         // Keep the last messages visible if a temporary refresh fails.
+      } finally {
+        chatPollInFlightRef.current = false;
       }
     };
     void loadMessages();
     const timer = setInterval(() => void loadMessages(), 3000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [chatRequest]);
 
   async function sendChatMessage(e: React.FormEvent) {

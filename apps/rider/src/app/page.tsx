@@ -27,6 +27,8 @@ export default function RiderPanelPage() {
   const [chatSending, setChatSending] = useState(false);
   const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
   const seenMessageIdsRef = useRef<Record<string, string>>({});
+  const unreadPollInFlightRef = useRef(false);
+  const chatPollInFlightRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const lastChatMessageIdRef = useRef<string | null>(null);
   const applyChatMessages = (messages: CustomRequestMessage[]) => {
@@ -130,6 +132,9 @@ export default function RiderPanelPage() {
   useEffect(() => {
     if (!savedToken || !online) return;
     const pollUnread = async () => {
+      if (unreadPollInFlightRef.current) return;
+      unreadPollInFlightRef.current = true;
+      try {
       const activeRequests = customRequests.filter((request) => request.status === "accepted");
       await Promise.all(activeRequests.map(async (request) => {
         try {
@@ -154,6 +159,9 @@ export default function RiderPanelPage() {
           // Retry on the next unread check.
         }
       }));
+      } finally {
+        unreadPollInFlightRef.current = false;
+      }
     };
     void pollUnread();
     const timer = setInterval(() => void pollUnread(), 5000);
@@ -166,18 +174,25 @@ export default function RiderPanelPage() {
 
   useEffect(() => {
     if (!savedToken || !chatRequest) return;
+    let cancelled = false;
     const loadMessages = async () => {
+      if (chatPollInFlightRef.current) return;
+      chatPollInFlightRef.current = true;
       try {
         const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
           headers: { Authorization: `Bearer ${savedToken}` },
         });
         const json = await response.json().catch(() => ({}));
-        if (response.ok) applyChatMessages(json.messages ?? []);
+        if (!cancelled && response.ok) applyChatMessages(json.messages ?? []);
       } catch { /* retry on next poll */ }
+      finally { chatPollInFlightRef.current = false; }
     };
     void loadMessages();
     const timer = setInterval(() => void loadMessages(), 3000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [savedToken, chatRequest]);
 
   async function sendChatMessage(e: React.FormEvent) {
