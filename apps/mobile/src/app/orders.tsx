@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { formatInr, type OrderStatus } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
+import { api } from "@/lib/api";
 
 const STEPS: { id: OrderStatus; label: string }[] = [
   { id: "placed", label: "Placed" },
@@ -51,6 +52,11 @@ export default function OrdersScreen() {
   const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
+  const [ratings, setRatings] = useState<Record<string, number>>({});
+  const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
+  const [submittedReviews, setSubmittedReviews] = useState<Record<string, boolean>>({});
+  const [reviewBusy, setReviewBusy] = useState<Record<string, boolean>>({});
+  const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setNameInput(user?.name ?? "");
@@ -321,6 +327,47 @@ export default function OrdersScreen() {
                   ))}
                 </View>
 
+                {order.status === "delivered" && (
+                  <View style={styles.feedbackCard}>
+                    <Text style={styles.feedbackTitle}>Delivery completed 🎉</Text>
+                    <Text style={styles.feedbackHint}>How were the products in this order? Your ratings help improve OMINO.</Text>
+                    {order.items.map((item) => (
+                      <View key={item.productId} style={styles.feedbackItem}>
+                        <Text style={styles.feedbackName}>{item.emoji} {item.name}</Text>
+                        {submittedReviews[item.productId] ? (
+                          <Text style={styles.feedbackDone}>✓ Feedback submitted</Text>
+                        ) : (
+                          <>
+                            <View style={styles.ratingRow}>
+                              {[1, 2, 3, 4, 5].map((rating) => (
+                                <Pressable key={rating} onPress={() => setRatings((prev) => ({ ...prev, [item.productId]: rating }))} style={[styles.ratingButton, ratings[item.productId] === rating && styles.ratingButtonActive]}>
+                                  <Text style={[styles.ratingText, ratings[item.productId] === rating && styles.ratingTextActive]}>{rating} ★</Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                            <TextInput value={reviewComments[item.productId] ?? ""} onChangeText={(value) => setReviewComments((prev) => ({ ...prev, [item.productId]: value.slice(0, 280) }))} placeholder="Optional product feedback" maxLength={280} style={styles.reviewInput} />
+                            <Pressable disabled={!ratings[item.productId] || reviewBusy[item.productId]} onPress={async () => {
+                              setReviewBusy((prev) => ({ ...prev, [item.productId]: true }));
+                              setReviewErrors((prev) => ({ ...prev, [item.productId]: "" }));
+                              try {
+                                await api.submitReview(item.productId, ratings[item.productId], reviewComments[item.productId] ?? "");
+                                setSubmittedReviews((prev) => ({ ...prev, [item.productId]: true }));
+                              } catch (error) {
+                                setReviewErrors((prev) => ({ ...prev, [item.productId]: error instanceof Error ? error.message : "Could not submit feedback" }));
+                              } finally {
+                                setReviewBusy((prev) => ({ ...prev, [item.productId]: false }));
+                              }
+                            }} style={[styles.feedbackSubmit, (!ratings[item.productId] || reviewBusy[item.productId]) && styles.feedbackSubmitDisabled]}>
+                              <Text style={styles.feedbackSubmitText}>{reviewBusy[item.productId] ? "Submitting…" : "Submit rating"}</Text>
+                            </Pressable>
+                            {!!reviewErrors[item.productId] && <Text style={styles.err}>{reviewErrors[item.productId]}</Text>}
+                          </>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                )}
+
                 <View style={styles.actionRow}>
                   {order.status === "placed" && (
                     <Pressable
@@ -430,6 +477,21 @@ const styles = StyleSheet.create({
   orderId: { fontSize: 15, fontWeight: "800", color: "#18181b" },
   subtext: { fontSize: 11, color: "#71717a", marginTop: 1 },
   orderTotal: { fontSize: 15, fontWeight: "800", color: "#18181b" },
+  feedbackCard: { backgroundColor: "#F0FDF4", borderColor: "#BBF7D0", borderWidth: 1, borderRadius: 12, padding: 12, gap: 10 },
+  feedbackTitle: { fontSize: 14, fontWeight: "800", color: "#166534" },
+  feedbackHint: { fontSize: 12, color: "#4B5563" },
+  feedbackItem: { borderTopWidth: 1, borderTopColor: "#D1FAE5", paddingTop: 10, gap: 8 },
+  feedbackName: { fontSize: 13, fontWeight: "700", color: "#18181B" },
+  ratingRow: { flexDirection: "row", gap: 6 },
+  ratingButton: { flex: 1, paddingVertical: 8, borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 8, alignItems: "center" },
+  ratingButtonActive: { backgroundColor: "#166534", borderColor: "#166534" },
+  ratingText: { color: "#374151", fontSize: 12, fontWeight: "700" },
+  ratingTextActive: { color: "#FFFFFF" },
+  reviewInput: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 8, padding: 10, fontSize: 12, backgroundColor: "#FFFFFF" },
+  feedbackSubmit: { backgroundColor: "#166534", borderRadius: 8, padding: 10, alignItems: "center" },
+  feedbackSubmitDisabled: { opacity: 0.45 },
+  feedbackSubmitText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
+  feedbackDone: { color: "#166534", fontSize: 12, fontWeight: "700" },
   locationStatus: { fontSize: 11, color: "#0C831F", fontWeight: "700", marginTop: 6 },
   mapBox: {
     backgroundColor: "#f1f5f9",
