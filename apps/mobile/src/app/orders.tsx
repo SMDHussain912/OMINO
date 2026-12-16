@@ -59,6 +59,9 @@ export default function OrdersScreen() {
   const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
   const [orderActionBusy, setOrderActionBusy] = useState<Record<string, "cancel" | "reorder" | undefined>>({});
   const [orderActionErrors, setOrderActionErrors] = useState<Record<string, string>>({});
+  const [passBusy, setPassBusy] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [accountActionError, setAccountActionError] = useState<string | null>(null);
 
   useEffect(() => {
     setNameInput(user?.name ?? "");
@@ -72,6 +75,33 @@ export default function OrdersScreen() {
     }, 5000);
     return () => clearInterval(timer);
   }, [user, refreshOrders]);
+
+  async function handleSubscribePass() {
+    if (passBusy) return;
+    setPassBusy(true);
+    setAccountActionError(null);
+    try {
+      await subscribePass();
+    } catch (error) {
+      setAccountActionError(error instanceof Error ? error.message : "Could not activate OMINO Pass. Try again.");
+    } finally {
+      setPassBusy(false);
+    }
+  }
+
+  async function handleSaveProfile() {
+    const name = nameInput.trim();
+    if (!name || profileBusy) return;
+    setProfileBusy(true);
+    setAccountActionError(null);
+    try {
+      await updateProfile(name);
+    } catch (error) {
+      setAccountActionError(error instanceof Error ? error.message : "Could not save your profile. Try again.");
+    } finally {
+      setProfileBusy(false);
+    }
+  }
 
   async function handleCancelOrder(orderId: string) {
     if (orderActionBusy[orderId]) return;
@@ -232,11 +262,12 @@ export default function OrdersScreen() {
               <View style={{ flexDirection: "row", gap: 8 }}>
                 {!user.hasOminoPass && (
                   <Pressable
-                    onPress={() => subscribePass().catch(() => undefined)}
-                    style={[styles.btn, { backgroundColor: "#F8CB46" }]}
+                    onPress={handleSubscribePass}
+                    disabled={passBusy}
+                    style={[styles.btn, { backgroundColor: "#F8CB46", opacity: passBusy ? 0.55 : 1 }]}
                   >
                     <Text style={[styles.btnText, { color: "#14181F" }]}>
-                      Pass ₹99
+                      {passBusy ? "Activating…" : "Pass ₹99"}
                     </Text>
                   </Pressable>
                 )}
@@ -251,17 +282,15 @@ export default function OrdersScreen() {
                   style={styles.input}
                 />
                 <Pressable
-                  onPress={() => {
-                    if (nameInput.trim()) {
-                      updateProfile(nameInput.trim()).catch(() => undefined);
-                    }
-                  }}
-                  style={styles.btn}
+                  onPress={handleSaveProfile}
+                  disabled={!nameInput.trim() || profileBusy}
+                  style={[styles.btn, { opacity: !nameInput.trim() || profileBusy ? 0.55 : 1 }]}
                 >
-                  <Text style={styles.btnText}>Save</Text>
+                  <Text style={styles.btnText}>{profileBusy ? "Saving…" : "Save"}</Text>
                 </Pressable>
               </View>
             </View>
+            {!!accountActionError && <Text style={styles.err}>{accountActionError}</Text>}
             {orders.map((order) => {
             const activeIdx = STEPS.findIndex((s) => s.id === order.status);
             const progress = order.tracking?.progressPercent ?? (activeIdx + 1) * 25;
