@@ -486,7 +486,7 @@ export function Storefront() {
                         );
                         if (food) selectCategory(food.id);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/95 px-4 py-2 text-xs font-extrabold text-[#14181F] shadow-sm transition hover:bg-white"
+                      className="omino-hero-light-button inline-flex items-center gap-1.5 rounded-xl bg-white/95 px-4 py-2 text-xs font-extrabold text-[#14181F] shadow-sm transition hover:bg-white"
                     >
                       <Utensils className="h-3.5 w-3.5" /> Hot Food
                     </button>
