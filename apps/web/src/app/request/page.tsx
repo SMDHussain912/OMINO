@@ -83,6 +83,39 @@ export default function RequestAnythingPage() {
   }, [loadRequests]);
 
   useEffect(() => {
+    if (!chatRequest) return;
+    const loadMessages = async () => {
+      try {
+        const result = await api.customRequestMessages(chatRequest.id);
+        setChatMessages(result.messages);
+      } catch {
+        // Keep the last messages visible if a temporary refresh fails.
+      }
+    };
+    void loadMessages();
+    const timer = setInterval(() => void loadMessages(), 3000);
+    return () => clearInterval(timer);
+  }, [chatRequest]);
+
+  async function sendChatMessage(e: React.FormEvent) {
+    e.preventDefault();
+    const message = chatDraft.trim();
+    if (!chatRequest || !message || chatSending) return;
+    setChatSending(true);
+    setError(null);
+    try {
+      await api.sendCustomRequestMessage(chatRequest.id, message);
+      setChatDraft("");
+      const result = await api.customRequestMessages(chatRequest.id);
+      setChatMessages(result.messages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send message");
+    } finally {
+      setChatSending(false);
+    }
+  }
+
+  useEffect(() => {
     if (addresses[0]?.line1 && !addressLine) {
       setAddressLine(addresses[0].line1);
     }
