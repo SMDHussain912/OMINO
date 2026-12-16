@@ -192,7 +192,7 @@ export default function AdminPage() {
     brand: "Farmcart",
     unit: "500 g",
     emoji: "🥬",
-    tint: "#ECFDF3",
+    tint: "#EFEDFF",
     priceRupees: "49",
     mrpRupees: "59",
     stock: "24",
@@ -410,7 +410,7 @@ export default function AdminPage() {
             brand: String(r.brand ?? r.Brand ?? "OMINO").trim() || "OMINO",
             unit: String(r.unit ?? r.Unit ?? "1 pc").trim() || "1 pc",
             emoji: String(r.emoji ?? r.Emoji ?? "📦").trim() || "📦",
-            tint: String(r.tint ?? r.Tint ?? "#ECFDF3").trim() || "#ECFDF3",
+            tint: String(r.tint ?? r.Tint ?? "#EFEDFF").trim() || "#EFEDFF",
             pricePaise: Math.max(100, Math.round(priceRupees * 100)),
             mrpPaise: Math.max(100, Math.round(mrpRupees * 100)),
             stock: Math.max(0, Math.round(Number(r.stock ?? r.Stock ?? 20))),
@@ -976,20 +976,20 @@ export default function AdminPage() {
 
   if (!adminToken) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
-        <div className="w-full max-w-md rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-lg">
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F6FC] p-4">
+        <div className="w-full max-w-md rounded-2xl border border-[#E8E5F2] bg-white p-6 shadow-lg">
           <div className="flex items-center justify-between">
-            <span className="rounded-lg bg-[#F8CB46] px-2.5 py-1 text-lg font-black text-[#14181F]">
-              om<span className="text-[#0C831F]">ino</span> ADMIN
+            <span className="rounded-xl bg-[#17152B] px-3 py-1.5 text-lg font-black tracking-tight text-white">
+              om<span className="text-[#6554D9]">ino</span> ADMIN
             </span>
-            <span className="rounded-full bg-[#ECFDF3] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#0C831F]">
+            <span className="rounded-full bg-[#EFEDFF] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#6554D9]">
               Private Console
             </span>
           </div>
           <h1 className="mt-4 text-xl font-extrabold text-[#14181F]">
             Admin Sign In
           </h1>
-          <p className="mt-1 text-xs text-[#525C6A]">
+          <p className="mt-1 text-xs text-[#706D83]">
             Sign in with your administrator email and password.
           </p>
 
@@ -1000,7 +1000,7 @@ export default function AdminPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@omino.app"
-              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#6554D9] focus:outline-none"
             />
             <input
               required
@@ -1008,7 +1008,7 @@ export default function AdminPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password"
-              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#6554D9] focus:outline-none"
             />
             {authError && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
@@ -1018,7 +1018,7 @@ export default function AdminPage() {
             <button
               type="submit"
               disabled={authBusy}
-              className="w-full rounded-xl bg-[#0C831F] py-2.5 text-sm font-extrabold text-white hover:bg-[#096B19] disabled:opacity-60"
+              className="w-full rounded-xl bg-[#6554D9] py-2.5 text-sm font-extrabold text-white hover:bg-[#5141C5] disabled:opacity-60"
             >
               {authBusy ? "Signing in..." : "Sign In"}
             </button>
@@ -1029,15 +1029,15 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F8FA] text-[#14181F]">
-      <header className="sticky top-0 z-30 border-b border-[#E7ECF0] bg-white">
+    <div className="min-h-screen bg-[#F7F6FC] text-[#14181F]">
+      <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <span className="rounded-lg bg-[#F8CB46] px-2.5 py-1 text-lg font-black text-[#14181F]">
-              om<span className="text-[#0C831F]">ino</span> ADMIN
+            <span className="rounded-xl bg-[#17152B] px-3 py-1.5 text-lg font-black tracking-tight text-white">
+              om<span className="text-[#6554D9]">ino</span> ADMIN
             </span>
             {adminInfo && (
-              <span className="hidden text-xs font-bold text-[#525C6A] sm:inline-block">
+              <span className="hidden text-xs font-bold text-[#706D83] sm:inline-block">
                 {adminInfo.name} ({adminInfo.email})
               </span>
             )}
@@ -1046,7 +1046,7 @@ export default function AdminPage() {
             <button
               type="button"
               onClick={() => loadOverview()}
-              className="rounded-lg border border-[#0C831F] bg-[#ECFDF3] px-3 py-1.5 text-xs font-extrabold text-[#0C831F]"
+              className="rounded-lg border border-[#6554D9] bg-[#EFEDFF] px-3 py-1.5 text-xs font-extrabold text-[#6554D9]"
             >
               ↻ Refresh
             </button>
@@ -1083,9 +1083,9 @@ export default function AdminPage() {
             ].map((kpi) => (
               <div
                 key={kpi.label}
-                className="omino-interactive-card rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                className="omino-interactive-card rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs"
               >
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#525C6A]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#706D83]">
                   {kpi.label}
                 </div>
                 <div className="tabular-nums mt-1 text-xl font-black text-[#14181F]">
@@ -1138,8 +1138,8 @@ export default function AdminPage() {
               onClick={() => setTab(t.id)}
               className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
                 tab === t.id
-                  ? "bg-[#0C831F] text-white shadow-xs"
-                  : "border border-[#E7ECF0] bg-white text-[#525C6A] hover:bg-zinc-50"
+                  ? "bg-[#6554D9] text-white shadow-xs"
+                  : "border border-[#E8E5F2] bg-white text-[#706D83] hover:bg-zinc-50"
               }`}
             >
               {t.label}
@@ -1152,25 +1152,25 @@ export default function AdminPage() {
         ) : tab === "orders" ? (
           <section className="space-y-3">
             {orders.length === 0 ? (
-              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-10 text-center text-sm text-[#525C6A]">
+              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-10 text-center text-sm text-[#706D83]">
                 No orders yet.
               </div>
             ) : (
               orders.map((order) => (
                 <div
                   key={order.id}
-                  className="rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                  className="rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <div className="text-xs font-extrabold text-[#0C831F]">
+                      <div className="text-xs font-extrabold text-[#6554D9]">
                         #{order.id.slice(0, 8)} ·{" "}
                         {order.status.replaceAll("_", " ").toUpperCase()}
                       </div>
                       <div className="mt-0.5 text-sm font-extrabold text-[#14181F]">
                         {order.address.pincode} · {order.address.city}
                       </div>
-                      <div className="text-xs text-[#525C6A]">
+                      <div className="text-xs text-[#706D83]">
                         {order.address.label}: {order.address.line1},{" "}
                         {order.address.pincode} ·{" "}
                         {order.paymentMethod.toUpperCase()} (
@@ -1181,7 +1181,7 @@ export default function AdminPage() {
                       <div className="tabular-nums text-base font-black text-[#14181F]">
                         {formatInr(order.bill.grandTotalPaise)}
                       </div>
-                      <div className="text-[11px] text-[#525C6A]">
+                      <div className="text-[11px] text-[#706D83]">
                         {order.items.length} item
                         {order.items.length === 1 ? "" : "s"}
                       </div>
@@ -1203,7 +1203,7 @@ export default function AdminPage() {
                         }}
                         className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
                           order.status === st
-                            ? "border-[#0C831F] bg-[#0C831F] text-white"
+                            ? "border-[#6554D9] bg-[#6554D9] text-white"
                             : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100"
                         }`}
                       >
@@ -1243,14 +1243,14 @@ export default function AdminPage() {
                 </div>
               ))
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white px-4 py-3">
-              <div className="text-xs font-semibold text-[#525C6A]" aria-live="polite">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8E5F2] bg-white px-4 py-3">
+              <div className="text-xs font-semibold text-[#706D83]" aria-live="polite">
                 {orderTotal === 0 ? "No orders" : `Showing ${orderPage * ordersPerPage + 1}–${Math.min((orderPage + 1) * ordersPerPage, orderTotal)} of ${orderTotal} orders`}
                 {ordersLoading ? " · Updating…" : ""}
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" disabled={orderPage === 0 || ordersLoading} onClick={() => void loadOrders(orderPage - 1)} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F] disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
-                <span className="min-w-16 text-center text-xs font-bold text-[#525C6A]">Page {orderTotal === 0 ? 0 : orderPage + 1} / {Math.max(1, Math.ceil(orderTotal / ordersPerPage))}</span>
+                <span className="min-w-16 text-center text-xs font-bold text-[#706D83]">Page {orderTotal === 0 ? 0 : orderPage + 1} / {Math.max(1, Math.ceil(orderTotal / ordersPerPage))}</span>
                 <button type="button" disabled={(orderPage + 1) * ordersPerPage >= orderTotal || ordersLoading} onClick={() => void loadOrders(orderPage + 1)} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F] disabled:cursor-not-allowed disabled:opacity-40">Next</button>
               </div>
             </div>
@@ -1264,7 +1264,7 @@ export default function AdminPage() {
                   value={prodSearch}
                   onChange={(e) => setProdSearch(e.target.value)}
                   placeholder="Search products by name, brand, or category..."
-                  className="w-full min-w-[220px] max-w-md flex-1 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm focus:border-[#0C831F] focus:outline-none"
+                  className="w-full min-w-[220px] max-w-md flex-1 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm focus:border-[#6554D9] focus:outline-none"
                 />
                 <select
                   value={stockFilter}
@@ -1285,7 +1285,7 @@ export default function AdminPage() {
                 >
                   ⬇ Sample Excel
                 </button>
-                <label className="cursor-pointer rounded-xl border border-[#0C831F] bg-[#ECFDF3] px-3 py-2 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
+                <label className="cursor-pointer rounded-xl border border-[#6554D9] bg-[#EFEDFF] px-3 py-2 text-xs font-extrabold text-[#6554D9] hover:bg-[#ddf7e8]">
                   {bulkBusy ? "Importing..." : "Upload Excel / CSV"}
                   <input
                     type="file"
@@ -1298,7 +1298,7 @@ export default function AdminPage() {
                 <button
                   type="button"
                   onClick={() => setShowNewProd((v) => !v)}
-                  className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                  className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
                 >
                   {showNewProd ? "Cancel" : "+ Add Product"}
                 </button>
@@ -1329,7 +1329,7 @@ export default function AdminPage() {
                   notify("Product created");
                   loadOverview();
                 }}
-                className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 sm:grid-cols-4"
+                className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-4"
               >
                 <input
                   required
@@ -1411,7 +1411,7 @@ export default function AdminPage() {
                   ))}
                 </select>
                 <div className="flex flex-wrap items-center gap-3 sm:col-span-4">
-                  <label className="cursor-pointer rounded-xl border border-dashed border-[#0C831F] bg-[#ECFDF3] px-3.5 py-2 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
+                  <label className="cursor-pointer rounded-xl border border-dashed border-[#6554D9] bg-[#EFEDFF] px-3.5 py-2 text-xs font-extrabold text-[#6554D9] hover:bg-[#ddf7e8]">
                     {newProd.imageDataUrl ? "Change Product Photo" : "Upload Product Photo"}
                     <input
                       type="file"
@@ -1450,7 +1450,7 @@ export default function AdminPage() {
                 </div>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white sm:col-span-4"
+                  className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white sm:col-span-4"
                 >
                   Create Product
                 </button>
@@ -1458,32 +1458,32 @@ export default function AdminPage() {
             )}
 
             <div className="grid gap-2 sm:grid-cols-3">
-              <button type="button" onClick={() => setStockFilter("all")} className={`rounded-xl border p-3 text-left ${stockFilter === "all" ? "border-[#0C831F] bg-[#ECFDF3]" : "border-[#E7ECF0] bg-white"}`}>
-                <div className="text-[10px] font-extrabold uppercase text-[#525C6A]">Total products</div>
+              <button type="button" onClick={() => setStockFilter("all")} className={`rounded-xl border p-3 text-left ${stockFilter === "all" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}>
+                <div className="text-[10px] font-extrabold uppercase text-[#706D83]">Total products</div>
                 <div className="mt-1 text-xl font-black text-[#14181F]">{inventorySummary.total}</div>
               </button>
-              <button type="button" onClick={() => setStockFilter("low")} className={`rounded-xl border p-3 text-left ${stockFilter === "low" ? "border-amber-400 bg-amber-50" : "border-[#E7ECF0] bg-white"}`}>
+              <button type="button" onClick={() => setStockFilter("low")} className={`rounded-xl border p-3 text-left ${stockFilter === "low" ? "border-amber-400 bg-amber-50" : "border-[#E8E5F2] bg-white"}`}>
                 <div className="text-[10px] font-extrabold uppercase text-amber-700">Low stock · 1–10</div>
                 <div className="mt-1 text-xl font-black text-amber-800">{inventorySummary.low}</div>
               </button>
-              <button type="button" onClick={() => setStockFilter("out")} className={`rounded-xl border p-3 text-left ${stockFilter === "out" ? "border-red-400 bg-red-50" : "border-[#E7ECF0] bg-white"}`}>
+              <button type="button" onClick={() => setStockFilter("out")} className={`rounded-xl border p-3 text-left ${stockFilter === "out" ? "border-red-400 bg-red-50" : "border-[#E8E5F2] bg-white"}`}>
                 <div className="text-[10px] font-extrabold uppercase text-red-700">Out of stock</div>
                 <div className="mt-1 text-xl font-black text-red-700">{inventorySummary.out}</div>
               </button>
             </div>
-            <section className="space-y-4 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+            <section className="space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-[#14181F]">Inventory analytics</h3>
                   <p className="mt-1 text-[11px] text-[#7A8491]">All-time totals or choose a date range. Aggregated across complete history.</p>
                 </div>
-                <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{inventoryAnalytics?.movementCount.toLocaleString() ?? "—"} movements</span>
+                <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#706D83]">{inventoryAnalytics?.movementCount.toLocaleString() ?? "—"} movements</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="text-[10px] font-bold text-[#525C6A]">From <input type="date" value={movementFrom} onChange={(event) => setMovementFrom(event.target.value)} className="ml-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /></label>
-                <label className="text-[10px] font-bold text-[#525C6A]">To <input type="date" min={movementFrom || undefined} value={movementTo} onChange={(event) => setMovementTo(event.target.value)} className="ml-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /></label>
+                <label className="text-[10px] font-bold text-[#706D83]">From <input type="date" value={movementFrom} onChange={(event) => setMovementFrom(event.target.value)} className="ml-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /></label>
+                <label className="text-[10px] font-bold text-[#706D83]">To <input type="date" min={movementFrom || undefined} value={movementTo} onChange={(event) => setMovementTo(event.target.value)} className="ml-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /></label>
                 {(movementFrom || movementTo) && <button type="button" onClick={() => { setMovementFrom(""); setMovementTo(""); }} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold">All time</button>}
-                <button type="button" onClick={() => void loadInventoryAnalytics()} disabled={inventoryAnalyticsLoading} className="rounded-lg bg-[#0C831F] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Apply range</button>
+                <button type="button" onClick={() => void loadInventoryAnalytics()} disabled={inventoryAnalyticsLoading} className="rounded-lg bg-[#6554D9] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Apply range</button>
               </div>
               {inventoryAnalyticsLoading ? <p className="text-xs text-[#7A8491]">Loading full-history analytics…</p> : inventoryAnalyticsError ? <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{inventoryAnalyticsError}</p> : null}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1507,24 +1507,24 @@ export default function AdminPage() {
                       );
                     })}
                   </div>
-                  <div className="flex gap-4 text-[10px] font-semibold text-[#525C6A]"><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#16A34A]" />Sold</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#3B82F6]" />Restocked</span></div>
+                  <div className="flex gap-4 text-[10px] font-semibold text-[#706D83]"><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#16A34A]" />Sold</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#3B82F6]" />Restocked</span></div>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <h4 className="text-xs font-extrabold text-[#14181F]">Top-selling products</h4>
-                    {(inventoryAnalytics?.topSelling ?? []).length === 0 ? <p className="text-[11px] text-[#7A8491]">No sales in this date range.</p> : inventoryAnalytics?.topSelling.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate text-[#525C6A]">{item.name}</span><strong className="shrink-0 text-[#14181F]">{item.quantity}</strong></div>)}
+                    {(inventoryAnalytics?.topSelling ?? []).length === 0 ? <p className="text-[11px] text-[#7A8491]">No sales in this date range.</p> : inventoryAnalytics?.topSelling.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate text-[#706D83]">{item.name}</span><strong className="shrink-0 text-[#14181F]">{item.quantity}</strong></div>)}
                   </div>
                   <div className="space-y-2">
                     <h4 className="text-xs font-extrabold text-[#14181F]">Most restocked</h4>
-                    {(inventoryAnalytics?.topRestocked ?? []).length === 0 ? <p className="text-[11px] text-[#7A8491]">No restocks in this date range.</p> : inventoryAnalytics?.topRestocked.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate text-[#525C6A]">{item.name}</span><strong className="shrink-0 text-[#14181F]">{item.quantity}</strong></div>)}
+                    {(inventoryAnalytics?.topRestocked ?? []).length === 0 ? <p className="text-[11px] text-[#7A8491]">No restocks in this date range.</p> : inventoryAnalytics?.topRestocked.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate text-[#706D83]">{item.name}</span><strong className="shrink-0 text-[#14181F]">{item.quantity}</strong></div>)}
                   </div>
                 </div>
               </div>
             </section>
-            <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+            <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+                  <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div><h3 className="text-sm font-extrabold text-[#14181F]">Stock forecast & reorder planner</h3><p className="mt-1 text-[11px] text-[#7A8491]">Sales velocity over 30 days; reorder target is 14 days of projected demand.</p></div>
                 <button type="button" onClick={() => void loadInventoryForecast()} disabled={inventoryForecastLoading} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold disabled:opacity-50">Refresh forecast</button>
@@ -1553,12 +1553,12 @@ export default function AdminPage() {
                   <p className="mt-1 text-[11px] text-[#7A8491]">Search and export the complete stock movement history.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#525C6A]">{inventoryHistoryTotal.toLocaleString()} matching records</span>
+                  <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#706D83]">{inventoryHistoryTotal.toLocaleString()} matching records</span>
                   <button
                     type="button"
                     onClick={downloadInventoryMovementsCsv}
                     disabled={inventoryHistoryTotal === 0}
-                    className="rounded-xl bg-[#0C831F] px-3 py-2 text-xs font-bold text-white hover:bg-[#096B19] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="rounded-xl bg-[#6554D9] px-3 py-2 text-xs font-bold text-white hover:bg-[#5141C5] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Export CSV
                   </button>
@@ -1570,7 +1570,7 @@ export default function AdminPage() {
                   onChange={(event) => { setMovementSearch(event.target.value); setMovementPage(0); }}
                   placeholder="Search product, reason, or actor..."
                   aria-label="Search inventory activity"
-                  className="min-w-[220px] flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-[#0C831F] focus:outline-none"
+                  className="min-w-[220px] flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-[#6554D9] focus:outline-none"
                 />
                 <select
                   value={movementTypeFilter}
@@ -1590,7 +1590,7 @@ export default function AdminPage() {
                   <button
                     type="button"
                     onClick={() => { setMovementSearch(""); setMovementTypeFilter("all"); setMovementFrom(""); setMovementTo(""); setMovementPage(0); }}
-                    className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#525C6A] hover:bg-zinc-50"
+                    className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#706D83] hover:bg-zinc-50"
                   >
                     Clear filters
                   </button>
@@ -1617,7 +1617,7 @@ export default function AdminPage() {
                           <td className="py-2.5 pr-3 capitalize">{movement.movementType.replaceAll("_", " ")}</td>
                           <td className={`py-2.5 pr-3 font-extrabold ${movement.quantityDelta > 0 ? "text-emerald-700" : "text-red-600"}`}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta}</td>
                           <td className="py-2.5 pr-3 tabular-nums">{movement.quantityBefore} → {movement.quantityAfter}</td>
-                          <td className="py-2.5 pr-3 text-[#525C6A]">{movement.reason} · {movement.actorLabel}</td>
+                          <td className="py-2.5 pr-3 text-[#706D83]">{movement.reason} · {movement.actorLabel}</td>
                           <td className="py-2.5 whitespace-nowrap text-[#7A8491]">{new Date(movement.createdAt).toLocaleString()}</td>
                         </tr>
                       ))}
@@ -1637,7 +1637,7 @@ export default function AdminPage() {
               {filteredProducts.map((p) => (
                 <div
                   key={p.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-3.5 shadow-xs"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-3.5 shadow-xs"
                 >
                   <div className="flex items-center gap-3">
                     <span
@@ -1650,7 +1650,7 @@ export default function AdminPage() {
                       <div className="text-sm font-extrabold text-[#14181F]">
                         {p.name}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#525C6A]">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#706D83]">
                         <span>
                           {p.brand} · {p.unit} · {p.categoryName} ·
                         </span>
@@ -1658,7 +1658,7 @@ export default function AdminPage() {
                           type="button"
                           onClick={() => openEditProductModal(p)}
                           title="Click to edit price, discount & stock"
-                          className="rounded-md bg-[#ECFDF3] px-1.5 py-0.5 font-extrabold text-[#0C831F] underline decoration-dotted hover:bg-[#ddf7e8]"
+                          className="rounded-md bg-[#EFEDFF] px-1.5 py-0.5 font-extrabold text-[#6554D9] underline decoration-dotted hover:bg-[#ddf7e8]"
                         >
                           {formatInr(p.pricePaise)}
                         </button>
@@ -1667,7 +1667,7 @@ export default function AdminPage() {
                             <span className="line-through text-zinc-400">
                               {formatInr(p.mrpPaise)}
                             </span>
-                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-[#0C831F]">
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-[#6554D9]">
                               {discountPercent(p.pricePaise, p.mrpPaise)}% OFF
                             </span>
                           </>
@@ -1702,17 +1702,17 @@ export default function AdminPage() {
           <section className="space-y-4">
             {procurementError && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{procurementError}</p>}
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Purchase orders</div><div className="mt-1 text-2xl font-black text-[#14181F]">{supplierPerformance.totalOrders}</div><div className="mt-1 text-[10px] text-[#7A8491]">{supplierPerformance.pendingOrders} awaiting delivery</div></div>
-              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Committed procurement</div><div className="mt-1 text-2xl font-black text-[#14181F]">{formatInr(supplierPerformance.totalSpendPaise)}</div><div className="mt-1 text-[10px] text-[#7A8491]">Total value of purchase orders</div></div>
-              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Unit fulfilment</div><div className="mt-1 text-2xl font-black text-[#14181F]">{supplierPerformance.fillRate}%</div><div className="mt-1 text-[10px] text-[#7A8491]">Received units / ordered units</div></div>
-              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Active suppliers</div><div className="mt-1 text-2xl font-black text-[#14181F]">{procurement.suppliers.filter((supplier) => supplier.isActive).length}</div><div className="mt-1 text-[10px] text-[#7A8491]">{procurement.suppliers.length} saved suppliers total</div></div>
+              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Purchase orders</div><div className="mt-1 text-2xl font-black text-[#14181F]">{supplierPerformance.totalOrders}</div><div className="mt-1 text-[10px] text-[#7A8491]">{supplierPerformance.pendingOrders} awaiting delivery</div></div>
+              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Committed procurement</div><div className="mt-1 text-2xl font-black text-[#14181F]">{formatInr(supplierPerformance.totalSpendPaise)}</div><div className="mt-1 text-[10px] text-[#7A8491]">Total value of purchase orders</div></div>
+              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Unit fulfilment</div><div className="mt-1 text-2xl font-black text-[#14181F]">{supplierPerformance.fillRate}%</div><div className="mt-1 text-[10px] text-[#7A8491]">Received units / ordered units</div></div>
+              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Active suppliers</div><div className="mt-1 text-2xl font-black text-[#14181F]">{procurement.suppliers.filter((supplier) => supplier.isActive).length}</div><div className="mt-1 text-[10px] text-[#7A8491]">{procurement.suppliers.length} saved suppliers total</div></div>
             </div>
-            <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+            <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
               <div><h3 className="text-sm font-extrabold text-[#14181F]">Supplier performance</h3><p className="mt-1 text-[11px] text-[#7A8491]">Spend, purchase-order count, pending units and received-unit fulfilment.</p></div>
-              {supplierPerformance.suppliers.length === 0 ? <p className="py-4 text-xs text-[#7A8491]">Supplier metrics will appear after suppliers are added.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead className="text-[10px] uppercase tracking-wide text-[#7A8491]"><tr><th className="pb-2">Supplier</th><th className="pb-2">Orders</th><th className="pb-2">PO value</th><th className="pb-2">Pending units</th><th className="pb-2">Fulfilment</th></tr></thead><tbody>{supplierPerformance.suppliers.map((supplier) => <tr key={supplier.id} className="border-t border-zinc-100"><td className="py-3 font-bold text-[#14181F]">{supplier.name}<div className="text-[10px] font-normal text-[#7A8491]">{supplier.isActive ? "Active" : "Inactive"}</div></td><td className="py-3 tabular-nums">{supplier.orderCount}</td><td className="py-3 font-bold tabular-nums">{formatInr(supplier.spendPaise)}</td><td className="py-3 tabular-nums">{supplier.pendingUnits}</td><td className="py-3"><span className="font-bold">{supplier.fillRate === null ? "—" : `${supplier.fillRate}%`}</span>{supplier.fillRate !== null && <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-zinc-100"><div className="h-full rounded-full bg-[#0C831F]" style={{ width: `${supplier.fillRate}%` }} /></div>}</td></tr>)}</tbody></table></div>}
+              {supplierPerformance.suppliers.length === 0 ? <p className="py-4 text-xs text-[#7A8491]">Supplier metrics will appear after suppliers are added.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead className="text-[10px] uppercase tracking-wide text-[#7A8491]"><tr><th className="pb-2">Supplier</th><th className="pb-2">Orders</th><th className="pb-2">PO value</th><th className="pb-2">Pending units</th><th className="pb-2">Fulfilment</th></tr></thead><tbody>{supplierPerformance.suppliers.map((supplier) => <tr key={supplier.id} className="border-t border-zinc-100"><td className="py-3 font-bold text-[#14181F]">{supplier.name}<div className="text-[10px] font-normal text-[#7A8491]">{supplier.isActive ? "Active" : "Inactive"}</div></td><td className="py-3 tabular-nums">{supplier.orderCount}</td><td className="py-3 font-bold tabular-nums">{formatInr(supplier.spendPaise)}</td><td className="py-3 tabular-nums">{supplier.pendingUnits}</td><td className="py-3"><span className="font-bold">{supplier.fillRate === null ? "—" : `${supplier.fillRate}%`}</span>{supplier.fillRate !== null && <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-zinc-100"><div className="h-full rounded-full bg-[#6554D9]" style={{ width: `${supplier.fillRate}%` }} /></div>}</td></tr>)}</tbody></table></div>}
             </section>
             <div className="grid gap-4 xl:grid-cols-2">
-              <form onSubmit={handleCreateSupplier} className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+              <form onSubmit={handleCreateSupplier} className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
                 <div><h3 className="text-sm font-extrabold text-[#14181F]">Add supplier</h3><p className="mt-1 text-[11px] text-[#7A8491]">Save supplier contact details for future purchase orders.</p></div>
                 <input required value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Supplier / business name" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -1722,18 +1722,18 @@ export default function AdminPage() {
                   <input value={supplierForm.address} onChange={(e) => setSupplierForm({ ...supplierForm, address: e.target.value })} placeholder="Address" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button disabled={procurementBusy} className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{supplierEditingId ? "Update supplier" : "Save supplier"}</button>
+                  <button disabled={procurementBusy} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{supplierEditingId ? "Update supplier" : "Save supplier"}</button>
                   {supplierEditingId && <button type="button" disabled={procurementBusy} onClick={() => { setSupplierEditingId(null); setSupplierForm({ name: "", contactName: "", phone: "", email: "", address: "" }); }} className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-bold">Cancel edit</button>}
                 </div>
-                <div className="border-t border-zinc-100 pt-3"><div className="mb-2 text-[11px] font-extrabold text-[#525C6A]">Saved suppliers ({procurement.suppliers.length})</div>
+                <div className="border-t border-zinc-100 pt-3"><div className="mb-2 text-[11px] font-extrabold text-[#706D83]">Saved suppliers ({procurement.suppliers.length})</div>
                   <div className="max-h-64 space-y-2 overflow-y-auto">{procurement.suppliers.map((supplier) => <div key={supplier.id} className="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2"><div><span className="font-bold">{supplier.name}</span><span className={`ml-2 text-[10px] font-bold ${supplier.isActive ? "text-[#0C831F]" : "text-[#A16207]"}`}>{supplier.isActive ? "Active" : "Inactive"}</span><div className="mt-1 text-[#7A8491]">{supplier.phone || supplier.email || "No contact"}{supplier.contactName ? ` · ${supplier.contactName}` : ""}</div></div>
+                    <div className="flex flex-wrap items-center justify-between gap-2"><div><span className="font-bold">{supplier.name}</span><span className={`ml-2 text-[10px] font-bold ${supplier.isActive ? "text-[#6554D9]" : "text-[#A16207]"}`}>{supplier.isActive ? "Active" : "Inactive"}</span><div className="mt-1 text-[#7A8491]">{supplier.phone || supplier.email || "No contact"}{supplier.contactName ? ` · ${supplier.contactName}` : ""}</div></div>
                       <div className="flex gap-1"><button type="button" disabled={procurementBusy} onClick={() => { setSupplierEditingId(supplier.id); setSupplierForm({ name: supplier.name, contactName: supplier.contactName, phone: supplier.phone, email: supplier.email, address: supplier.address }); }} className="rounded-md border border-zinc-200 px-2 py-1 text-[10px] font-bold">Edit</button><button type="button" disabled={procurementBusy} onClick={() => void toggleSupplierActive(supplier)} className="rounded-md border border-zinc-200 px-2 py-1 text-[10px] font-bold">{supplier.isActive ? "Deactivate" : "Reactivate"}</button></div>
                     </div>
                   </div>)}</div>
                 </div>
               </form>
-              <form onSubmit={handleCreatePurchaseOrder} className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+              <form onSubmit={handleCreatePurchaseOrder} className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
                 <div><h3 className="text-sm font-extrabold text-[#14181F]">Create purchase order</h3><p className="mt-1 text-[11px] text-[#7A8491]">Creating an order does not change stock. Stock changes only when received.</p></div>
                 <select required value={purchaseDraft.supplierId} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, supplierId: e.target.value })} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs"><option value="">Choose supplier</option>{procurement.suppliers.filter((supplier) => supplier.isActive).map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>
                 <input value={purchaseDraft.reference} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, reference: e.target.value })} placeholder="PO reference (optional)" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
@@ -1743,11 +1743,11 @@ export default function AdminPage() {
                   <input required type="number" min="0" step="0.01" value={item.unitCostRupees} aria-label="Unit cost in rupees" onChange={(e) => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.map((line, lineIndex) => lineIndex === index ? { ...line, unitCostRupees: e.target.value } : line) }))} className="rounded-lg border border-zinc-200 px-2 py-2 text-xs" placeholder="₹ / unit" />
                   <button type="button" disabled={purchaseDraft.items.length === 1} onClick={() => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.filter((_, lineIndex) => lineIndex !== index) }))} className="rounded-lg border border-zinc-200 px-2 text-xs disabled:opacity-30">Remove</button>
                 </div>)}
-                <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPurchaseDraft((previous) => ({ ...previous, items: [...previous.items, { productId: data?.products[0]?.id ?? "", quantity: "10", unitCostRupees: "0" }] }))} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold">+ Add product</button><button disabled={procurementBusy || !procurement.suppliers.length || !data?.products.length} className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">Create purchase order</button></div>
+                <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPurchaseDraft((previous) => ({ ...previous, items: [...previous.items, { productId: data?.products[0]?.id ?? "", quantity: "10", unitCostRupees: "0" }] }))} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold">+ Add product</button><button disabled={procurementBusy || !procurement.suppliers.length || !data?.products.length} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">Create purchase order</button></div>
                 <textarea value={purchaseDraft.notes} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, notes: e.target.value })} placeholder="Notes (optional)" rows={2} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               </form>
             </div>
-            <section className="space-y-3 rounded-2xl border border-[#E7ECF0] bg-white p-4">
+            <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
               <div className="flex items-center justify-between"><div><h3 className="text-sm font-extrabold text-[#14181F]">Purchase orders</h3><p className="mt-1 text-[11px] text-[#7A8491]">Receiving creates stock movement audit entries.</p></div><button type="button" onClick={() => void loadProcurement()} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold">Refresh</button></div>
               {procurementLoading ? <p className="text-xs text-[#7A8491]">Loading procurement…</p> : procurement.purchaseOrders.length === 0 ? <p className="py-8 text-center text-xs text-[#7A8491]">No purchase orders created yet.</p> : <div className="space-y-3">{procurement.purchaseOrders.map((order) => {
                 const remaining = order.items.reduce((sum, item) => sum + item.quantityOrdered - item.quantityReceived, 0);
@@ -1755,13 +1755,13 @@ export default function AdminPage() {
                   <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-xs font-extrabold text-[#14181F]">{order.reference || `PO-${order.id.slice(0, 8)}`} · {order.supplierName}</div><div className="mt-1 text-[10px] text-[#7A8491]">{new Date(order.createdAt).toLocaleString()} · {order.status.replaceAll("_", " ")}</div></div><div className="text-right"><div className="text-xs font-black">{formatInr(order.totalCostPaise)}</div></div></div>
                   <div className="mt-3 space-y-2">{order.items.map((item) => {
                     const remainingForItem = item.quantityOrdered - item.quantityReceived;
-                    return <div key={item.id} className="grid grid-cols-[1fr_84px_auto] items-center gap-2 text-[11px] text-[#525C6A]">
+                    return <div key={item.id} className="grid grid-cols-[1fr_84px_auto] items-center gap-2 text-[11px] text-[#706D83]">
                       <span className="min-w-0">{item.productName} · {item.unit}<span className="ml-1 font-bold">{item.quantityReceived}/{item.quantityOrdered}</span></span>
-                      {remainingForItem > 0 ? <input type="number" min="0" max={remainingForItem} step="1" value={receiveQuantities[item.id] ?? ""} onChange={(e) => setReceiveQuantities((previous) => ({ ...previous, [item.id]: e.target.value }))} aria-label={`Received quantity for ${item.productName}`} placeholder={`Max ${remainingForItem}`} className="w-full rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /> : <span className="text-right text-[10px] font-bold text-[#0C831F]">Complete</span>}
+                      {remainingForItem > 0 ? <input type="number" min="0" max={remainingForItem} step="1" value={receiveQuantities[item.id] ?? ""} onChange={(e) => setReceiveQuantities((previous) => ({ ...previous, [item.id]: e.target.value }))} aria-label={`Received quantity for ${item.productName}`} placeholder={`Max ${remainingForItem}`} className="w-full rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /> : <span className="text-right text-[10px] font-bold text-[#6554D9]">Complete</span>}
                       {remainingForItem > 0 && <span className="text-[10px] text-[#7A8491]">left</span>}
                     </div>;
                   })}</div>
-                  {remaining > 0 && <button type="button" disabled={procurementBusy || !order.items.some((item) => Number(receiveQuantities[item.id] ?? 0) > 0)} onClick={() => void receivePurchaseOrder(order)} className="mt-3 rounded-lg bg-[#0C831F] px-3 py-2 text-[10px] font-extrabold text-white disabled:opacity-50">Record received quantities</button>}
+                  {remaining > 0 && <button type="button" disabled={procurementBusy || !order.items.some((item) => Number(receiveQuantities[item.id] ?? 0) > 0)} onClick={() => void receivePurchaseOrder(order)} className="mt-3 rounded-lg bg-[#6554D9] px-3 py-2 text-[10px] font-extrabold text-white disabled:opacity-50">Record received quantities</button>}
                   {(order.status === "ordered" || order.status === "partially_received") && <button type="button" disabled={procurementBusy} onClick={() => void cancelPurchaseOrder(order)} className="mt-3 ml-2 rounded-lg border border-red-200 px-3 py-2 text-[10px] font-extrabold text-red-700 disabled:opacity-50">Cancel purchase order</button>}
                 </div>;
               })}</div>}
@@ -1769,8 +1769,8 @@ export default function AdminPage() {
           </section>
         ) : tab === "riders" ? (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7ECF0] bg-white px-4 py-3 shadow-xs">
-              <div className="text-xs font-bold text-[#525C6A]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E8E5F2] bg-white px-4 py-3 shadow-xs">
+              <div className="text-xs font-bold text-[#706D83]">
                 Register riders individually or bulk import from Excel/CSV:
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1781,7 +1781,7 @@ export default function AdminPage() {
                 >
                   ⬇ Sample Rider Excel
                 </button>
-                <label className="cursor-pointer rounded-xl border border-[#0C831F] bg-[#ECFDF3] px-3 py-1.5 text-xs font-extrabold text-[#0C831F] hover:bg-[#ddf7e8]">
+                <label className="cursor-pointer rounded-xl border border-[#6554D9] bg-[#EFEDFF] px-3 py-1.5 text-xs font-extrabold text-[#6554D9] hover:bg-[#ddf7e8]">
                   {bulkBusy ? "Importing..." : "Bulk Register Riders (Excel)"}
                   <input
                     type="file"
@@ -1809,7 +1809,7 @@ export default function AdminPage() {
                 notify("Added delivery partner");
                 loadOverview();
               }}
-              className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs sm:grid-cols-5"
+              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs sm:grid-cols-5"
             >
               <input
                 required
@@ -1853,7 +1853,7 @@ export default function AdminPage() {
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
               >
                 + Add Rider
               </button>
@@ -1861,14 +1861,14 @@ export default function AdminPage() {
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {(data?.riders ?? []).length === 0 ? (
-                <div className="col-span-full rounded-2xl border border-[#E7ECF0] bg-white p-8 text-center text-xs text-[#525C6A]">
+                <div className="col-span-full rounded-2xl border border-[#E8E5F2] bg-white p-8 text-center text-xs text-[#706D83]">
                   No custom riders added yet. Add a delivery partner above to appear in Order Assignment and Nearby Rider Radar.
                 </div>
               ) : (
                 (data?.riders ?? []).map((rider) => (
                   <div
                     key={rider.id}
-                    className="flex items-start justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                    className="flex items-start justify-between gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs"
                   >
                     <div>
                       <div className="flex items-center gap-2">
@@ -1885,10 +1885,10 @@ export default function AdminPage() {
                           {rider.isActive ? "Active" : "Paused"}
                         </span>
                       </div>
-                      <div className="mt-1 text-xs text-[#525C6A]">
+                      <div className="mt-1 text-xs text-[#706D83]">
                         {rider.phone} · {rider.pincode}
                       </div>
-                      <div className="text-[11px] text-[#525C6A]">
+                      <div className="text-[11px] text-[#706D83]">
                         {rider.vehicle} · {rider.rating}
                       </div>
                     </div>
@@ -1929,11 +1929,11 @@ export default function AdminPage() {
             </div>
           </section>
         ) : tab === "notifications" ? (
-          <section className="rounded-2xl border border-[#E7ECF0] bg-white p-5 shadow-xs">
+          <section className="rounded-2xl border border-[#E8E5F2] bg-white p-5 shadow-xs">
             <h2 className="text-base font-extrabold text-[#14181F]">
               Send Push / In-App Notification
             </h2>
-            <p className="mt-1 text-xs text-[#525C6A]">
+            <p className="mt-1 text-xs text-[#706D83]">
               Broadcast live announcements &amp; offers to all OMINO users.
             </p>
             <form
@@ -1971,7 +1971,7 @@ export default function AdminPage() {
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#0C831F] px-5 py-2.5 text-xs font-extrabold text-white"
+                className="rounded-xl bg-[#6554D9] px-5 py-2.5 text-xs font-extrabold text-white"
               >
                 Send Notification
               </button>
@@ -1995,7 +1995,7 @@ export default function AdminPage() {
                 notify("Banner added");
                 loadOverview();
               }}
-              className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 sm:grid-cols-5"
+              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-5"
             >
               <input
                 required
@@ -2033,7 +2033,7 @@ export default function AdminPage() {
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
               >
                 + Add Banner
               </button>
@@ -2093,7 +2093,7 @@ export default function AdminPage() {
                 notify("Service hub saved");
                 loadOverview();
               }}
-              className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 sm:grid-cols-5"
+              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-5"
             >
               <input
                 required
@@ -2138,7 +2138,7 @@ export default function AdminPage() {
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
               >
                 + Save Hub
               </button>
@@ -2148,13 +2148,13 @@ export default function AdminPage() {
               {data?.serviceAreas.map((area) => (
                 <div
                   key={area.id}
-                  className="flex items-center justify-between rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                  className="flex items-center justify-between rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs"
                 >
                   <div>
                     <div className="text-sm font-extrabold text-[#14181F]">
                       {area.pincode} · {area.city}
                     </div>
-                    <div className="text-xs text-[#525C6A]">
+                    <div className="text-xs text-[#706D83]">
                       {area.storeName} · {area.etaMinutes} mins ETA
                     </div>
                   </div>
@@ -2209,7 +2209,7 @@ export default function AdminPage() {
                 notify("Promo coupon created");
                 loadOverview();
               }}
-              className="grid gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs sm:grid-cols-3 lg:grid-cols-7"
+              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs sm:grid-cols-3 lg:grid-cols-7"
             >
               <input
                 required
@@ -2279,7 +2279,7 @@ export default function AdminPage() {
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white"
+                className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
               >
                 + Add Coupon
               </button>
@@ -2289,11 +2289,11 @@ export default function AdminPage() {
               {(data?.coupons ?? []).map((coupon) => (
                 <div
                   key={coupon.id}
-                  className="flex items-start justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                  className="flex items-start justify-between gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs"
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="rounded-lg bg-[#ECFDF3] px-2 py-0.5 text-xs font-black text-[#0C831F]">
+                      <span className="rounded-lg bg-[#EFEDFF] px-2 py-0.5 text-xs font-black text-[#6554D9]">
                         {coupon.code}
                       </span>
                       <span
@@ -2309,7 +2309,7 @@ export default function AdminPage() {
                     <div className="mt-1 text-sm font-extrabold text-[#14181F]">
                       {coupon.label}
                     </div>
-                    <div className="text-xs text-[#525C6A]">
+                    <div className="text-xs text-[#706D83]">
                       {coupon.description} · Min {formatInr(coupon.minOrderPaise)}
                     </div>
                   </div>
@@ -2353,14 +2353,14 @@ export default function AdminPage() {
         {tab === "claims" && (
           <section className="space-y-3">
             {(data?.claims ?? []).length === 0 ? (
-              <div className="rounded-2xl border border-[#E7ECF0] bg-white p-8 text-center text-sm text-[#525C6A]">
+              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-8 text-center text-sm text-[#706D83]">
                 No support claims filed yet.
               </div>
             ) : (
               (data?.claims ?? []).map((claim) => (
                 <div
                   key={claim.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs"
                 >
                   <div>
                     <div className="flex items-center gap-2">
@@ -2379,7 +2379,7 @@ export default function AdminPage() {
                         {claim.status}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-[#525C6A]">
+                    <p className="mt-1 text-xs text-[#706D83]">
                       Reason: {claim.reason}
                     </p>
                   </div>
@@ -2399,7 +2399,7 @@ export default function AdminPage() {
                             notify("Claim approved & wallet refunded");
                             loadOverview();
                           }}
-                          className="rounded-xl bg-[#0C831F] px-3 py-1.5 text-xs font-extrabold text-white"
+                          className="rounded-xl bg-[#6554D9] px-3 py-1.5 text-xs font-extrabold text-white"
                         >
                           Approve & Refund
                         </button>
@@ -2459,7 +2459,7 @@ export default function AdminPage() {
               setEditModal(null);
               loadOverview();
             }}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -2473,7 +2473,7 @@ export default function AdminPage() {
                   <h2 className="text-base font-black text-[#14181F]">
                     {editModal.product.name}
                   </h2>
-                  <p className="text-xs text-[#525C6A]">
+                  <p className="text-xs text-[#706D83]">
                     {editModal.product.brand} · {editModal.product.unit}
                   </p>
                 </div>
@@ -2489,7 +2489,7 @@ export default function AdminPage() {
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] font-extrabold uppercase text-[#525C6A]">
+                <label className="block text-[11px] font-extrabold uppercase text-[#706D83]">
                   MRP (₹)
                 </label>
                 <input
@@ -2519,7 +2519,7 @@ export default function AdminPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold uppercase text-[#525C6A]">
+                <label className="block text-[11px] font-extrabold uppercase text-[#706D83]">
                   Price (₹)
                 </label>
                 <input
@@ -2544,12 +2544,12 @@ export default function AdminPage() {
                         : prev,
                     );
                   }}
-                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-[#0C831F]"
+                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-[#6554D9]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold uppercase text-[#525C6A]">
+                <label className="block text-[11px] font-extrabold uppercase text-[#706D83]">
                   Discount (%)
                 </label>
                 <input
@@ -2583,7 +2583,7 @@ export default function AdminPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-extrabold uppercase text-[#525C6A]">
+              <label className="block text-[11px] font-extrabold uppercase text-[#706D83]">
                 Stock / Stack Quantity
               </label>
               <div className="mt-1 flex items-center gap-2">
@@ -2646,7 +2646,7 @@ export default function AdminPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5">
-              <label className="cursor-pointer rounded-lg border border-dashed border-[#0C831F] bg-[#ECFDF3] px-3 py-1.5 text-xs font-extrabold text-[#0C831F]">
+              <label className="cursor-pointer rounded-lg border border-dashed border-[#6554D9] bg-[#EFEDFF] px-3 py-1.5 text-xs font-extrabold text-[#6554D9]">
                 {editModal.imageDataUrl ? "Change Photo" : "Upload / Replace Photo"}
                 <input
                   type="file"
@@ -2673,7 +2673,7 @@ export default function AdminPage() {
                   className="h-10 w-10 rounded-lg border border-zinc-200 object-cover"
                 />
               ) : (
-                <span className="text-[11px] text-[#525C6A]">
+                <span className="text-[11px] text-[#706D83]">
                   Optional: replaces default artwork
                 </span>
               )}
@@ -2710,7 +2710,7 @@ export default function AdminPage() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#0C831F] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#096B19]"
+                  className="rounded-xl bg-[#6554D9] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#5141C5]"
                 >
                   Save Changes
                 </button>
@@ -2722,16 +2722,16 @@ export default function AdminPage() {
 
       {tab === "refunds" && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs">
+          <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs">
             <div>
               <h2 className="text-base font-extrabold text-[#14181F]">Payment &amp; refund ledger</h2>
-              <p className="mt-1 text-xs text-[#525C6A]">Wallet credits and Razorpay refunds are shown separately. Reconcile checks the refund status directly with Razorpay.</p>
+              <p className="mt-1 text-xs text-[#706D83]">Wallet credits and Razorpay refunds are shown separately. Reconcile checks the refund status directly with Razorpay.</p>
             </div>
-            <button type="button" onClick={() => void loadRefunds()} disabled={refundsLoading} className="rounded-xl bg-[#0C831F] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{refundsLoading ? "Refreshing…" : "Refresh ledger"}</button>
+            <button type="button" onClick={() => void loadRefunds()} disabled={refundsLoading} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{refundsLoading ? "Refreshing…" : "Refresh ledger"}</button>
           </div>
-          <div className="flex flex-wrap gap-2 rounded-2xl border border-[#E7ECF0] bg-white p-3">
-            <input value={refundSearch} onChange={(e) => setRefundSearch(e.target.value)} placeholder="Search order, refund, payment, phone…" className="min-w-[220px] flex-1 rounded-xl border border-[#E7ECF0] px-3 py-2 text-xs outline-none focus:border-[#0C831F]" />
-            <select value={refundStatusFilter} onChange={(e) => setRefundStatusFilter(e.target.value)} className="rounded-xl border border-[#E7ECF0] px-3 py-2 text-xs">
+          <div className="flex flex-wrap gap-2 rounded-2xl border border-[#E8E5F2] bg-white p-3">
+            <input value={refundSearch} onChange={(e) => setRefundSearch(e.target.value)} placeholder="Search order, refund, payment, phone…" className="min-w-[220px] flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-xs outline-none focus:border-[#6554D9]" />
+            <select value={refundStatusFilter} onChange={(e) => setRefundStatusFilter(e.target.value)} className="rounded-xl border border-[#E8E5F2] px-3 py-2 text-xs">
               <option value="all">All records</option><option value="paid">Eligible paid orders</option><option value="refund_requested">Refund request pending</option><option value="wallet_credited">Wallet credited</option><option value="pending">Refund pending</option><option value="processed">Refund processed</option><option value="failed">Refund failed</option>
             </select>
           </div>
@@ -2744,13 +2744,13 @@ export default function AdminPage() {
               const matchesQuery = !q || [row.id, row.orderId, row.gatewayRefundId, row.gatewayPaymentId, row.gatewayOrderId, row.customerName, row.customerPhone, row.refundReason, row.refundAdminName].some((value) => String(value ?? "").toLowerCase().includes(q));
               return matchesStatus && matchesQuery;
             });
-            return visible.length === 0 ? <div className="rounded-2xl border border-[#E7ECF0] bg-white p-10 text-center text-sm text-[#525C6A]">No matching payment or refund records.</div> : <div className="space-y-3">{visible.map((row) => {
+            return visible.length === 0 ? <div className="rounded-2xl border border-[#E8E5F2] bg-white p-10 text-center text-sm text-[#706D83]">No matching payment or refund records.</div> : <div className="space-y-3">{visible.map((row) => {
               const walletCredit = row.paymentStatus === "wallet_credited";
               const status = walletCredit ? "Wallet credited" : (row.gatewayRefundStatus ?? row.paymentStatus).replaceAll("_", " ");
               const statusClass = walletCredit ? "bg-blue-50 text-blue-700" : row.gatewayRefundStatus === "processed" ? "bg-green-50 text-green-700" : row.gatewayRefundStatus === "failed" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700";
-              return <article key={row.id} className="rounded-2xl border border-[#E7ECF0] bg-white p-4 shadow-xs">
+              return <article key={row.id} className="rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div><div className="text-xs font-extrabold text-[#0C831F]">{row.orderId ? `Order #${row.orderId.slice(0, 8)}` : "Payment intent"}</div><div className="mt-1 text-sm font-bold text-[#14181F]">{row.customerName || "OMINO customer"} · {row.customerPhone}</div><div className="mt-1 text-[11px] text-[#525C6A]">Intent {row.id.slice(0, 12)} · {row.purpose}</div></div>
+                  <div><div className="text-xs font-extrabold text-[#6554D9]">{row.orderId ? `Order #${row.orderId.slice(0, 8)}` : "Payment intent"}</div><div className="mt-1 text-sm font-bold text-[#14181F]">{row.customerName || "OMINO customer"} · {row.customerPhone}</div><div className="mt-1 text-[11px] text-[#706D83]">Intent {row.id.slice(0, 12)} · {row.purpose}</div></div>
                   <span className={`rounded-full px-3 py-1 text-[10px] font-extrabold uppercase ${statusClass}`}>{status}</span>
                 </div>
                 <div className="mt-4 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
@@ -2759,9 +2759,9 @@ export default function AdminPage() {
                   <div><div className="text-[10px] font-bold uppercase text-[#7A8491]">Refund ID</div><div className="mt-1 break-all font-semibold text-[#14181F]">{row.gatewayRefundId ?? "Not created"}</div></div>
                   <div><div className="text-[10px] font-bold uppercase text-[#7A8491]">Payment ID</div><div className="mt-1 break-all font-semibold text-[#14181F]">{row.gatewayPaymentId ?? "—"}</div></div>
                 </div>
-                <div className="mt-4 rounded-xl bg-[#F8FAFC] p-3 text-xs"><div className="font-extrabold text-[#14181F]">Refund audit</div><div className="mt-1 text-[#525C6A]">Reason: {row.refundReason || "No audit record yet"} · Initiated by: {row.refundAdminName || (row.refundAdminId ? "Admin account" : "Legacy admin key / unknown")}</div><div className="mt-1 text-[10px] text-[#7A8491]">Requested: {row.refundAuditCreatedAt ? new Date(row.refundAuditCreatedAt).toLocaleString() : "—"} · Audit status: {row.refundAuditStatus || "—"}</div></div>
-                {(row.paymentStatus === "paid" || row.paymentStatus === "refund_requested") && !row.gatewayRefundId && <div className="mt-3"><label className="mb-1 block text-[10px] font-extrabold uppercase text-[#525C6A]">Reason for refund (required)</label><textarea value={refundReasons[row.id] ?? ""} onChange={(e) => setRefundReasons((prev) => ({ ...prev, [row.id]: e.target.value }))} maxLength={500} rows={2} placeholder="Explain why this order is being refunded…" className="w-full rounded-xl border border-[#E7ECF0] px-3 py-2 text-xs outline-none focus:border-[#0C831F]" /></div>}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E7ECF0] pt-3"><div className="text-[10px] text-[#7A8491]">{walletCredit ? `Wallet credited ${row.walletCreditedAt ? new Date(row.walletCreditedAt).toLocaleString() : "—"}` : `Last provider update ${row.gatewayRefundUpdatedAt ? new Date(row.gatewayRefundUpdatedAt).toLocaleString() : "—"}`}</div>{(row.paymentStatus === "paid" || row.paymentStatus === "refund_requested") && !row.gatewayRefundId && <button type="button" disabled={reconcilingRefund === row.id} onClick={async () => { const retry = row.paymentStatus === "refund_requested"; const confirmed = window.confirm(`${retry ? "Retry the same pending refund request" : "Issue a FULL Razorpay refund"} of ${formatInr(row.amountPaise)} to ${row.customerName || row.customerPhone}? This sends a real refund request to Razorpay.`); if (!confirmed) return; const reason = (refundReasons[row.id] ?? "").trim(); if (reason.length < 5) { notify("Enter a refund reason (at least 5 characters)"); return; } setReconcilingRefund(row.id); try { const result = await adminFetch<{ refund: { id: string; status: string } }>(`/admin/payments/intents/${encodeURIComponent(row.id)}/refund`, { method: "POST", body: JSON.stringify({ reason }) }); notify(`Razorpay refund ${result.refund.id}: ${result.refund.status}`); await loadRefunds(); } catch (err) { notify(err instanceof Error ? err.message : "Refund request failed"); await loadRefunds(); } finally { setReconcilingRefund(null); } }} className="rounded-lg bg-red-600 px-3 py-2 text-[11px] font-extrabold text-white disabled:opacity-50">{reconcilingRefund === row.id ? "Submitting refund…" : row.paymentStatus === "refund_requested" ? "Retry same refund request" : "Issue full refund"}</button>}{row.gatewayRefundId && <button type="button" disabled={reconcilingRefund === row.gatewayRefundId} onClick={async () => { setReconcilingRefund(row.gatewayRefundId); try { const result = await adminFetch<{ refund: { status: string } }>(`/admin/payments/refunds/${encodeURIComponent(row.gatewayRefundId!)}/reconcile`, { method: "POST" }); notify(`Razorpay refund status: ${result.refund.status}`); await loadRefunds(); } catch (err) { notify(err instanceof Error ? err.message : "Refund reconciliation failed"); } finally { setReconcilingRefund(null); } }} className="rounded-lg border border-[#0C831F] px-3 py-2 text-[11px] font-extrabold text-[#0C831F] disabled:opacity-50">{reconcilingRefund === row.gatewayRefundId ? "Checking Razorpay…" : "Reconcile with Razorpay"}</button>}</div>
+                <div className="mt-4 rounded-xl bg-[#F8FAFC] p-3 text-xs"><div className="font-extrabold text-[#14181F]">Refund audit</div><div className="mt-1 text-[#706D83]">Reason: {row.refundReason || "No audit record yet"} · Initiated by: {row.refundAdminName || (row.refundAdminId ? "Admin account" : "Legacy admin key / unknown")}</div><div className="mt-1 text-[10px] text-[#7A8491]">Requested: {row.refundAuditCreatedAt ? new Date(row.refundAuditCreatedAt).toLocaleString() : "—"} · Audit status: {row.refundAuditStatus || "—"}</div></div>
+                {(row.paymentStatus === "paid" || row.paymentStatus === "refund_requested") && !row.gatewayRefundId && <div className="mt-3"><label className="mb-1 block text-[10px] font-extrabold uppercase text-[#706D83]">Reason for refund (required)</label><textarea value={refundReasons[row.id] ?? ""} onChange={(e) => setRefundReasons((prev) => ({ ...prev, [row.id]: e.target.value }))} maxLength={500} rows={2} placeholder="Explain why this order is being refunded…" className="w-full rounded-xl border border-[#E8E5F2] px-3 py-2 text-xs outline-none focus:border-[#6554D9]" /></div>}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E8E5F2] pt-3"><div className="text-[10px] text-[#7A8491]">{walletCredit ? `Wallet credited ${row.walletCreditedAt ? new Date(row.walletCreditedAt).toLocaleString() : "—"}` : `Last provider update ${row.gatewayRefundUpdatedAt ? new Date(row.gatewayRefundUpdatedAt).toLocaleString() : "—"}`}</div>{(row.paymentStatus === "paid" || row.paymentStatus === "refund_requested") && !row.gatewayRefundId && <button type="button" disabled={reconcilingRefund === row.id} onClick={async () => { const retry = row.paymentStatus === "refund_requested"; const confirmed = window.confirm(`${retry ? "Retry the same pending refund request" : "Issue a FULL Razorpay refund"} of ${formatInr(row.amountPaise)} to ${row.customerName || row.customerPhone}? This sends a real refund request to Razorpay.`); if (!confirmed) return; const reason = (refundReasons[row.id] ?? "").trim(); if (reason.length < 5) { notify("Enter a refund reason (at least 5 characters)"); return; } setReconcilingRefund(row.id); try { const result = await adminFetch<{ refund: { id: string; status: string } }>(`/admin/payments/intents/${encodeURIComponent(row.id)}/refund`, { method: "POST", body: JSON.stringify({ reason }) }); notify(`Razorpay refund ${result.refund.id}: ${result.refund.status}`); await loadRefunds(); } catch (err) { notify(err instanceof Error ? err.message : "Refund request failed"); await loadRefunds(); } finally { setReconcilingRefund(null); } }} className="rounded-lg bg-red-600 px-3 py-2 text-[11px] font-extrabold text-white disabled:opacity-50">{reconcilingRefund === row.id ? "Submitting refund…" : row.paymentStatus === "refund_requested" ? "Retry same refund request" : "Issue full refund"}</button>}{row.gatewayRefundId && <button type="button" disabled={reconcilingRefund === row.gatewayRefundId} onClick={async () => { setReconcilingRefund(row.gatewayRefundId); try { const result = await adminFetch<{ refund: { status: string } }>(`/admin/payments/refunds/${encodeURIComponent(row.gatewayRefundId!)}/reconcile`, { method: "POST" }); notify(`Razorpay refund status: ${result.refund.status}`); await loadRefunds(); } catch (err) { notify(err instanceof Error ? err.message : "Refund reconciliation failed"); } finally { setReconcilingRefund(null); } }} className="rounded-lg border border-[#6554D9] px-3 py-2 text-[11px] font-extrabold text-[#6554D9] disabled:opacity-50">{reconcilingRefund === row.gatewayRefundId ? "Checking Razorpay…" : "Reconcile with Razorpay"}</button>}</div>
               </article>;
             })}</div>;
           })()}
