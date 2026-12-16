@@ -106,6 +106,7 @@ jobs:
         run: pnpm --filter @omino/api db:seed
 
       - name: Run API integration tests
+        timeout-minutes: 4
         run: pnpm --filter @omino/api test
 
       - name: Typecheck web app
