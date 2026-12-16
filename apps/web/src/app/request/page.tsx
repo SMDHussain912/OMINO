@@ -64,7 +64,7 @@ export default function RequestAnythingPage() {
   const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
   const seenMessageIdsRef = useRef<Record<string, string>>({});
   const unreadPollInFlightRef = useRef(false);
-  const chatPollInFlightRef = useRef(false);
+  const chatPollInFlightRef = useRef<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const lastChatMessageIdRef = useRef<string | null>(null);
 
@@ -169,18 +169,18 @@ export default function RequestAnythingPage() {
     if (!chatRequest) return;
     let cancelled = false;
     const loadMessages = async () => {
-      if (chatPollInFlightRef.current) return;
-      chatPollInFlightRef.current = true;
+      if (chatPollInFlightRef.current === chatRequest.id) return;
+      chatPollInFlightRef.current = chatRequest.id;
       try {
         const result = await api.customRequestMessages(chatRequest.id);
         if (!cancelled) {
           await api.markCustomRequestMessagesRead(chatRequest.id);
-          applyChatMessages(result.messages);
+          if (!cancelled) applyChatMessages(result.messages);
         }
       } catch {
         // Keep the last messages visible if a temporary refresh fails.
       } finally {
-        chatPollInFlightRef.current = false;
+        if (chatPollInFlightRef.current === chatRequest.id) chatPollInFlightRef.current = null;
       }
     };
     void loadMessages();

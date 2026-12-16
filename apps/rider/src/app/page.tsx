@@ -28,7 +28,7 @@ export default function RiderPanelPage() {
   const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
   const seenMessageIdsRef = useRef<Record<string, string>>({});
   const unreadPollInFlightRef = useRef(false);
-  const chatPollInFlightRef = useRef(false);
+  const chatPollInFlightRef = useRef<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const lastChatMessageIdRef = useRef<string | null>(null);
   const applyChatMessages = (messages: CustomRequestMessage[]) => {
@@ -185,8 +185,8 @@ export default function RiderPanelPage() {
     if (!savedToken || !chatRequest) return;
     let cancelled = false;
     const loadMessages = async () => {
-      if (chatPollInFlightRef.current) return;
-      chatPollInFlightRef.current = true;
+      if (chatPollInFlightRef.current === chatRequest.id) return;
+      chatPollInFlightRef.current = chatRequest.id;
       try {
         const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
           headers: { Authorization: `Bearer ${savedToken}` },
@@ -197,10 +197,10 @@ export default function RiderPanelPage() {
             method: "POST",
             headers: { Authorization: `Bearer ${savedToken}` },
           });
-          applyChatMessages(json.messages ?? []);
+          if (!cancelled) applyChatMessages(json.messages ?? []);
         }
       } catch { /* retry on next poll */ }
-      finally { chatPollInFlightRef.current = false; }
+      finally { if (chatPollInFlightRef.current === chatRequest.id) chatPollInFlightRef.current = null; }
     };
     void loadMessages();
     const timer = setInterval(() => void loadMessages(), 3000);
