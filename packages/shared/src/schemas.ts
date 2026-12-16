@@ -6,15 +6,13 @@ export const phoneSchema = z
 
 export const pincodeSchema = z.string().regex(/^\d{6}$/, "Enter a 6-digit pincode");
 
-export const otpRequestSchema = z.object({
-  phone: phoneSchema,
-});
-
-export const otpVerifySchema = z.object({
-  phone: phoneSchema,
-  code: z.string().regex(/^\d{6}$/, "Enter the 6-digit OTP"),
-  cartId: z.string().uuid().optional(),
-});
+export const emailSchema = z.string().trim().email().max(254).transform((value) => value.toLowerCase());
+export const registerSchema = z.object({ email: emailSchema, password: z.string().min(10).max(128), name: z.string().trim().min(1).max(60).optional() });
+export const emailOtpRequestSchema = z.object({ email: emailSchema });
+export const emailOtpVerifySchema = z.object({ email: emailSchema, code: z.string().regex(/^\\d{6}$/, "Enter the 6-digit OTP"), cartId: z.string().uuid().optional() });
+export const loginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128), cartId: z.string().uuid().optional() });
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+export const resetPasswordSchema = z.object({ token: z.string().min(32).max(256), password: z.string().min(10).max(128) });
 
 export const addressInputSchema = z.object({
   label: z.string().min(1).max(40).default("Home"),
