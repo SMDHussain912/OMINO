@@ -57,7 +57,12 @@ export default function RiderPanelPage() {
       const nextOrders: AdminOrder[] = json.orders ?? [];
       if (reqRes.ok) {
         const reqJson = await reqRes.json().catch(() => ({}));
-        setCustomRequests(reqJson.requests ?? []);
+        const nextRequests: CustomRequest[] = reqJson.requests ?? [];
+        setCustomRequests(nextRequests);
+        setChatRequest((current) => {
+          if (!current) return null;
+          return nextRequests.find((request) => request.id === current.id && request.status === "accepted") ?? null;
+        });
       }
       const activeCount = nextOrders.filter(
         (o) => o.status !== "delivered" && o.status !== "cancelled",
