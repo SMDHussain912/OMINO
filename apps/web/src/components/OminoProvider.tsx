@@ -56,6 +56,8 @@ type OminoContextValue = {
   forgotPassword: (email: string) => Promise<void>;
   requestLegacyEmailMigration: (email: string) => Promise<{ devOtp?: string }>;
   verifyLegacyEmailMigration: (email: string, code: string, password: string) => Promise<void>;
+  legacyRequestPhoneOtp: (phone: string) => Promise<{ devOtp?: string; channel?: string }>;
+  legacyVerifyPhoneOtp: (phone: string, code: string) => Promise<void>;
   logout: () => void;
   updateProfile: (name: string) => Promise<void>;
   topupWallet: (payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => Promise<void>;
@@ -322,6 +324,18 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     setUser(result.user);
   }, []);
 
+  const legacyRequestPhoneOtp = useCallback(async (phone: string) => {
+    return api.legacyRequestPhoneOtp(phone);
+  }, []);
+
+  const legacyVerifyPhoneOtp = useCallback(async (phone: string, code: string) => {
+    const session = await api.legacyVerifyPhoneOtp(phone, code, storage.getCartId() ?? undefined);
+    storage.setToken(session.token);
+    setUser(session.user);
+    syncCart(session.cart);
+    await loadAuthedData();
+  }, [loadAuthedData, syncCart]);
+
   const logout = useCallback(() => {
     storage.setToken(null);
     setUser(null);
@@ -517,6 +531,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     forgotPassword,
     requestLegacyEmailMigration,
     verifyLegacyEmailMigration,
+    legacyRequestPhoneOtp,
+    legacyVerifyPhoneOtp,
     logout,
     updateProfile,
     topupWallet,
