@@ -345,3 +345,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (hover:hover) and (pointer:fine) {
  .omino-interactive-card:hover { border-color: rgba(101,84,217,.32); box-shadow: 0 16px 34px rgba(81,65,197,.11); }
 }
+
+/* Responsive baseline: prevent viewport-level horizontal scrolling while keeping data tables swipeable. */
+html, body { max-width: 100%; overflow-x: clip; }
+body { min-width: 320px; }
+main, section, article, header, footer, nav, aside { min-width: 0; }
+img, video, canvas { max-width: 100%; height: auto; }
+input, select, textarea { min-width: 0; }
+.overflow-x-auto { max-width: 100%; overscroll-behavior-x: contain; }
+@supports (padding: env(safe-area-inset-bottom)) {
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 640px) {
+  .omino-page-enter { animation-duration: .25s; }
+  button, a { touch-action: manipulation; }
+}
