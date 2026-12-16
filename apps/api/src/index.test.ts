@@ -13,6 +13,7 @@ import {
   emailChallenges,
   passwordResetTokens,
   inventory,
+  inventoryMovements,
   notifications,
   orderItems,
   orders,
@@ -112,6 +113,7 @@ after(async () => {
     .from(products)
     .where(eq(products.name, "Bulk Test Apple"));
   for (const p of bulkProds) {
+    await db.delete(inventoryMovements).where(eq(inventoryMovements.productId, p.id));
     await db.delete(inventory).where(eq(inventory.productId, p.id));
     await db.delete(products).where(eq(products.id, p.id));
   }
@@ -120,6 +122,7 @@ after(async () => {
     .from(products)
     .where(eq(products.name, "Rider Lifecycle Test Product"));
   for (const p of riderTestProducts) {
+    await db.delete(inventoryMovements).where(eq(inventoryMovements.productId, p.id));
     await db.delete(inventory).where(eq(inventory.productId, p.id));
     await db.delete(products).where(eq(products.id, p.id));
   }
