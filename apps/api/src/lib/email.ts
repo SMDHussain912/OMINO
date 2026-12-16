@@ -72,6 +72,7 @@ export async function sendEmail(input: {
     throw new Error("Invalid recipient email address");
   }
 
+  const crlf = "\r\n";
   const boundary = `omino-${crypto.randomUUID()}`;
   const headers = [
     `From: ${from}`,
@@ -81,23 +82,32 @@ export async function sendEmail(input: {
     input.html ? `Content-Type: multipart/alternative; boundary="${boundary}"` : "Content-Type: text/plain; charset=UTF-8",
   ];
 
+  const encodeMimePart = (value: string) =>
+    Buffer.from(value, "utf8").toString("base64").match(/.{1,76}/g)?.join(crlf) ?? "";
+
   const body = input.html
     ? [
         `--${boundary}`,
         "Content-Type: text/plain; charset=UTF-8",
-        "Content-Transfer-Encoding: 8bit",
+        "Content-Transfer-Encoding: base64",
         "",
-        input.text,
+        encodeMimePart(input.text),
         `--${boundary}`,
         "Content-Type: text/html; charset=UTF-8",
-        "Content-Transfer-Encoding: 8bit",
+        "Content-Transfer-Encoding: base64",
         "",
-        input.html,
+        encodeMimePart(input.html),
         `--${boundary}--`,
-      ].join("\r\n")
-    : input.text;
+        "",
+      ].join(crlf)
+    : [
+        "Content-Transfer-Encoding: base64",
+        "",
+        encodeMimePart(input.text),
+      ].join(crlf);
 
-  const raw = encodeBase64Url(`${headers.join("\r\n")}\\r\\n\\r\\n${body}`);
+  // RFC 5322 requires a real CRLF-CRLF separator between headers and body.
+  const raw = encodeBase64Url(`${headers.join(crlf)}${crlf}${crlf}${body}`);
   const accessToken = await getAccessToken();
   const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
