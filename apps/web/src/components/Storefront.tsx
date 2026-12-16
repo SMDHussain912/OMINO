@@ -556,7 +556,7 @@ export function Storefront() {
                 href="/request"
                 className="ml-auto inline-flex items-center gap-1 rounded-full bg-[#14181F] px-3.5 py-1.5 text-xs font-extrabold text-[#F8CB46] transition hover:opacity-90"
               >
-                <Zap className="h-3.5 w-3.5" /> Request Anything
+                <Zap className="h-3.5 w-3.5" /> Custom Request
               </Link>
             </section>
 
