@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
   orderTitle: { color: "#fff", fontSize: 17, fontWeight: "900" }, address: { color: "#dce3ec", lineHeight: 20 }, amount: { color: "#b6f36b", fontSize: 20, fontWeight: "900" },
   empty: { color: "#dce3ec", backgroundColor: "#171f2b", padding: 20, borderRadius: 14, textAlign: "center" },
   tabs: { flexDirection: "row", gap: 8 }, tab: { flex: 1, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: "#465365", alignItems: "center" }, tabActive: { backgroundColor: "#b6f36b", borderColor: "#b6f36b" }, tabText: { color: "#dce3ec", fontSize: 12, fontWeight: "800" }, tabTextActive: { color: "#111820" },
-  requestBadge: { color: "#b6f36b", fontWeight: "900", fontSize: 11 }, requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: "#0c1118" }, requestActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, requestAccept: { backgroundColor: "#f8cb46", borderRadius: 12, padding: 14, alignItems: "center" },
+  requestBadge: { color: "#b6f36b", fontWeight: "900", fontSize: 11 }, requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: "#0c1118" }, requestActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, requestAccept: { backgroundColor: "#17152B", borderRadius: 12, padding: 14, alignItems: "center" },
   secondary: { borderWidth: 1, borderColor: "#465365", padding: 14, borderRadius: 12, alignItems: "center" }, secondaryText: { color: "#fff", fontWeight: "800" },
   error: { color: "#ff8c8c", backgroundColor: "#381d25", padding: 12, borderRadius: 10 }, footer: { color: "#657184", textAlign: "center", marginTop: 22, fontSize: 11 },
 });
