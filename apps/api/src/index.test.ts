@@ -1106,6 +1106,15 @@ describe("OMINO API endpoints", () => {
     assert.equal(dispatchedRequest.customerPhone, null);
     assert.equal(dispatchedRequest.imageDataUrl, null);
 
+    const prematureCompletion = await app.request(
+      `/rider/requests/${customReqBody.request.id}/complete`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${riderSession.token}` },
+      },
+    );
+    assert.equal(prematureCompletion.status, 404);
+
     const acceptCustomRequest = await app.request(
       `/rider/requests/${customReqBody.request.id}/accept`,
       {
@@ -1180,6 +1189,15 @@ describe("OMINO API endpoints", () => {
       (message) => message.message === "I am at the pickup point." &&
         message.senderRole === "rider",
     ));
+
+    const completeCustomRequest = await app.request(
+      `/rider/requests/${customReqBody.request.id}/complete`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${riderSession.token}` },
+      },
+    );
+    assert.equal(completeCustomRequest.status, 200);
 
     const riderOrdersAuthed = await app.request("/rider/orders", {
       headers: { Authorization: `Bearer ${riderSession.token}` },
