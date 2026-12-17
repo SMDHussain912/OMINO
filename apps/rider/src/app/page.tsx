@@ -12,6 +12,7 @@ import {
 export default function RiderPanelPage() {
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
+  const [showOtp, setShowOtp] = useState(true);
   const [otpSent, setOtpSent] = useState(false);
   const [otpChannel, setOtpChannel] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
@@ -414,12 +415,7 @@ export default function RiderPanelPage() {
               <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
                 {otpChannel === "whatsapp" ? "WhatsApp verification code sent to your registered number." : otpChannel === "sms" ? "WhatsApp was unavailable. Verification code sent by SMS." : "Enter the verification code sent to your registered number."}
               </div>
-              <input
-                type="text" inputMode="numeric" autoComplete="one-time-code" value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="Enter 6-digit OTP"
-                className="w-full rounded-xl border border-zinc-300 px-3.5 py-3 text-base tracking-[0.35em] focus:border-[#6554D9] focus:outline-none"
-              />
+              <div className="flex gap-2"><input type={showOtp ? "text" : "password"} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="Enter 6-digit OTP" className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3.5 py-3 text-base tracking-[0.35em] text-[#14181F] focus:border-[#6554D9] focus:outline-none" /><button type="button" onClick={() => setShowOtp(v => !v)} className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold text-[#6554D9]">{showOtp ? "Hide" : "Show"}</button></div>
               </div>
             )}
             {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
