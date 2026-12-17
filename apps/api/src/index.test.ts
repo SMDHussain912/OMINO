@@ -1495,21 +1495,13 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(expiredRiderOrders.status, 401);
 
-    const renewedRiderOtp = await app.request("/rider/auth/request-otp", {
+    const renewedRiderLogin = await app.request("/rider/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9811122334" }),
+      body: JSON.stringify({ email: "suresh.rider@example.com", password: "SureshRider#2026" }),
     });
-    assert.equal(renewedRiderOtp.status, 200);
-    const renewedRiderOtpBody = await renewedRiderOtp.json() as { devOtp: string };
-    const renewedRiderVerify = await app.request("/rider/auth/verify-otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9811122334", code: renewedRiderOtpBody.devOtp }),
-    });
-    assert.equal(renewedRiderVerify.status, 200);
-    const renewedRiderSession = await renewedRiderVerify.json() as { token: string };
-
+    assert.equal(renewedRiderLogin.status, 200);
+    const renewedRiderSession = await renewedRiderLogin.json() as { token: string };
     const riderLogout = await app.request("/rider/auth/logout", {
       method: "POST",
       headers: { Authorization: `Bearer ${renewedRiderSession.token}` },
