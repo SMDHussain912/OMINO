@@ -147,6 +147,7 @@ export default function RiderPanelPage() {
 
   useEffect(() => {
     if (!savedToken || !online) return;
+    let cancelled = false;
     const pollUnread = async () => {
       if (unreadPollInFlightRef.current) return;
       unreadPollInFlightRef.current = true;
@@ -158,7 +159,7 @@ export default function RiderPanelPage() {
             headers: { Authorization: `Bearer ${savedToken}` },
           });
           const json = await response.json().catch(() => ({}));
-          if (!response.ok) return;
+          if (cancelled || !response.ok) return;
           const messages: CustomRequestMessage[] = json.messages ?? [];
           const latest = messages[messages.length - 1];
           if (!latest) return;
@@ -190,7 +191,10 @@ export default function RiderPanelPage() {
     };
     void pollUnread();
     const timer = setInterval(() => void pollUnread(), 5000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [savedToken, online, customRequests, chatRequest]);
 
   useEffect(() => {
