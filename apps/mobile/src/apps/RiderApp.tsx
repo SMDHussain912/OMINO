@@ -26,16 +26,15 @@ type RiderChatMessage = {
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
 
 export default function RiderApp() {
-  const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
-  const [showOtp, setShowOtp] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [riderName, setRiderName] = useState("");
   const [orders, setOrders] = useState<RiderOrder[]>([]);
   const [requests, setRequests] = useState<RiderRequest[]>([]);
   const [activeTab, setActiveTab] = useState<"orders" | "requests">("orders");
   const [online, setOnline] = useState(true);
-  const [otpRequested, setOtpRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [error, setError] = useState("");
@@ -177,24 +176,12 @@ export default function RiderApp() {
     }
   }
 
-  async function requestOtp() {
+  async function signIn() {
     setBusy(true); setError("");
     try {
-      const response = await fetch(`${API_URL}/rider/auth/request-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Unable to send OTP");
-      setOtpRequested(true);
-      if (data.devOtp) setOtp(String(data.devOtp));
-    } catch (e) { setError(e instanceof Error ? e.message : "OTP request failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function verifyOtp() {
-    setBusy(true); setError("");
-    try {
-      const response = await fetch(`${API_URL}/rider/auth/verify-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone, code: otp }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "OTP verification failed");
+      const response = await fetch(`${API_URL}/rider/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), password }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.token) throw new Error(data.error ?? "Invalid email or password");
       activeTokenRef.current = data.token;
       await refreshWorkspace(data.token);
       await mobileStorage.setToken(data.token);
@@ -344,12 +331,9 @@ export default function RiderApp() {
         {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#b6f36b" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
           <View style={styles.panel}>
             <Text style={styles.heading}>Rider sign in</Text>
-            <TextInput value={phone} onChangeText={v => setPhone(v.replace(/\D/g, "").slice(0, 10))} keyboardType="phone-pad" placeholder="10-digit mobile number" placeholderTextColor="#8b95a5" style={styles.input} />
-            {otpRequested && <View style={styles.passwordRow}><TextInput value={otp} onChangeText={v => setOtp(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" placeholder="6-digit OTP" placeholderTextColor="#8b95a5" style={[styles.input, styles.passwordInput]} secureTextEntry={!showOtp} /><Pressable accessibilityRole="button" onPress={() => setShowOtp(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showOtp ? "Hide" : "Show"}</Text></Pressable></View>}
-            <Pressable disabled={busy || phone.length !== 10 || (otpRequested && otp.length !== 6)} onPress={otpRequested ? verifyOtp : requestOtp} style={styles.primary}>
-              {busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>{otpRequested ? "Verify OTP" : "Send OTP"}</Text>}
-            </Pressable>
-            {otpRequested && <Pressable onPress={() => { setOtpRequested(false); setOtp(""); }}><Text style={styles.link}>Change phone number</Text></Pressable>}
+            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="Rider email address" placeholderTextColor="#8b95a5" style={styles.input} />
+            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#8b95a5" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
+            <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>Sign in</Text>}</Pressable>
           </View>
         ) : (
           <>
