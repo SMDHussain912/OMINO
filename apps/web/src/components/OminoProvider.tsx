@@ -103,6 +103,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const prevUnreadRef = useRef<number | null>(null);
+  const orderRefreshVersionRef = useRef(0);
+  const orderDetailRequestRef = useRef(new Map<string, number>());
 
   const refreshNotifications = useCallback(async () => {
     try {
@@ -501,16 +503,20 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const refreshOrders = useCallback(async () => {
     const token = storage.getToken();
     if (!token) return;
+    const requestVersion = ++orderRefreshVersionRef.current;
     const res = await api.orders();
-    if (storage.getToken() !== token) return;
+    if (storage.getToken() !== token || requestVersion !== orderRefreshVersionRef.current) return;
     setOrders(res.orders);
   }, []);
 
   const refreshOrder = useCallback(async (id: string) => {
     const token = storage.getToken();
     if (!token) throw new Error("Login required");
+    const requestVersion = (orderDetailRequestRef.current.get(id) ?? 0) + 1;
+    orderDetailRequestRef.current.set(id, requestVersion);
     const res = await api.order(id);
     if (storage.getToken() !== token) throw new Error("Session changed; refresh the page");
+    if (orderDetailRequestRef.current.get(id) !== requestVersion) return res.order;
     setOrders((prev) =>
       prev.map((o) => (o.id === res.order.id ? res.order : o)),
     );
