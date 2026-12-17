@@ -87,7 +87,13 @@ export default function RiderPanelPage() {
         const requestError = await reqRes.json().catch(() => ({}));
         throw new Error(requestError.error ?? "Failed to load custom requests");
       }
-      if (token !== (tokenOverride ?? savedToken)) return;
+      let activeToken: string | null = null;
+      try {
+        activeToken = window.sessionStorage.getItem("omino_rider_token");
+      } catch {
+        // If storage is unavailable, keep the current in-memory session.
+      }
+      if (activeToken && activeToken !== token) return;
       const nextOrders: AdminOrder[] = json.orders ?? [];
       {
         const reqJson = await reqRes.json().catch(() => ({}));
