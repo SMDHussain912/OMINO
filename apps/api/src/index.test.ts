@@ -1450,6 +1450,26 @@ describe("OMINO API endpoints", () => {
       },
     );
     assert.equal(riderDelivered.status, 200);
+    const riderDeliveredBody = (await riderDelivered.json()) as {
+      order: { status: string; paymentStatus: string; codCollectedAt: string | null; codCollectedAmountPaise: number | null };
+    };
+    assert.equal(riderDeliveredBody.order.status, "delivered");
+    assert.equal(riderDeliveredBody.order.paymentStatus, "paid");
+    assert.ok(riderDeliveredBody.order.codCollectedAt);
+    assert.equal(riderDeliveredBody.order.codCollectedAmountPaise, riderOrder.grandTotalPaise);
+
+    const duplicateRiderDelivery = await app.request(
+      `/rider/orders/${riderOrder.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ status: "delivered", cashCollected: true }),
+      },
+    );
+    assert.equal(duplicateRiderDelivery.status, 409);
 
     const reopenDeliveredOrder = await app.request(
       `/admin/orders/${riderOrder.id}/status`,
