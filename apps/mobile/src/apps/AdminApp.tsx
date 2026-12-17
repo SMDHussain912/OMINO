@@ -66,6 +66,9 @@ const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "curren
 export default function AdminApp() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [creatingCategory, setCreatingCategory] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [adminOrders, setAdminOrders] = useState<AdminOrder[]>([]);
@@ -170,6 +173,22 @@ export default function AdminApp() {
     if (!response.ok) throw new Error(data.error ?? "Unable to load categories");
     setCategories((data.categories ?? []) as Category[]);
   }, []);
+
+  async function createCategory() {
+    if (!token || creatingCategory) return;
+    const name = newCategoryName.trim();
+    if (name.length < 2) { setError("Category name must contain at least 2 characters."); return; }
+    setCreatingCategory(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/categories`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ name, tint: "#ECFDF3" }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.category?.id) throw new Error(data.error ?? "Unable to create category");
+      await loadCategories();
+      setNewProduct(current => ({ ...current, categoryId: data.category.id }));
+      setNewCategoryName("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Category creation failed"); }
+    finally { setCreatingCategory(false); }
+  }
 
   function flattenCategories(items: Category[], parentPath = ""): Array<{ id: string; name: string }> {
     return items.flatMap((item) => {
@@ -697,7 +716,7 @@ export default function AdminApp() {
           <View style={styles.panel}>
             <Text style={styles.heading}>Administrator sign in</Text>
             <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Admin email" placeholderTextColor="#8b95a5" style={styles.input} />
-            <TextInput value={password} onChangeText={setPassword} secureTextEntry placeholder="Password" placeholderTextColor="#8b95a5" style={styles.input} />
+            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#8b95a5" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
             <Pressable disabled={busy || !email || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>Sign in securely</Text>}</Pressable>
           </View>
         ) : (
@@ -816,7 +835,7 @@ export default function AdminApp() {
                         </Pressable>
                       ))}
                     </View>
-                    {categoryOptions.length === 0 && <Text style={styles.muted}>No selectable categories are available. Add a category in the catalogue before creating a product.</Text>}
+                    {categoryOptions.length === 0 && <View style={styles.categoryCreate}><Text style={styles.muted}>No categories are available yet. Create one here to continue.</Text><TextInput value={newCategoryName} onChangeText={setNewCategoryName} placeholder="New category name" placeholderTextColor="#8b95a5" style={styles.input} /><Pressable disabled={creatingCategory || newCategoryName.trim().length < 2} onPress={createCategory} style={[styles.secondary, (creatingCategory || newCategoryName.trim().length < 2) && { opacity: 0.5 }]}><Text style={styles.secondaryText}>{creatingCategory ? "Creating category..." : "Create category"}</Text></Pressable></View>}
                     <Text style={styles.fieldLabel}>Selling price (₹) and MRP (₹)</Text>
                     <View style={styles.productFields}>
                       <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
@@ -1017,7 +1036,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#0c1118" }, content: { flexGrow: 1, padding: 22, paddingBottom: 48, gap: 16 }, authContent: { justifyContent: "center", alignItems: "center", paddingHorizontal: 24 },
   brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1, textAlign: "center" }, accent: { color: "#b6f36b" },
   sub: { color: "#9aa5b4", marginTop: -12, textAlign: "center" }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24, width: "100%", maxWidth: 440 },
-  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800", textAlign: "center" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff", width: "100%" },
+  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800", textAlign: "center" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff", width: "100%" }, passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#465365", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13 }, visibilityText: { color: "#b6f36b", fontWeight: "900" }, categoryCreate: { gap: 8, padding: 12, borderRadius: 12, backgroundColor: "#101923", borderWidth: 1, borderColor: "#303b4b" },
   primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 15, alignItems: "center" }, primaryText: { color: "#111820", fontWeight: "900" },
   toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, link: { color: "#b6f36b", fontWeight: "800" },
   tabs: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#171f2b", padding: 5, borderRadius: 13 }, tab: { minWidth: 88, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 9, alignItems: "center", justifyContent: "center" }, tabActive: { backgroundColor: "#b6f36b" }, tabText: { color: "#9aa5b4", fontWeight: "800" }, tabTextActive: { color: "#111820" },
