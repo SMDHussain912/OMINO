@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
@@ -33,19 +33,35 @@ export default function RiderApp() {
   const [error, setError] = useState("");
   const [gpsStatus, setGpsStatus] = useState("Waiting for an active delivery");
   const [lastLocationAt, setLastLocationAt] = useState<string | null>(null);
+  const activeTokenRef = useRef<string | null>(null);
+  const refreshesRef = useRef(new Map<string, Promise<void>>());
 
-  const refreshWorkspace = useCallback(async (auth: string) => {
-    const [orderResponse, requestResponse] = await Promise.all([
-      fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } }),
-      fetch(`${API_URL}/rider/requests`, { headers: { Authorization: `Bearer ${auth}` } }),
-    ]);
-    const orderData = await orderResponse.json().catch(() => ({}));
-    if (!orderResponse.ok) throw new Error(orderData.error ?? "Unable to load assigned orders");
-    setOrders(orderData.orders ?? []);
-    if (requestResponse.ok) {
-      const requestData = await requestResponse.json().catch(() => ({}));
+  const refreshWorkspace = useCallback((auth: string): Promise<void> => {
+    const inFlight = refreshesRef.current.get(auth);
+    if (inFlight) return inFlight;
+
+    const refresh = (async () => {
+      const [orderResponse, requestResponse] = await Promise.all([
+        fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } }),
+        fetch(`${API_URL}/rider/requests`, { headers: { Authorization: `Bearer ${auth}` } }),
+      ]);
+      const [orderData, requestData] = await Promise.all([
+        orderResponse.json().catch(() => ({})),
+        requestResponse.json().catch(() => ({})),
+      ]);
+      if (!orderResponse.ok) throw new Error(orderData.error ?? "Unable to load assigned orders");
+      if (!requestResponse.ok) throw new Error(requestData.error ?? "Unable to load custom requests");
+      // Ignore responses from a session that has since signed out or changed.
+      if (activeTokenRef.current !== auth) return;
+      setOrders(orderData.orders ?? []);
       setRequests(requestData.requests ?? []);
-    }
+    })();
+
+    refreshesRef.current.set(auth, refresh);
+    void refresh.finally(() => {
+      if (refreshesRef.current.get(auth) === refresh) refreshesRef.current.delete(auth);
+    }).catch(() => undefined);
+    return refresh;
   }, []);
   useEffect(() => {
     let active = true;
@@ -54,6 +70,7 @@ export default function RiderApp() {
         await mobileStorage.initialize();
         const saved = mobileStorage.getToken();
         if (saved) {
+          activeTokenRef.current = saved;
           try { await refreshWorkspace(saved); if (active) { setToken(saved); setRiderName(mobileStorage.getRiderName() ?? "Rider"); } }
           catch { await mobileStorage.setToken(null); await mobileStorage.setRiderName(null); }
         }
@@ -65,6 +82,7 @@ export default function RiderApp() {
 
 
   useEffect(() => {
+    activeTokenRef.current = token;
     if (token) refreshWorkspace(token).catch(e => setError(e instanceof Error ? e.message : "Unable to refresh workspace"));
   }, [token, refreshWorkspace]);
 
@@ -92,6 +110,7 @@ export default function RiderApp() {
       const response = await fetch(`${API_URL}/rider/auth/verify-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone, code: otp }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "OTP verification failed");
+      activeTokenRef.current = data.token;
       await refreshWorkspace(data.token);
       await mobileStorage.setToken(data.token);
       await mobileStorage.setRiderName(data.rider?.name ?? "Rider");
@@ -136,6 +155,7 @@ export default function RiderApp() {
   }
 
   async function signOut() {
+    activeTokenRef.current = null;
     if (token) await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
     await mobileStorage.setToken(null);
     await mobileStorage.setRiderName(null);
