@@ -58,6 +58,7 @@ export default function RiderPanelPage() {
   const [toast, setToast] = useState<string | null>(null);
   const prevActiveCountRef = useRef<number | null>(null);
   const ordersRefreshInFlightRef = useRef(false);
+  const activeRiderTokenRef = useRef<string | null>(null);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -87,15 +88,9 @@ export default function RiderPanelPage() {
         const requestError = await reqRes.json().catch(() => ({}));
         throw new Error(requestError.error ?? "Failed to load custom requests");
       }
-      let activeToken: string | null = null;
-      try {
-        activeToken = window.sessionStorage.getItem("omino_rider_token");
-      } catch {
-        // If storage is unavailable, keep the current in-memory session.
-      }
-      // Require an exact session match. A null storage value means the rider
-      // signed out while this request was in flight; never apply that response.
-      if (activeToken !== token) return;
+      // Use the in-memory session as the authority so private-mode storage
+      // failures do not prevent a valid rider session from loading.
+      if (activeRiderTokenRef.current !== token) return;
       const nextOrders: AdminOrder[] = json.orders ?? [];
       {
         const reqJson = await reqRes.json().catch(() => ({}));
@@ -130,8 +125,8 @@ export default function RiderPanelPage() {
     try {
       const k = window.sessionStorage.getItem("omino_rider_token");
       if (k) {
+        activeRiderTokenRef.current = k;
         setSavedToken(k);
-        
         loadOrders(k);
       }
     } catch {
@@ -296,6 +291,7 @@ export default function RiderPanelPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.token) throw new Error(json.error ?? "Invalid OTP");
       window.sessionStorage.setItem("omino_rider_token", json.token);
+      activeRiderTokenRef.current = json.token;
       setSavedToken(json.token);
       void requestNotificationPermission();
       await loadOrders(json.token);
@@ -477,6 +473,7 @@ export default function RiderPanelPage() {
                     headers: { Authorization: `Bearer ${savedToken}` },
                   });
                 }
+                activeRiderTokenRef.current = null;
                 setSavedToken(null);
               }}
               className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-bold"
