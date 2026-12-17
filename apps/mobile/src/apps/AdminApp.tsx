@@ -91,11 +91,6 @@ export default function AdminApp() {
   const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
-  const [procurement, setProcurement] = useState<ProcurementData>({ suppliers: [], purchaseOrders: [] });
-  const [inventoryForecast, setInventoryForecast] = useState<InventoryForecast | null>(null);
-  const [inventoryAnalytics, setInventoryAnalytics] = useState<InventoryAnalytics | null>(null);
-  const [inventoryHistory, setInventoryHistory] = useState<InventoryMovement[]>([]);
-  const [inventoryHistorySearch, setInventoryHistorySearch] = useState("");
   const [refunds, setRefunds] = useState<RefundLedgerRow[]>([]);
   const [refundSearch, setRefundSearch] = useState("");
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
@@ -111,14 +106,6 @@ export default function AdminApp() {
   const [couponValue, setCouponValue] = useState("40");
   const [couponMaxDiscount, setCouponMaxDiscount] = useState("60");
   const [couponMinOrder, setCouponMinOrder] = useState("199");
-  const [supplierName, setSupplierName] = useState("");
-  const [supplierPhone, setSupplierPhone] = useState("");
-  const [supplierEmail, setSupplierEmail] = useState("");
-  const [poSupplierId, setPoSupplierId] = useState("");
-  const [poProductId, setPoProductId] = useState("");
-  const [poQuantity, setPoQuantity] = useState("1");
-  const [poUnitCost, setPoUnitCost] = useState("");
-  const [poReference, setPoReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [error, setError] = useState("");
@@ -199,7 +186,7 @@ export default function AdminApp() {
         body: JSON.stringify({
           name: newProduct.name.trim(), brand: newProduct.brand.trim(), description: newProduct.description.trim(),
           unit: newProduct.unit.trim(), tint: newProduct.tint,
-          pricePaise, mrpPaise, stock: 0, categoryId: newProduct.categoryId, imageDataUrl: `data:${productImage.mimeType};base64,${productImage.base64}`,
+          pricePaise, mrpPaise, stock: 10000, categoryId: newProduct.categoryId, imageDataUrl: `data:${productImage.mimeType};base64,${productImage.base64}`,
           isBestseller: newProduct.isBestseller, isDeal: newProduct.isDeal,
         }),
       });
@@ -563,7 +550,6 @@ export default function AdminApp() {
     try {
       if (activeTab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
       else if (activeTab === "riders") await loadRiders(token);
-      else if (activeTab === "procurement") await loadProcurement(token);
       else if (activeTab === "products") await loadCategories();
       else if (activeTab === "refunds") await loadRefunds(token);
       else await loadOverview(token);
@@ -581,7 +567,6 @@ export default function AdminApp() {
       else if (tab === "products") await loadCategories();
       else if (tab === "refunds") await loadRefunds(token);
       else if (tab === "riders") await loadRiders(token);
-      else if (tab === "procurement") await loadProcurement(token);
       else await loadOverview(token);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load section");
@@ -720,7 +705,6 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("support")} style={[styles.tab, activeTab === "support" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "support" && styles.tabTextActive]}>Support</Text></Pressable>
               <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
               <Pressable onPress={() => openTab("announcements")} style={[styles.tab, activeTab === "announcements" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "announcements" && styles.tabTextActive]}>Announcements</Text></Pressable>
-              <Pressable onPress={() => openTab("procurement")} style={[styles.tab, activeTab === "procurement" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "procurement" && styles.tabTextActive]}>Procurement</Text></Pressable>
               <Pressable onPress={() => openTab("areas")} style={[styles.tab, activeTab === "areas" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "areas" && styles.tabTextActive]}>Service Areas</Text></Pressable>
               <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
               <Pressable onPress={() => openTab("refunds")} style={[styles.tab, activeTab === "refunds" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "refunds" && styles.tabTextActive]}>Refunds</Text></Pressable>
@@ -923,131 +907,6 @@ export default function AdminApp() {
                   </View>
                   <Pressable disabled={busy || announcementTitle.trim().length < 2 || announcementBody.trim().length < 2} onPress={sendAnnouncement} style={styles.primary}><Text style={styles.primaryText}>Review & send to all customers</Text></Pressable>
                 </View>
-              </>
-            ) : activeTab === "forecast" ? (
-              <>
-                <Text style={styles.sectionHint}>Stock planning uses the last {inventoryForecast?.lookbackDays ?? 30} days of recorded sales and targets {inventoryForecast?.targetCoverDays ?? 14} days of stock cover. Estimates update when sales and stock movements are recorded.</Text>
-                <View style={styles.grid}>
-                  <Metric label="Out of stock" value={String(inventoryForecast?.summary.outOfStock ?? 0)} />
-                  <Metric label="Critical · ≤3 days" value={String(inventoryForecast?.summary.critical ?? 0)} />
-                  <Metric label="Reorder · ≤7 days" value={String(inventoryForecast?.summary.reorder ?? 0)} />
-                  <Metric label="Suggested reorder units" value={String(inventoryForecast?.summary.recommendedUnits ?? 0)} />
-                </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-                  {["all", "out_of_stock", "critical", "reorder", "plan", "healthy"].map(status => <Pressable key={status} onPress={() => setForecastFilter(status)} style={[styles.filter, forecastFilter === status && styles.filterActive]}><Text style={[styles.filterText, forecastFilter === status && styles.filterTextActive]}>{status === "all" ? "All products" : status.replaceAll("_", " ")}</Text></Pressable>)}
-                </ScrollView>
-                {[...(inventoryForecast?.products ?? [])].filter(item => forecastFilter === "all" || item.status === forecastFilter).sort((a, b) => {
-                  const rank: Record<string, number> = { out_of_stock: 0, critical: 1, reorder: 2, plan: 3, healthy: 4 };
-                  return rank[a.status] - rank[b.status] || b.recommendedReorder - a.recommendedReorder;
-                }).map(item => (
-                  <View key={item.productId} style={styles.productCard}>
-                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{item.name}</Text><Text style={styles.muted}>{item.soldLast30Days} sold in 30 days · {item.averageDailySales.toFixed(2)} units/day</Text></View><Text style={[styles.stockBadge, item.status === "healthy" ? styles.stockGood : item.status === "out_of_stock" || item.status === "critical" ? styles.stockEmpty : styles.stockLow]}>{item.status.replaceAll("_", " ")}</Text></View>
-                    <View style={styles.statusRow}><Text style={styles.muted}>Current stock: <Text style={styles.orderTitle}>{item.stock}</Text></Text><Text style={styles.muted}>Days remaining: <Text style={styles.orderTitle}>{item.daysRemaining === null ? "—" : item.daysRemaining}</Text></Text></View>
-                    <Text style={styles.itemSummary}>{item.recommendedReorder > 0 ? `Suggested reorder: ${item.recommendedReorder} units for ${inventoryForecast?.targetCoverDays ?? 14}-day cover` : "No reorder needed at the current sales rate."}</Text>
-                  </View>
-                ))}
-                {!inventoryForecast?.products.length && <Text style={styles.muted}>No forecast data available yet.</Text>}
-                <Text style={styles.muted}>Forecast generated: {inventoryForecast?.generatedAt ? new Date(inventoryForecast.generatedAt).toLocaleString() : "Not loaded"}</Text>
-                <Pressable disabled={busy} onPress={() => { if (token) { setBusy(true); void loadInventoryForecast(token).catch(e => setError(e instanceof Error ? e.message : "Refresh failed")).finally(() => setBusy(false)); } }} style={styles.secondary}><Text style={styles.secondaryText}>Refresh forecast</Text></Pressable>
-              </>
-            ) : activeTab === "procurement" ? (
-              <>
-                <Text style={styles.sectionHint}>Manage suppliers, create purchase orders and receive stock. Receiving updates inventory and creates an audit movement.</Text>
-                <View style={styles.panel}>
-                  <Text style={styles.orderTitle}>Add supplier</Text>
-                  <TextInput value={supplierName} onChangeText={setSupplierName} placeholder="Supplier / business name" placeholderTextColor="#8b95a5" style={styles.input} maxLength={160} />
-                  <TextInput value={supplierPhone} onChangeText={setSupplierPhone} placeholder="Phone (optional)" placeholderTextColor="#8b95a5" style={styles.input} keyboardType="phone-pad" />
-                  <TextInput value={supplierEmail} onChangeText={setSupplierEmail} placeholder="Email (optional)" placeholderTextColor="#8b95a5" style={styles.input} keyboardType="email-address" autoCapitalize="none" />
-                  <Pressable disabled={busy || supplierName.trim().length < 2} onPress={createSupplier} style={styles.primary}><Text style={styles.primaryText}>Save supplier</Text></Pressable>
-                </View>
-                <Text style={styles.heading}>Suppliers · {procurement.suppliers.length}</Text>
-                {procurement.suppliers.map(supplier => <View key={supplier.id} style={styles.order}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{supplier.name}</Text><Text style={styles.muted}>{supplier.phone || supplier.email || "No contact details"} · {supplier.isActive ? "Active" : "Inactive"}</Text></View></View>)}
-                <View style={styles.panel}>
-                  <Text style={styles.orderTitle}>Create purchase order</Text>
-                  <Text style={styles.fieldLabel}>Supplier</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-                    {procurement.suppliers.filter(s => s.isActive).map(supplier => <Pressable key={supplier.id} onPress={() => setPoSupplierId(supplier.id)} style={[styles.filter, poSupplierId === supplier.id && styles.filterActive]}><Text style={[styles.filterText, poSupplierId === supplier.id && styles.filterTextActive]}>{supplier.name}</Text></Pressable>)}
-                  </ScrollView>
-                  <Text style={styles.fieldLabel}>Product</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-                    {(overview?.products ?? []).map(product => <Pressable key={product.id} onPress={() => setPoProductId(product.id)} style={[styles.filter, poProductId === product.id && styles.filterActive]}><Text style={[styles.filterText, poProductId === product.id && styles.filterTextActive]}>{product.name}</Text></Pressable>)}
-                  </ScrollView>
-                  <View style={styles.productFields}>
-                    <TextInput value={poQuantity} onChangeText={v => setPoQuantity(v.replace(/\D/g, "").slice(0, 6))} placeholder="Quantity" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} keyboardType="number-pad" />
-                    <TextInput value={poUnitCost} onChangeText={v => setPoUnitCost(v.replace(/[^\d.]/g, "").slice(0, 10))} placeholder="Unit cost (₹)" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} keyboardType="decimal-pad" />
-                  </View>
-                  <TextInput value={poReference} onChangeText={setPoReference} placeholder="Supplier reference (optional)" placeholderTextColor="#8b95a5" style={styles.input} maxLength={120} />
-                  <Pressable disabled={busy || !poSupplierId || !poProductId || !poQuantity || !poUnitCost} onPress={createPurchaseOrder} style={styles.primary}><Text style={styles.primaryText}>Create purchase order</Text></Pressable>
-                </View>
-                <Text style={styles.heading}>Purchase orders · {procurement.purchaseOrders.length}</Text>
-                {procurement.purchaseOrders.map(order => <View key={order.id} style={styles.productCard}>
-                  <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{order.supplierName}</Text><Text style={styles.muted}>PO #{order.id.slice(0, 8)} · {order.reference || "No reference"}</Text></View><Text style={[styles.stockBadge, order.status === "received" ? styles.stockGood : order.status === "cancelled" ? styles.stockEmpty : styles.stockLow]}>{order.status.replaceAll("_", " ")}</Text></View>
-                  {order.items.map(item => <Text key={item.id} style={styles.itemSummary}>{item.productName} · {item.quantityReceived}/{item.quantityOrdered} {item.unit} received · {money(item.unitCostPaise)} each</Text>)}
-                  <View style={styles.statusRow}><Text style={styles.amount}>{money(order.totalCostPaise)}</Text><Text style={styles.muted}>{new Date(order.createdAt).toLocaleDateString()}</Text></View>
-                  {order.status !== "received" && order.status !== "cancelled" && <View style={styles.actionRow}><Pressable disabled={busy || order.items.every(i => i.quantityReceived >= i.quantityOrdered)} onPress={() => receivePurchaseOrder(order)} style={styles.action}><Text style={styles.actionText}>Receive remaining stock</Text></Pressable><Pressable disabled={busy} onPress={() => cancelPurchaseOrder(order)} style={styles.cancelAction}><Text style={styles.cancelText}>Cancel PO</Text></Pressable></View>}
-                </View>)}
-                {!procurement.purchaseOrders.length && <Text style={styles.muted}>No purchase orders created yet.</Text>}
-              </>
-            ) : activeTab === "support" ? (
-              <>
-                <Text style={styles.sectionHint}>Review customer support claims. Approving a claim credits its requested amount to the customer wallet and sends an in-app notification.</Text>
-                <View style={styles.grid}>
-                  <Metric label="Total claims" value={String(overview?.claims?.length ?? 0)} />
-                  <Metric label="Open claims" value={String((overview?.claims ?? []).filter(c => c.status === "open").length)} />
-                </View>
-                {(overview?.claims ?? []).map(claim => (
-                  <View key={claim.id} style={styles.productCard}>
-                    <View style={styles.orderTop}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.orderTitle}>Order #{claim.orderId.slice(0, 8)}</Text>
-                        <Text style={styles.muted}>Claim #{claim.id.slice(0, 8)} · {new Date(claim.createdAt).toLocaleString()}</Text>
-                      </View>
-                      <Text style={[styles.stockBadge, claim.status === "approved" ? styles.stockGood : claim.status === "rejected" ? styles.stockEmpty : styles.stockLow]}>{claim.status.toUpperCase()}</Text>
-                    </View>
-                    <Text style={styles.itemSummary}>{claim.reason}</Text>
-                    <Text style={styles.amount}>Requested refund: {money(claim.amountPaise)}</Text>
-                    <Text style={styles.muted}>Customer ID: {claim.userId}</Text>
-                    {claim.status === "open" && <View style={styles.actionRow}>
-                      <Pressable disabled={busy} onPress={() => resolveClaim(claim, "approved")} style={styles.action}><Text style={styles.actionText}>Approve & credit wallet</Text></Pressable>
-                      <Pressable disabled={busy} onPress={() => resolveClaim(claim, "rejected")} style={styles.cancelAction}><Text style={styles.cancelText}>Reject</Text></Pressable>
-                    </View>}
-                  </View>
-                ))}
-                {!overview?.claims?.length && !busy && <Text style={styles.muted}>No support claims have been submitted.</Text>}
-              </>
-            ) : activeTab === "refunds" ? (
-              <>
-                <Text style={styles.sectionHint}>Payment and refund ledger. Wallet credits are separate from Razorpay refunds. Issuing a refund sends a real full-refund request and always requires confirmation.</Text>
-                <TextInput value={refundSearch} onChangeText={setRefundSearch} placeholder="Search order, payment, refund or customer" placeholderTextColor="#8b95a5" style={styles.input} />
-                <View style={styles.toolbar}><Text style={styles.heading}>Payment records · {refunds.length}</Text><Pressable onPress={() => { if (token) void loadRefunds(token).catch(e => setError(e instanceof Error ? e.message : "Refund ledger refresh failed")); }}><Text style={styles.link}>Refresh</Text></Pressable></View>
-                {refunds.filter(row => `${row.id} ${row.orderId ?? ""} ${row.gatewayRefundId ?? ""} ${row.gatewayPaymentId ?? ""} ${row.gatewayOrderId} ${row.customerName ?? ""} ${row.customerPhone} ${row.refundReason ?? ""}`.toLowerCase().includes(refundSearch.trim().toLowerCase())).map(row => {
-                  const walletCredit = row.paymentStatus === "wallet_credited";
-                  const status = walletCredit ? "Wallet credited" : (row.gatewayRefundStatus ?? row.paymentStatus).replaceAll("_", " ");
-                  return (
-                    <View key={row.id} style={styles.productCard}>
-                      <View style={styles.orderTop}>
-                        <View style={{ flex: 1 }}><Text style={styles.orderTitle}>{row.orderId ? "Order #" + row.orderId.slice(0, 8) : "Payment intent"}</Text><Text style={styles.muted}>{row.customerName || "OMINO customer"} · {row.customerPhone}</Text><Text style={styles.muted}>Intent {row.id.slice(0, 12)} · {row.purpose}</Text></View>
-                        <Text style={[styles.stockBadge, walletCredit || row.gatewayRefundStatus === "processed" ? styles.stockGood : row.gatewayRefundStatus === "failed" ? styles.stockEmpty : styles.stockLow]}>{status}</Text>
-                      </View>
-                      <View style={styles.grid}>
-                        <Metric label="Original payment" value={money(row.amountPaise)} />
-                        <Metric label="Gateway refund" value={row.gatewayRefundAmountPaise == null ? "—" : money(row.gatewayRefundAmountPaise)} />
-                      </View>
-                      <Text style={styles.muted}>Payment ID: {row.gatewayPaymentId ?? "—"}</Text>
-                      <Text style={styles.muted}>Refund ID: {row.gatewayRefundId ?? "Not created"}</Text>
-                      <Text style={styles.muted}>Reason: {row.refundReason || "No audit reason recorded"} · By: {row.refundAdminName || "—"}</Text>
-                      {row.paymentStatus === "paid" || row.paymentStatus === "refund_requested" ? !row.gatewayRefundId && (
-                        <>
-                          <TextInput value={refundReasons[row.id] ?? ""} onChangeText={value => setRefundReasons(current => ({ ...current, [row.id]: value.slice(0, 500) }))} placeholder="Refund reason (required, 5–500 characters)" placeholderTextColor="#8b95a5" style={styles.input} maxLength={500} multiline />
-                          <Pressable disabled={refundBusyId === row.id || (refundReasons[row.id] ?? "").trim().length < 5} onPress={() => issueRefund(row)} style={styles.cancelAction}><Text style={styles.cancelText}>{refundBusyId === row.id ? "Submitting…" : row.paymentStatus === "refund_requested" ? "Retry refund request" : "Issue full Razorpay refund"}</Text></Pressable>
-                        </>
-                      ) : null}
-                      {!!row.gatewayRefundId && <Pressable disabled={refundBusyId === row.gatewayRefundId} onPress={() => reconcileRefund(row)} style={styles.action}><Text style={styles.actionText}>{refundBusyId === row.gatewayRefundId ? "Checking Razorpay…" : "Reconcile with Razorpay"}</Text></Pressable>}
-                      {walletCredit && <Text style={styles.muted}>Wallet credited {row.walletCreditedAt ? new Date(row.walletCreditedAt).toLocaleString() : "—"}</Text>}
-                    </View>
-                  );
-                })}
-                {!refunds.length && <Text style={styles.muted}>No payment or refund records available.</Text>}
               </>
             ) : activeTab === "areas" ? (
               <>
