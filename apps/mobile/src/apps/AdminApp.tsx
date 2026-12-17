@@ -718,7 +718,6 @@ export default function AdminApp() {
                     <Metric label="Total orders" value={String(overview.stats.totalOrders)} />
                     <Metric label="Active orders" value={String(overview.stats.activeOrders)} />
                     <Metric label="Products" value={String(overview.stats.totalProducts)} />
-                    <Metric label="Out of stock" value={String(overview.stats.outOfStockCount)} />
                     <Metric label="Service areas" value={String(overview.stats.serviceAreasCount)} />
                   </View>
                 ) : <Text style={styles.muted}>Dashboard data is not loaded yet.</Text>}
