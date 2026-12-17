@@ -1294,13 +1294,12 @@ describe("OMINO API endpoints", () => {
     const riderOrdersBody = (await riderOrdersAuthed.json()) as { orders: { id: string }[] };
     assert.equal(riderOrdersBody.orders.some((entry) => entry.id === order.id), false);
 
-    const replayOtp = await app.request("/rider/auth/verify-otp", {
+    const rejectedRiderLogin = await app.request("/rider/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9811122334", code: riderOtpBody.devOtp }),
+      body: JSON.stringify({ email: "suresh.rider@example.com", password: "incorrect-password" }),
     });
-    assert.equal(replayOtp.status, 401);
-
+    assert.equal(rejectedRiderLogin.status, 401);
     const riderHome = await (await app.request("/home?pincode=533001")).json() as {
       categories: { id: string; children?: { id: string }[] }[];
     };
