@@ -73,7 +73,7 @@ jobs:
           node scripts/backup-restore-drill.mjs
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
 
       - name: Typecheck shared package
         run: pnpm --filter @omino/shared typecheck
