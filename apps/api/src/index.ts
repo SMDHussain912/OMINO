@@ -3039,7 +3039,12 @@ app.patch("/rider/orders/:id/status", async (c) => {
     .where(and(
       eq(orders.id, row.id),
       eq(orders.assignedRiderId, rider.id),
-      eq(orders.statusOverride, currentStatus),
+      // Compare against the stored snapshot, not the age-derived display status.
+      // A null override is valid when statusFromAge computed "packing".
+      ...(row.statusOverride === null
+        ? [isNull(orders.statusOverride)]
+        : [eq(orders.statusOverride, row.statusOverride)]),
+      isNull(orders.cancelledAt),
       ...(body.status === "delivered" && row.paymentMethod === "cod" ? [isNull(orders.codCollectedAt)] : []),
     ))
     .returning({ id: orders.id });
