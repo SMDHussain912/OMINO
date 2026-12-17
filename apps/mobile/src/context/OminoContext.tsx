@@ -396,16 +396,41 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const reorder = useCallback(
     async (order: Order) => {
+      const quantities = new Map<string, number>();
       for (const item of order.items) {
+        quantities.set(
+          item.productId,
+          (quantities.get(item.productId) ?? 0) + item.quantity,
+        );
+      }
+
+      let latestCart = cart;
+      let addedProducts = 0;
+      const failedProducts: string[] = [];
+
+      for (const [productId, quantity] of quantities) {
         try {
-          const res = await api.setCartItem(item.productId, item.quantity);
+          const current =
+            latestCart?.items.find((item) => item.product.id === productId)
+              ?.quantity ?? 0;
+          const res = await api.setCartItem(productId, current + quantity);
+          latestCart = res.cart;
           syncCart(res.cart);
+          addedProducts += 1;
         } catch {
-          // skip out-of-stock items
+          failedProducts.push(productId);
         }
       }
+
+      if (failedProducts.length > 0) {
+        throw new Error(
+          addedProducts > 0
+            ? `Added ${addedProducts} product(s) to your cart, but ${failedProducts.length} couldn't be reordered. Review your cart before checkout.`
+            : `Couldn't reorder this order. ${failedProducts.length} product(s) were unavailable or failed to add.`,
+        );
+      }
     },
-    [syncCart],
+    [cart, syncCart],
   );
 
   const refreshOrders = useCallback(async () => {
