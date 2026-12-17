@@ -99,7 +99,9 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const notificationsRefreshInFlight = React.useRef(false);
   const notificationsSessionVersion = React.useRef(0);
-  const ordersRefreshInFlight = React.useRef(false);
+  const customerSessionVersion = React.useRef(0);
+  const ordersRefreshVersion = React.useRef(0);
+  const orderRefreshVersions = React.useRef(new Map<string, number>());
 
   const toggleFavorite = useCallback((productId: string) => {
     const next = favorites.includes(productId)
@@ -206,23 +208,34 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, [refreshNotifications]);
 
   const loadAuthedData = useCallback(async () => {
+    await mobileStorage.initialize();
+    const token = mobileStorage.getToken();
+    if (!token) return;
+    const sessionVersion = customerSessionVersion.current;
     try {
       const [meRes, addrRes, ordRes] = await Promise.all([
         api.me(),
         api.addresses(),
         api.orders(),
       ]);
+      // Never let a previous account's in-flight response repopulate state
+      // after logout or a subsequent sign-in.
+      if (sessionVersion !== customerSessionVersion.current || token !== mobileStorage.getToken()) return;
       setUser(meRes.user);
       setAddresses(addrRes.addresses);
       setOrders(ordRes.orders);
     } catch (error) {
+      if (sessionVersion !== customerSessionVersion.current || token !== mobileStorage.getToken()) return;
       // A temporary network/server failure must not sign the customer out.
       // Only discard the saved session when the API explicitly rejects it.
       if (error instanceof ApiError && error.status === 401) {
         await mobileStorage.setToken(null);
-        setUser(null);
-        setAddresses([]);
-        setOrders([]);
+        if (sessionVersion === customerSessionVersion.current) {
+          customerSessionVersion.current += 1;
+          setUser(null);
+          setAddresses([]);
+          setOrders([]);
+        }
         return;
       }
       throw error;
@@ -305,6 +318,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const completeEmailLogin = useCallback(async (session: Awaited<ReturnType<typeof api.verifyEmailOtp>>) => {
     await mobileStorage.setToken(session.token);
+    customerSessionVersion.current += 1;
     setUser(session.user);
     syncCart(session.cart);
     await loadAuthedData();
@@ -340,12 +354,16 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const legacyVerifyPhoneOtp = useCallback(async (phone: string, code: string) => {
     const session = await api.legacyVerifyPhoneOtp(phone, code, mobileStorage.getCartId() ?? undefined);
     await mobileStorage.setToken(session.token);
+    customerSessionVersion.current += 1;
     setUser(session.user);
     syncCart(session.cart);
     await loadAuthedData();
   }, [loadAuthedData, syncCart]);
 
   const logout = useCallback(async () => {
+    customerSessionVersion.current += 1;
+    ordersRefreshVersion.current += 1;
+    orderRefreshVersions.current.clear();
     notificationsSessionVersion.current += 1;
     await mobileStorage.setToken(null);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -497,26 +515,37 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshOrders = useCallback(async () => {
-    if (ordersRefreshInFlight.current) return;
-    ordersRefreshInFlight.current = true;
-    try {
-      await mobileStorage.initialize();
-      const token = mobileStorage.getToken();
-      if (!token) return;
-      const res = await api.orders();
-      // Ignore a response that belongs to a session which has since logged out
-      // or switched accounts.
-      if (token === mobileStorage.getToken()) setOrders(res.orders);
-    } finally {
-      ordersRefreshInFlight.current = false;
-    }
+    await mobileStorage.initialize();
+    const token = mobileStorage.getToken();
+    if (!token) return;
+    const sessionVersion = customerSessionVersion.current;
+    const requestVersion = ++ordersRefreshVersion.current;
+    const res = await api.orders();
+    // Newer refreshes and account changes always win over stale responses.
+    if (
+      sessionVersion === customerSessionVersion.current &&
+      token === mobileStorage.getToken() &&
+      requestVersion === ordersRefreshVersion.current
+    ) setOrders(res.orders);
   }, []);
 
   const refreshOrder = useCallback(async (id: string) => {
+    await mobileStorage.initialize();
+    const token = mobileStorage.getToken();
+    if (!token) throw new Error("Sign in to view this order.");
+    const sessionVersion = customerSessionVersion.current;
+    const requestVersion = (orderRefreshVersions.current.get(id) ?? 0) + 1;
+    orderRefreshVersions.current.set(id, requestVersion);
     const res = await api.order(id);
-    setOrders((prev) =>
-      prev.map((o) => (o.id === res.order.id ? res.order : o)),
-    );
+    if (
+      sessionVersion === customerSessionVersion.current &&
+      token === mobileStorage.getToken() &&
+      orderRefreshVersions.current.get(id) === requestVersion
+    ) {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === res.order.id ? res.order : o)),
+      );
+    }
     return res.order;
   }, []);
 
