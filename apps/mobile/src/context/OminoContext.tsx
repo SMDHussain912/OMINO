@@ -97,6 +97,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const seenNotifIds = React.useRef<Set<string>>(new Set());
   const readNotifIds = React.useRef<Set<string>>(new Set());
   const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notificationsRefreshInFlight = React.useRef(false);
+  const notificationsSessionVersion = React.useRef(0);
 
   const toggleFavorite = useCallback((productId: string) => {
     const next = favorites.includes(productId)
@@ -117,9 +119,13 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshNotifications = useCallback(async () => {
+    if (notificationsRefreshInFlight.current) return;
+    notificationsRefreshInFlight.current = true;
     try {
       await mobileStorage.initialize();
-      if (!mobileStorage.getToken()) {
+      const token = mobileStorage.getToken();
+      if (!token) {
+        notificationsSessionVersion.current += 1;
         if (toastTimer.current) clearTimeout(toastTimer.current);
         toastTimer.current = null;
         setNotifications([]);
@@ -130,7 +136,12 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
         readNotifIds.current.clear();
         return;
       }
+      const sessionVersion = notificationsSessionVersion.current;
       const res = await api.notifications();
+      if (
+        sessionVersion !== notificationsSessionVersion.current ||
+        token !== mobileStorage.getToken()
+      ) return;
       const nextNotifications = res.notifications.map((notification) =>
         readNotifIds.current.has(notification.id)
           ? { ...notification, isRead: true }
@@ -155,6 +166,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       setNotificationsError(
         error instanceof Error ? error.message : "Unable to refresh notifications.",
       );
+    } finally {
+      notificationsRefreshInFlight.current = false;
     }
   }, []);
 
@@ -330,6 +343,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, [loadAuthedData, syncCart]);
 
   const logout = useCallback(async () => {
+    notificationsSessionVersion.current += 1;
     await mobileStorage.setToken(null);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = null;
