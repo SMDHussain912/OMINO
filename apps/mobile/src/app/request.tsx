@@ -100,9 +100,9 @@ export default function RequestScreen() {
 
   async function submitRequest() {
     if (!user) { router.push("/orders"); return; }
-    const cleanPin = pin.replace(/\\D/g, "").slice(0, 6);
+    const cleanPin = pin.replace(/\D/g, "").slice(0, 6);
     if (description.trim().length < 3) { setError("Describe what you need (at least 3 characters)."); return; }
-    if (!/^\\d{6}$/.test(cleanPin)) { setError("Enter a valid 6-digit delivery pincode."); return; }
+    if (!/^\d{6}$/.test(cleanPin)) { setError("Enter a valid 6-digit delivery pincode."); return; }
     if (contactPhone.trim().length < 6) { setError("Enter a contact phone number for the rider."); return; }
     setSubmitting(true); setError(""); setSuccess(""); setMatchedRiders([]);
     try {
@@ -158,7 +158,7 @@ export default function RequestScreen() {
               <Text style={styles.fieldLabel}>Quick prompts</Text>
               <View style={styles.promptList}>{QUICK_PROMPTS.map(prompt => <Pressable key={prompt} onPress={() => setDescription(prompt)} style={styles.prompt}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</View>
               <Text style={styles.fieldLabel}>Delivery details</Text>
-              <TextInput value={pin} onChangeText={value => setPin(value.replace(/\\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
+              <TextInput value={pin} onChangeText={value => setPin(value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
               <TextInput value={addressLine} onChangeText={setAddressLine} placeholder="Full delivery / pickup address (optional)" placeholderTextColor="#8b95a5" style={styles.input} maxLength={200} />
               <TextInput value={contactPhone} onChangeText={setContactPhone} placeholder="Contact phone" placeholderTextColor="#8b95a5" keyboardType="phone-pad" style={styles.input} maxLength={20} />
               <Pressable onPress={useCurrentLocation} disabled={locating} style={styles.locationButton}><Text style={styles.locationText}>{locating ? "Getting location…" : coordinates ? "✓ Current location attached · Update" : "📍 Attach current location"}</Text></Pressable>
