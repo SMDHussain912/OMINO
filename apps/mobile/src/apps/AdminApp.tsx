@@ -18,7 +18,7 @@ type AdminOrder = {
 type AdminRider = { id: string; name: string; phone: string; vehicle: string; pincode: string; rating: number; isActive: boolean; createdAt: string };
 type AdminProduct = {
   id: string; name: string; brand: string; unit: string; pricePaise: number; mrpPaise: number;
-  imageUrl?: string | null; categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
+  categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
 };
 type InventoryMovement = {
   id: string; productName: string; movementType: string; quantityDelta: number;
@@ -186,7 +186,7 @@ export default function AdminApp() {
         body: JSON.stringify({
           name: newProduct.name.trim(), brand: newProduct.brand.trim(), description: newProduct.description.trim(),
           unit: newProduct.unit.trim(), tint: newProduct.tint,
-          pricePaise, mrpPaise, stock: 10000, categoryId: newProduct.categoryId, imageDataUrl: `data:${productImage.mimeType};base64,${productImage.base64}`,
+          pricePaise, mrpPaise, stock: 10000, categoryId: newProduct.categoryId, imageDataUrl: `data:${productImage.mimeType};base64,${productImage.base64}`, emoji: "",
           isBestseller: newProduct.isBestseller, isDeal: newProduct.isDeal,
         }),
       });
@@ -831,7 +831,7 @@ export default function AdminApp() {
                   <View key={product.id} style={styles.productCard}>
                     <View style={styles.orderTop}>
                       <View style={{ flex: 1 }}>
-                        {product.imageUrl ? <Image source={{ uri: product.imageUrl }} style={{ width: 64, height: 64, borderRadius: 12 }} /> : null}<Text style={styles.orderTitle}>{product.name}</Text>
+                        <Image source={{ uri: `${API_URL}/products/${product.id}/image` }} style={{ width: 64, height: 64, borderRadius: 12 }} resizeMode="cover" /><Text style={styles.orderTitle}>{product.name}</Text>
                         <Text style={styles.muted}>{product.brand} · {product.unit}</Text>
                       </View>
                     </View>
