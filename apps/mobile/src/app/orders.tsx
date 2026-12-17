@@ -41,6 +41,8 @@ export default function OrdersScreen() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showMigrationPassword, setShowMigrationPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot">("login");
@@ -197,7 +199,7 @@ export default function OrdersScreen() {
             <TextInput value={migrationEmail} onChangeText={setMigrationEmail} autoCapitalize="none" keyboardType="email-address" placeholder="New email address" style={styles.input} />
             {migrationSent && <>
               <TextInput value={migrationCode} onChangeText={(v) => setMigrationCode(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
-              <TextInput value={migrationPassword} onChangeText={setMigrationPassword} secureTextEntry placeholder="New password (10+ characters)" style={styles.input} />
+              <View style={styles.passwordRow}><TextInput value={migrationPassword} onChangeText={setMigrationPassword} secureTextEntry={!showMigrationPassword} autoCapitalize="none" autoCorrect={false} placeholder="New password (10+ characters)" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowMigrationPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showMigrationPassword ? "Hide" : "Show"}</Text></Pressable></View>
               {!!migrationDevOtp && <Text style={styles.err}>Development OTP: {migrationDevOtp}</Text>}
             </>}
             <Pressable disabled={migrationBusy || !migrationEmail.trim() || (migrationSent && (migrationCode.length !== 6 || migrationPassword.length < 10))} style={styles.btn} onPress={async () => {
@@ -233,7 +235,7 @@ export default function OrdersScreen() {
             {authMode !== "verify" && authMode !== "forgot" ? (
               <View style={{ gap: 6 }}>
                 <Text style={styles.fieldLabel}>Password</Text>
-                <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "At least 10 characters" : "Enter your password"} style={styles.input} />
+                <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoComplete={authMode === "register" ? "new-password" : "current-password"} autoCapitalize="none" autoCorrect={false} placeholder={authMode === "register" ? "At least 10 characters" : "Enter your password"} style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
               </View>
             ) : authMode === "verify" ? (
               <View style={{ gap: 6 }}>
@@ -534,7 +536,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     fontSize: 15,
   },
-  btn: {
+  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#d4d4d8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13, minHeight: 48, justifyContent: "center" }, visibilityText: { color: "#0C831F", fontWeight: "800", fontSize: 12 },\n  btn: {
     width: "100%",
     minHeight: 48,
     backgroundColor: "#0C831F",
