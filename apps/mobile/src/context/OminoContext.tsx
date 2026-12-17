@@ -96,6 +96,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [latestToast, setLatestToast] = useState<AppNotification | null>(null);
   const seenNotifIds = React.useRef<Set<string>>(new Set());
   const readNotifIds = React.useRef<Set<string>>(new Set());
+  const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const toggleFavorite = useCallback((productId: string) => {
     const next = favorites.includes(productId)
@@ -119,6 +120,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     try {
       await mobileStorage.initialize();
       if (!mobileStorage.getToken()) {
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        toastTimer.current = null;
         setNotifications([]);
         setUnreadCount(0);
         setNotificationsError(null);
@@ -141,9 +144,11 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       );
       for (const n of nextNotifications) seenNotifIds.current.add(n.id);
       if (newestUnread) {
+        if (toastTimer.current) clearTimeout(toastTimer.current);
         setLatestToast(newestUnread);
-        setTimeout(() => {
+        toastTimer.current = setTimeout(() => {
           setLatestToast((cur) => (cur?.id === newestUnread.id ? null : cur));
+          toastTimer.current = null;
         }, 4500);
       }
     } catch (error) {
@@ -177,7 +182,11 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     refreshNotifications();
     const timer = setInterval(refreshNotifications, 8000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    };
   }, [refreshNotifications]);
 
   const loadAuthedData = useCallback(async () => {
@@ -322,6 +331,14 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await mobileStorage.setToken(null);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = null;
+    seenNotifIds.current.clear();
+    readNotifIds.current.clear();
+    setLatestToast(null);
+    setNotifications([]);
+    setUnreadCount(0);
+    setNotificationsError(null);
     setUser(null);
     setAddresses([]);
     setOrders([]);
