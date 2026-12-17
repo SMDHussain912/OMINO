@@ -93,7 +93,9 @@ export default function RiderPanelPage() {
       } catch {
         // If storage is unavailable, keep the current in-memory session.
       }
-      if (activeToken && activeToken !== token) return;
+      // Require an exact session match. A null storage value means the rider
+      // signed out while this request was in flight; never apply that response.
+      if (activeToken !== token) return;
       const nextOrders: AdminOrder[] = json.orders ?? [];
       {
         const reqJson = await reqRes.json().catch(() => ({}));
