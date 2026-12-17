@@ -493,6 +493,7 @@ export default function AdminPage() {
 
   const prevOrderCountRef = useRef<number | null>(null);
   const ordersRequestRef = useRef(0);
+  const overviewRequestRef = useRef(0);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -683,14 +684,18 @@ export default function AdminPage() {
 
   const loadOverview = useCallback(
     async (keyOverride?: string) => {
+      const requestId = ++overviewRequestRef.current;
+      const requestToken = keyOverride ?? adminToken;
+      if (!requestToken) return;
       setLoading(true);
       setError(null);
       try {
         const res = await adminFetch<OverviewPayload>(
           "/admin/overview",
           {},
-          keyOverride,
+          requestToken,
         );
+        if (requestId !== overviewRequestRef.current) return;
         if (
           prevOrderCountRef.current !== null &&
           res.stats.totalOrders > prevOrderCountRef.current
@@ -711,12 +716,14 @@ export default function AdminPage() {
           prev.categoryId ? prev : { ...prev, categoryId: firstSub },
         );
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load admin");
+        if (requestId === overviewRequestRef.current) {
+          setError(err instanceof Error ? err.message : "Failed to load admin");
+        }
       } finally {
-        setLoading(false);
+        if (requestId === overviewRequestRef.current) setLoading(false);
       }
     },
-    [adminFetch],
+    [adminFetch, adminToken],
   );
 
   useEffect(() => {
@@ -880,6 +887,9 @@ export default function AdminPage() {
   }
 
   async function handleLogout() {
+    // Invalidate in-flight dashboard and paginated-order requests immediately.
+    overviewRequestRef.current += 1;
+    ordersRequestRef.current += 1;
     if (adminToken) {
       await fetch(`${API_URL}/admin/auth/logout`, {
         method: "POST",
