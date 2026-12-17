@@ -130,7 +130,7 @@ export async function comboCrates(): Promise<ComboCrate[]> {
       .map(findByName)
       .filter((p): p is Product => Boolean(p));
     if (matched.length < 2) continue;
-    const mrpPaise = matched.reduce((sum, p) => sum + p.pricePaise, 0);
+    const mrpPaise = matched.reduce((sum, p) => sum + p.mrpPaise, 0);
     const bundlePricePaise = Math.round(mrpPaise * 0.85);
     crates.push({
       id: def.id,
