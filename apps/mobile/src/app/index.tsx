@@ -32,6 +32,7 @@ export default function HomeScreen() {
     error,
     notifications,
     unreadCount,
+    notificationsError,
     latestToast,
     dismissToast,
     markNotificationRead,
@@ -486,7 +487,7 @@ export default function HomeScreen() {
                 {unreadCount > 0 && (
                   <Pressable
                     onPress={() =>
-                      markAllNotificationsRead().catch(() => undefined)
+                      markAllNotificationsRead().catch((err) => Alert.alert("Could not update notifications", err instanceof Error ? err.message : "Please try again."))
                     }
                   >
                     <Text style={styles.seeAll}>Mark all read</Text>
@@ -498,6 +499,7 @@ export default function HomeScreen() {
               </View>
             </View>
             <ScrollView style={{ maxHeight: 380, marginTop: 10 }}>
+              {!!notificationsError && <Text style={{ color: "#B42318", paddingVertical: 8 }}>{notificationsError}</Text>}
               {notifications.length === 0 ? (
                 <Text style={{ color: "#666", paddingVertical: 24, textAlign: "center" }}>
                   No notifications yet. Place an order to get live alerts!
@@ -507,7 +509,7 @@ export default function HomeScreen() {
                   <Pressable
                     key={n.id}
                     onPress={() => {
-                      markNotificationRead(n.id).catch(() => undefined);
+                      markNotificationRead(n.id).catch((err) => Alert.alert("Could not mark notification as read", err instanceof Error ? err.message : "Please try again."));
                       if (n.orderId) {
                         setNotifOpen(false);
                         router.push("/orders");
