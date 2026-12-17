@@ -18,6 +18,7 @@ import type {
   Serviceability,
   User,
 } from "@omino/shared";
+import { ApiError } from "@omino/shared/client";
 import { api, mobileStorage } from "@/lib/api";
 
 type OminoContextValue = {
@@ -162,11 +163,17 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       setUser(meRes.user);
       setAddresses(addrRes.addresses);
       setOrders(ordRes.orders);
-    } catch {
-      await mobileStorage.setToken(null);
-      setUser(null);
-      setAddresses([]);
-      setOrders([]);
+    } catch (error) {
+      // A temporary network/server failure must not sign the customer out.
+      // Only discard the saved session when the API explicitly rejects it.
+      if (error instanceof ApiError && error.status === 401) {
+        await mobileStorage.setToken(null);
+        setUser(null);
+        setAddresses([]);
+        setOrders([]);
+        return;
+      }
+      throw error;
     }
   }, []);
 
