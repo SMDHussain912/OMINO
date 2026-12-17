@@ -91,6 +91,15 @@ export default function AdminApp() {
   const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
+  const [productImage, setProductImage] = useState<{ uri: string; base64: string; mimeType: string } | null>(null);
+  const [supplierName, setSupplierName] = useState("");
+  const [supplierPhone, setSupplierPhone] = useState("");
+  const [supplierEmail, setSupplierEmail] = useState("");
+  const [poSupplierId, setPoSupplierId] = useState("");
+  const [poProductId, setPoProductId] = useState("");
+  const [poQuantity, setPoQuantity] = useState("1");
+  const [poUnitCost, setPoUnitCost] = useState("");
+  const [poReference, setPoReference] = useState("");
   const [refunds, setRefunds] = useState<RefundLedgerRow[]>([]);
   const [refundSearch, setRefundSearch] = useState("");
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
