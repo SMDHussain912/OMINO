@@ -234,6 +234,8 @@ export default function AdminPage() {
   const [newRider, setNewRider] = useState({
     name: "",
     phone: "",
+    email: "",
+    password: "",
     vehicle: "EV Scooter · KA-01-EV-1010",
     pincode: "560034",
   });
@@ -1807,13 +1809,15 @@ export default function AdminPage() {
                 setNewRider({
                   name: "",
                   phone: "",
+                  email: "",
+                  password: "",
                   vehicle: "EV Scooter · KA-01-EV-1010",
                   pincode: "560034",
                 });
                 notify("Added delivery partner");
                 loadOverview();
               }}
-              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs sm:grid-cols-5"
+              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-3"
             >
               <input
                 required
@@ -1833,6 +1837,8 @@ export default function AdminPage() {
                 placeholder="Phone (+91 ...)"
                 className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
               />
+              <input required type="email" value={newRider.email} onChange={(e) => setNewRider((r) => ({ ...r, email: e.target.value }))} placeholder="Rider email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <input required type="password" minLength={10} value={newRider.password} onChange={(e) => setNewRider((r) => ({ ...r, password: e.target.value }))} placeholder="Initial password (10+ chars)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input
                 required
                 value={newRider.vehicle}
