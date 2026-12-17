@@ -358,6 +358,8 @@ export const riders = pgTable("riders", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
   phone: text("phone").notNull(),
+  email: text("email").unique(),
+  passwordHash: text("password_hash"),
   vehicle: text("vehicle").notNull(),
   pincode: text("pincode").notNull(),
   rating: text("rating").notNull().default("4.9★"),
