@@ -57,6 +57,7 @@ export default function RiderPanelPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const prevActiveCountRef = useRef<number | null>(null);
+  const ordersRefreshInFlightRef = useRef(false);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -67,7 +68,8 @@ export default function RiderPanelPage() {
 
   const loadOrders = useCallback(async (tokenOverride?: string) => {
     const token = tokenOverride ?? savedToken;
-    if (!token) return;
+    if (!token || ordersRefreshInFlightRef.current) return;
+    ordersRefreshInFlightRef.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -81,8 +83,13 @@ export default function RiderPanelPage() {
       ]);
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "Failed to load deliveries");
+      if (!reqRes.ok) {
+        const requestError = await reqRes.json().catch(() => ({}));
+        throw new Error(requestError.error ?? "Failed to load custom requests");
+      }
+      if (token !== (tokenOverride ?? savedToken)) return;
       const nextOrders: AdminOrder[] = json.orders ?? [];
-      if (reqRes.ok) {
+      {
         const reqJson = await reqRes.json().catch(() => ({}));
         const nextRequests: CustomRequest[] = reqJson.requests ?? [];
         setCustomRequests(nextRequests);
@@ -106,6 +113,7 @@ export default function RiderPanelPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error loading orders");
     } finally {
+      ordersRefreshInFlightRef.current = false;
       setLoading(false);
     }
   }, [savedToken]);
@@ -307,17 +315,38 @@ export default function RiderPanelPage() {
 
   async function updateStatus(orderId: string, status: string, cashCollected = false) {
     if (!savedToken) return;
-    const res = await fetch(`${API_URL}/rider/orders/${orderId}/status`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${savedToken}`,
-      },
-      body: JSON.stringify({ status, ...(cashCollected ? { cashCollected: true } : {}) }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch(`${API_URL}/rider/orders/${orderId}/status`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${savedToken}`,
+        },
+        body: JSON.stringify({ status, ...(cashCollected ? { cashCollected: true } : {}) }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error ?? "Could not update delivery status");
       notify(`Order #${orderId.slice(0, 8)} → ${status.replaceAll("_", " ")}`);
-      loadOrders();
+      await loadOrders();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not update delivery status");
+    }
+  }
+
+  async function updateCustomRequest(requestId: string, action: "accept" | "complete") {
+    if (!savedToken) return;
+    try {
+      const response = await fetch(`${API_URL}/rider/requests/${requestId}/${action}`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${savedToken}` },
+        ...(action === "accept" ? { body: JSON.stringify({}) , headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` } } : {}),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? `Could not ${action} custom request`);
+      notify(action === "accept" ? "Accepted custom request!" : "Marked custom request completed!");
+      await loadOrders();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : `Could not ${action} custom request`);
     }
   }
 
@@ -557,24 +586,7 @@ export default function RiderPanelPage() {
                     {req.status === "dispatched" && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          if (!savedToken) return;
-                          const r = await fetch(
-                            `${API_URL}/rider/requests/${req.id}/accept`,
-                            {
-                              method: "PATCH",
-                              headers: {
-                                "Content-Type": "application/json",
-                                Authorization: `Bearer ${savedToken}`,
-                              },
-                              body: JSON.stringify({}),
-                            },
-                          );
-                          if (r.ok) {
-                            notify("Accepted custom request!");
-                            loadOrders();
-                          }
-                        }}
+                        onClick={() => void updateCustomRequest(req.id, "accept")}
                         className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F]"
                       >
                         ✅ Accept Request
@@ -583,20 +595,7 @@ export default function RiderPanelPage() {
                     {req.status === "accepted" && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          if (!savedToken) return;
-                          const r = await fetch(
-                            `${API_URL}/rider/requests/${req.id}/complete`,
-                            {
-                              method: "PATCH",
-                              headers: { Authorization: `Bearer ${savedToken}` },
-                            },
-                          );
-                          if (r.ok) {
-                            notify("Marked custom request completed!");
-                            loadOrders();
-                          }
-                        }}
+                        onClick={() => void updateCustomRequest(req.id, "complete")}
                         className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
                       >
                         🎉 Mark Completed
