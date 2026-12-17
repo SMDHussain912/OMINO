@@ -43,21 +43,28 @@ function TrackOrderContent() {
       return;
     }
     let active = true;
+    let requestInFlight = false;
+    let eventVersion = 0;
     const load = () => {
+      if (requestInFlight) return;
+      requestInFlight = true;
+      const startedAtEventVersion = eventVersion;
       api
         .order(params.id)
         .then((res) => {
-          if (active) {
+          // An SSE update received during this request is newer than its snapshot.
+          if (active && startedAtEventVersion === eventVersion) {
             setOrder(res.order);
             setError(null);
           }
         })
         .catch((err) => {
-          if (active) {
+          if (active && startedAtEventVersion === eventVersion) {
             setError(err instanceof Error ? err.message : "Order not found");
           }
         })
         .finally(() => {
+          requestInFlight = false;
           if (active) setLoading(false);
         });
     };
@@ -72,7 +79,11 @@ function TrackOrderContent() {
       es.addEventListener("order", (evt) => {
         if (!active) return;
         try {
-          setOrder(JSON.parse((evt as MessageEvent).data) as Order);
+          const nextOrder = JSON.parse((evt as MessageEvent).data) as Order;
+          if (nextOrder.id !== params.id) return;
+          eventVersion += 1;
+          setOrder(nextOrder);
+          setError(null);
           setLoading(false);
         } catch {
           // ignore malformed event
