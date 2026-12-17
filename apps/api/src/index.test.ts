@@ -1141,6 +1141,11 @@ describe("OMINO API endpoints", () => {
       },
     );
     assert.equal(acceptCustomRequest.status, 200);
+    const duplicateAccept = await app.request(
+      `/rider/requests/${customReqBody.request.id}/accept`,
+      { method: "PATCH", headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(duplicateAccept.status, 409);
 
     const acceptedRequests = await app.request("/rider/requests", {
       headers: { Authorization: `Bearer ${riderSession.token}` },
@@ -1250,6 +1255,11 @@ describe("OMINO API endpoints", () => {
       },
     );
     assert.equal(completeCustomRequest.status, 200);
+    const duplicateComplete = await app.request(
+      `/rider/requests/${customReqBody.request.id}/complete`,
+      { method: "PATCH", headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(duplicateComplete.status, 409);
 
     const completedCustomerChatRead = await app.request(
       `/requests/${customReqBody.request.id}/messages`,
