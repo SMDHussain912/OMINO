@@ -1341,7 +1341,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
     });
     assert.equal(riderCheckout.status, 200);
-    const { order: riderOrder } = await riderCheckout.json() as { order: { id: string; grandTotalPaise: number } };
+    const { order: riderOrder } = await riderCheckout.json() as { order: { id: string; bill: { grandTotalPaise: number } } };
 
     const wrongAreaRider = await app.request("/admin/riders", {
       method: "POST",
@@ -1456,7 +1456,7 @@ describe("OMINO API endpoints", () => {
     assert.equal(riderDeliveredBody.order.status, "delivered");
     assert.equal(riderDeliveredBody.order.paymentStatus, "paid");
     assert.ok(riderDeliveredBody.order.codCollectedAt);
-    assert.equal(riderDeliveredBody.order.codCollectedAmountPaise, riderOrder.grandTotalPaise);
+    assert.equal(riderDeliveredBody.order.codCollectedAmountPaise, riderOrder.bill.grandTotalPaise);
 
     const duplicateRiderDelivery = await app.request(
       `/rider/orders/${riderOrder.id}/status`,
