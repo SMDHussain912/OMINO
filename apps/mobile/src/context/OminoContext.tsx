@@ -64,6 +64,7 @@ type OminoContextValue = {
   refreshOrder: (id: string) => Promise<Order>;
   notifications: AppNotification[];
   unreadCount: number;
+  notificationsError: string | null;
   latestToast: AppNotification | null;
   dismissToast: () => void;
   refreshNotifications: () => Promise<void>;
@@ -91,6 +92,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [tipPaise, setTipPaise] = useState<number>(0);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const [latestToast, setLatestToast] = useState<AppNotification | null>(null);
   const seenNotifIds = React.useRef<Set<string>>(new Set());
 
@@ -118,6 +120,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       const res = await api.notifications();
       setNotifications(res.notifications);
       setUnreadCount(res.unreadCount);
+      setNotificationsError(null);
       const newestUnread = res.notifications.find(
         (n) => !n.isRead && !seenNotifIds.current.has(n.id),
       );
@@ -128,8 +131,10 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
           setLatestToast((cur) => (cur?.id === newestUnread.id ? null : cur));
         }, 4500);
       }
-    } catch {
-      // ignore polling errors
+    } catch (error) {
+      setNotificationsError(
+        error instanceof Error ? error.message : "Unable to refresh notifications.",
+      );
     }
   }, []);
 
@@ -506,6 +511,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
         refreshOrder,
         notifications,
         unreadCount,
+        notificationsError,
         latestToast,
         dismissToast: () => setLatestToast(null),
         refreshNotifications,
