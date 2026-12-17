@@ -318,19 +318,41 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const addComboCrate = useCallback(
     async (crate: ComboCrate) => {
+      const quantities = new Map<string, number>();
       for (const item of crate.items) {
+        quantities.set(
+          item.productId,
+          (quantities.get(item.productId) ?? 0) + 1,
+        );
+      }
+
+      let latestCart = cart;
+      let addedProducts = 0;
+      const failedProducts: string[] = [];
+
+      for (const [productId, quantity] of quantities) {
+        const current =
+          latestCart?.items.find((item) => item.product.id === productId)
+            ?.quantity ?? 0;
         try {
-          const current =
-            cart?.items.find((i) => i.product.id === item.productId)?.quantity ??
-            0;
-          const res = await api.setCartItem(item.productId, current + 1);
+          const res = await api.setCartItem(productId, current + quantity);
+          latestCart = res.cart;
           syncCart(res.cart);
+          addedProducts += 1;
         } catch {
-          // skip
+          failedProducts.push(productId);
         }
       }
+
+      if (failedProducts.length > 0) {
+        throw new Error(
+          addedProducts > 0
+            ? `Added ${addedProducts} product(s), but ${failedProducts.length} couldn't be added. Your cart contains the successful additions.`
+            : `Couldn't add this combo crate. ${failedProducts.length} product(s) were unavailable or failed to add.`,
+        );
+      }
     },
-    [cart?.items, syncCart],
+    [cart, syncCart],
   );
 
   const saveAddress = useCallback(async (input: AddressInput) => {
