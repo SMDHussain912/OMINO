@@ -91,6 +91,7 @@ export default function AdminApp() {
   const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
+  const [procurement, setProcurement] = useState<ProcurementData>({ suppliers: [], purchaseOrders: [] });
   const [productImage, setProductImage] = useState<{ uri: string; base64: string; mimeType: string } | null>(null);
   const [supplierName, setSupplierName] = useState("");
   const [supplierPhone, setSupplierPhone] = useState("");
