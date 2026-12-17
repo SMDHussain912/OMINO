@@ -84,6 +84,8 @@ export default function AdminApp() {
   const [riders, setRiders] = useState<AdminRider[]>([]);
   const [riderName, setRiderName] = useState("");
   const [riderPhone, setRiderPhone] = useState("");
+  const [riderEmail, setRiderEmail] = useState("");
+  const [riderPassword, setRiderPassword] = useState("");
   const [riderVehicle, setRiderVehicle] = useState("");
   const [riderPincode, setRiderPincode] = useState("");
   const [riderSearch, setRiderSearch] = useState("");
@@ -615,11 +617,11 @@ export default function AdminApp() {
       const response = await fetch(`${API_URL}/admin/riders`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ name: riderName.trim(), phone: riderPhone.trim(), vehicle: riderVehicle.trim(), pincode: riderPincode.trim() }),
+        body: JSON.stringify({ name: riderName.trim(), phone: riderPhone.trim(), email: riderEmail.trim(), password: riderPassword, vehicle: riderVehicle.trim(), pincode: riderPincode.trim() }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to create rider");
-      setRiderName(""); setRiderPhone(""); setRiderVehicle(""); setRiderPincode("");
+      setRiderName(""); setRiderPhone(""); setRiderEmail(""); setRiderPassword(""); setRiderVehicle(""); setRiderPincode("");
       await loadRiders(token);
     } catch (e) { setError(e instanceof Error ? e.message : "Rider creation failed"); }
     finally { setBusy(false); }
@@ -989,9 +991,11 @@ export default function AdminApp() {
                   <Text style={styles.orderTitle}>Add delivery rider</Text>
                   <TextInput value={riderName} onChangeText={setRiderName} placeholder="Full name" placeholderTextColor="#8b95a5" style={styles.input} />
                   <TextInput value={riderPhone} onChangeText={setRiderPhone} placeholder="Phone number" placeholderTextColor="#8b95a5" keyboardType="phone-pad" style={styles.input} />
+                  <TextInput value={riderEmail} onChangeText={setRiderEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Rider email" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <TextInput value={riderPassword} onChangeText={setRiderPassword} placeholder="Initial password (10+ characters)" placeholderTextColor="#8b95a5" secureTextEntry style={styles.input} />
                   <TextInput value={riderVehicle} onChangeText={setRiderVehicle} placeholder="Vehicle (e.g. Scooter)" placeholderTextColor="#8b95a5" style={styles.input} />
                   <TextInput value={riderPincode} onChangeText={value => setRiderPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="Service pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
-                  <Pressable disabled={busy || riderName.trim().length < 2 || riderPhone.trim().length < 6 || riderVehicle.trim().length < 2 || !/^\d{6}$/.test(riderPincode)} onPress={createRider} style={styles.primary}>
+                  <Pressable disabled={busy || riderName.trim().length < 2 || riderPhone.trim().length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(riderEmail.trim()) || riderPassword.length < 10 || riderVehicle.trim().length < 2 || !/^\d{6}$/.test(riderPincode)} onPress={createRider} style={styles.primary}>
                     <Text style={styles.primaryText}>Add rider</Text>
                   </Pressable>
                 </View>
