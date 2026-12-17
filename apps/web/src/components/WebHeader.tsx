@@ -47,6 +47,8 @@ export function WebHeader({
     toggleDarkMode,
     notifications,
     unreadCount,
+    notificationsError,
+    refreshNotifications,
     markNotificationRead,
     markAllNotificationsRead,
     logout,
@@ -300,7 +302,7 @@ export function WebHeader({
                   {unreadCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => markAllNotificationsRead()}
+                      onClick={() => markAllNotificationsRead().catch(() => undefined)}
                       className="text-[11px] font-bold text-[#0C831F] hover:underline"
                     >
                       Mark all read
@@ -308,6 +310,14 @@ export function WebHeader({
                   )}
                 </div>
                 <div className="mt-2 max-h-64 space-y-1.5 overflow-y-auto">
+                  {notificationsError && (
+                    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-[11px] text-red-700">
+                      <p>{notificationsError}</p>
+                      <button type="button" onClick={() => refreshNotifications().catch(() => undefined)} className="mt-1 font-bold underline">
+                        Retry notifications
+                      </button>
+                    </div>
+                  )}
                   {notifications.length === 0 ? (
                     <p className="py-6 text-center text-xs text-zinc-500">
                       No notifications yet
@@ -318,7 +328,7 @@ export function WebHeader({
                         key={n.id}
                         type="button"
                         onClick={() => {
-                          markNotificationRead(n.id);
+                          markNotificationRead(n.id).catch(() => undefined);
                           setNotifOpen(false);
                           if (n.orderId) router.push(`/track/${n.orderId}`);
                         }}
