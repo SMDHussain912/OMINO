@@ -18,7 +18,7 @@ import type {
   Serviceability,
   User,
 } from "@omino/shared";
-import { ApiError } from "@omino/shared/client";
+import { ApiError } from "@omino/shared";
 import { api, mobileStorage } from "@/lib/api";
 
 type OminoContextValue = {
