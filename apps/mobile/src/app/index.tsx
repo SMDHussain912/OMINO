@@ -432,44 +432,6 @@ export default function HomeScreen() {
                       </Pressable>
                     )}
                   </View>
-                  {(home?.combos?.length ?? 0) > 0 && (
-                <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Curated Combo Crates</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.shelfRow}
-                  >
-                    {home!.combos!.map((crate) => (
-                      <View
-                        key={crate.id}
-                        style={[
-                          styles.comboCard,
-                          { backgroundColor: crate.tint },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 28 }}>{crate.emoji}</Text>
-                        <Text style={styles.comboTitle}>{crate.title}</Text>
-                        <Text style={styles.comboSub}>{crate.subtitle}</Text>
-                        <View style={styles.comboFooter}>
-                          <Text style={styles.comboPrice}>
-                            {formatInr(crate.bundlePricePaise)}
-                          </Text>
-                          <Pressable
-                            onPress={() =>
-                              addComboCrate(crate).catch(() => undefined)
-                            }
-                            style={styles.comboBtn}
-                          >
-                            <Text style={styles.comboBtnText}>+ Add</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                    ))}
-                  </ScrollView>
-                </View>
-              )}
-
               <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
