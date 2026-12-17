@@ -21,7 +21,14 @@ type AdminProduct = {
 };
 type InventoryMovement = {
   id: string; productName: string; movementType: string; quantityDelta: number;
-  quantityBefore: number; quantityAfter: number; reason: string; createdAt: string;
+  quantityBefore: number; quantityAfter: number; reason: string; createdAt: string; actorLabel?: string;
+};
+type InventoryAnalytics = {
+  movementCount: number; sold: number; restocked: number; returned: number;
+  adjustmentCount: number; adjustmentUnits: number;
+  daily: Array<{ date: string; sold: number; restocked: number }>;
+  topSelling: Array<{ name: string; quantity: number }>;
+  topRestocked: Array<{ name: string; quantity: number }>;
 };
 type AdminClaim = { id: string; orderId: string; userId: string; reason: string; amountPaise: number; status: "open" | "approved" | "rejected"; createdAt: string; };
 type Overview = {
@@ -77,6 +84,7 @@ export default function AdminApp() {
   const [announcementBody, setAnnouncementBody] = useState("");
   const [procurement, setProcurement] = useState<ProcurementData>({ suppliers: [], purchaseOrders: [] });
   const [inventoryForecast, setInventoryForecast] = useState<InventoryForecast | null>(null);
+  const [inventoryAnalytics, setInventoryAnalytics] = useState<InventoryAnalytics | null>(null);
   const [forecastFilter, setForecastFilter] = useState("all");
   const [areaPincode, setAreaPincode] = useState("");
   const [areaCity, setAreaCity] = useState("Bengaluru");
@@ -201,6 +209,13 @@ export default function AdminApp() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load orders");
     setAdminOrders((data.orders ?? []) as AdminOrder[]);
+  }, []);
+
+  const loadInventoryAnalytics = useCallback(async (auth: string) => {
+    const response = await fetch(`${API_URL}/admin/inventory/analytics`, { headers: { Authorization: `Bearer ${auth}` } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error ?? "Unable to load inventory analytics");
+    setInventoryAnalytics(data as InventoryAnalytics);
   }, []);
 
   const loadInventoryForecast = useCallback(async (auth: string) => {
@@ -508,6 +523,7 @@ export default function AdminApp() {
       else if (activeTab === "riders") await loadRiders(token);
       else if (activeTab === "procurement") await loadProcurement(token);
       else if (activeTab === "forecast") await loadInventoryForecast(token);
+      else if (activeTab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token)]);
       else await loadOverview(token);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Refresh failed"); }
@@ -520,7 +536,7 @@ export default function AdminApp() {
     setBusy(true); setError("");
     try {
       if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
-      else if (tab === "products") await loadCategories();
+      else if (tab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token)]);
       else if (tab === "riders") await loadRiders(token);
       else if (tab === "procurement") await loadProcurement(token);
       else if (tab === "forecast") await loadInventoryForecast(token);
@@ -797,6 +813,27 @@ export default function AdminApp() {
                   <Metric label="Products" value={String(overview?.stats.totalProducts ?? 0)} />
                   <Metric label="Out of stock" value={String(overview?.stats.outOfStockCount ?? 0)} />
                 </View>
+                {inventoryAnalytics && (
+                  <View style={styles.panel}>
+                    <View style={styles.toolbar}><Text style={styles.orderTitle}>Inventory analytics · last 30 days</Text><Pressable onPress={() => { if (token) void loadInventoryAnalytics(token).catch(e => setError(e instanceof Error ? e.message : "Analytics refresh failed")); }}><Text style={styles.link}>Refresh</Text></Pressable></View>
+                    <View style={styles.grid}>
+                      <Metric label="Movements" value={String(inventoryAnalytics.movementCount)} />
+                      <Metric label="Units sold" value={String(inventoryAnalytics.sold)} />
+                      <Metric label="Units restocked" value={String(inventoryAnalytics.restocked)} />
+                      <Metric label="Units returned" value={String(inventoryAnalytics.returned)} />
+                      <Metric label="Adjustments" value={String(inventoryAnalytics.adjustmentCount)} />
+                      <Metric label="Adjusted units" value={String(inventoryAnalytics.adjustmentUnits)} />
+                    </View>
+                    {!!inventoryAnalytics.topSelling.length && <>
+                      <Text style={styles.fieldLabel}>Top selling products</Text>
+                      {inventoryAnalytics.topSelling.slice(0, 5).map(item => <View key={item.name} style={styles.statusRow}><Text style={styles.muted}>{item.name}</Text><Text style={styles.orderTitle}>{item.quantity} sold</Text></View>)}
+                    </>}
+                    {!!inventoryAnalytics.topRestocked.length && <>
+                      <Text style={styles.fieldLabel}>Most restocked products</Text>
+                      {inventoryAnalytics.topRestocked.slice(0, 5).map(item => <View key={item.name} style={styles.statusRow}><Text style={styles.muted}>{item.name}</Text><Text style={styles.orderTitle}>{item.quantity} units</Text></View>)}
+                    </>}
+                  </View>
+                )}
                 {(overview?.products ?? []).filter(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())).map(product => (
                   <View key={product.id} style={styles.productCard}>
                     <View style={styles.orderTop}>
