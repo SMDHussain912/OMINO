@@ -95,6 +95,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const [latestToast, setLatestToast] = useState<AppNotification | null>(null);
   const seenNotifIds = React.useRef<Set<string>>(new Set());
+  const readNotifIds = React.useRef<Set<string>>(new Set());
 
   const toggleFavorite = useCallback((productId: string) => {
     const next = favorites.includes(productId)
@@ -117,14 +118,28 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const refreshNotifications = useCallback(async () => {
     try {
       await mobileStorage.initialize();
+      if (!mobileStorage.getToken()) {
+        setNotifications([]);
+        setUnreadCount(0);
+        setNotificationsError(null);
+        setLatestToast(null);
+        seenNotifIds.current.clear();
+        readNotifIds.current.clear();
+        return;
+      }
       const res = await api.notifications();
-      setNotifications(res.notifications);
-      setUnreadCount(res.unreadCount);
+      const nextNotifications = res.notifications.map((notification) =>
+        readNotifIds.current.has(notification.id)
+          ? { ...notification, isRead: true }
+          : notification,
+      );
+      setNotifications(nextNotifications);
+      setUnreadCount(nextNotifications.filter((notification) => !notification.isRead).length);
       setNotificationsError(null);
-      const newestUnread = res.notifications.find(
+      const newestUnread = nextNotifications.find(
         (n) => !n.isRead && !seenNotifIds.current.has(n.id),
       );
-      for (const n of res.notifications) seenNotifIds.current.add(n.id);
+      for (const n of nextNotifications) seenNotifIds.current.add(n.id);
       if (newestUnread) {
         setLatestToast(newestUnread);
         setTimeout(() => {
@@ -140,15 +155,22 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const markNotificationRead = useCallback(async (id: string) => {
     await api.markNotificationRead(id);
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
-    );
-    setUnreadCount((c) => Math.max(0, c - 1));
+    readNotifIds.current.add(id);
+    setNotifications((prev) => {
+      const wasUnread = prev.some((notification) => notification.id === id && !notification.isRead);
+      if (wasUnread) setUnreadCount((count) => Math.max(0, count - 1));
+      return prev.map((notification) =>
+        notification.id === id ? { ...notification, isRead: true } : notification,
+      );
+    });
   }, []);
 
   const markAllNotificationsRead = useCallback(async () => {
     await api.markAllNotificationsRead();
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setNotifications((prev) => {
+      for (const notification of prev) readNotifIds.current.add(notification.id);
+      return prev.map((notification) => ({ ...notification, isRead: true }));
+    });
     setUnreadCount(0);
   }, []);
 
