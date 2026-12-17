@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
-import { and, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { cors } from "hono/cors";
@@ -62,6 +62,7 @@ import {
   purchaseOrders,
   purchaseOrderItems,
   notifications,
+  notificationReads,
   orderItems,
   orders,
   otpChallenges,
@@ -1712,56 +1713,53 @@ app.post("/orders/:id/cancel", async (c) => {
 app.get("/notifications", async (c) => {
   const user = c.get("user");
   const rows = user
-    ? await db
-        .select()
-        .from(notifications)
-        .where(
-          or(
-            eq(notifications.userId, user.id),
-            isNull(notifications.userId),
-          ),
-        )
-        .orderBy(desc(notifications.createdAt))
-        .limit(30)
-    : await db
-        .select()
-        .from(notifications)
+    ? await db.select().from(notifications)
+        .where(or(eq(notifications.userId, user.id), isNull(notifications.userId)))
+        .orderBy(desc(notifications.createdAt)).limit(30)
+    : await db.select().from(notifications)
         .where(isNull(notifications.userId))
-        .orderBy(desc(notifications.createdAt))
-        .limit(15);
+        .orderBy(desc(notifications.createdAt)).limit(15);
 
-  const items = rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    body: r.body,
-    type: r.type,
-    orderId: r.orderId,
-    isRead: r.isRead,
-    createdAt: r.createdAt.toISOString(),
+  const globalIds = rows.filter((row) => row.userId === null).map((row) => row.id);
+  const readGlobalIds = user && globalIds.length
+    ? new Set((await db.select({ notificationId: notificationReads.notificationId })
+        .from(notificationReads)
+        .where(and(eq(notificationReads.userId, user.id), inArray(notificationReads.notificationId, globalIds))))
+        .map((row) => row.notificationId))
+    : new Set<string>();
+
+  const items = rows.map((row) => ({
+    id: row.id, title: row.title, body: row.body, type: row.type,
+    orderId: row.orderId,
+    isRead: row.userId === null ? readGlobalIds.has(row.id) : row.isRead,
+    createdAt: row.createdAt.toISOString(),
   }));
-  return c.json({
-    notifications: items,
-    unreadCount: items.filter((n) => !n.isRead).length,
-  });
+  return c.json({ notifications: items, unreadCount: items.filter((item) => !item.isRead).length });
 });
 
 app.post("/notifications/:id/read", async (c) => {
-  await db
-    .update(notifications)
-    .set({ isRead: true })
-    .where(eq(notifications.id, c.req.param("id")));
+  const user = requireUser(c.get("user"));
+  const notificationId = c.req.param("id");
+  const [row] = await db.select({ id: notifications.id, userId: notifications.userId })
+    .from(notifications)
+    .where(and(eq(notifications.id, notificationId), or(eq(notifications.userId, user.id), isNull(notifications.userId))))
+    .limit(1);
+  if (!row) return c.json({ error: "Notification not found" }, 404);
+  if (row.userId === null) {
+    await db.insert(notificationReads).values({ userId: user.id, notificationId: row.id }).onConflictDoNothing();
+  } else {
+    await db.update(notifications).set({ isRead: true })
+      .where(and(eq(notifications.id, row.id), eq(notifications.userId, user.id)));
+  }
   return c.json({ ok: true });
 });
 
 app.post("/notifications/read-all", async (c) => {
-  const user = c.get("user");
-  if (user) {
-    await db
-      .update(notifications)
-      .set({ isRead: true })
-      .where(
-        or(eq(notifications.userId, user.id), isNull(notifications.userId)),
-      );
+  const user = requireUser(c.get("user"));
+  await db.update(notifications).set({ isRead: true }).where(eq(notifications.userId, user.id));
+  const globalRows = await db.select({ id: notifications.id }).from(notifications).where(isNull(notifications.userId));
+  if (globalRows.length) {
+    await db.insert(notificationReads).values(globalRows.map((row) => ({ userId: user.id, notificationId: row.id }))).onConflictDoNothing();
   }
   return c.json({ ok: true });
 });

@@ -916,6 +916,23 @@ describe("OMINO API endpoints", () => {
       unreadCount: number;
     };
     assert.ok(notifs.notifications.length >= 1);
+    const broadcastNotification = notifs.notifications.find((item) => item.title === "Test Broadcast");
+    assert.ok(broadcastNotification);
+    assert.equal(broadcastNotification.isRead, false);
+    const unauthenticatedRead = await app.request(`/notifications/${broadcastNotification.id}/read`, { method: "POST" });
+    assert.equal(unauthenticatedRead.status, 401);
+    const markBroadcastRead = await app.request(`/notifications/${broadcastNotification.id}/read`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(markBroadcastRead.status, 200);
+    const refreshedNotifications = await app.request("/notifications", {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    const refreshedPayload = await refreshedNotifications.json() as {
+      notifications: { id: string; isRead: boolean }[];
+    };
+    assert.equal(refreshedPayload.notifications.find((item) => item.id === broadcastNotification.id)?.isRead, true);
 
     const dynCode = `TEST${Date.now().toString().slice(-5)}`;
     const createCouponRes = await app.request("/admin/coupons", {
