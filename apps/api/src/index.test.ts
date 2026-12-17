@@ -912,7 +912,7 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(notifRes.status, 200);
     const notifs = (await notifRes.json()) as {
-      notifications: { title: string }[];
+      notifications: { id: string; title: string; isRead: boolean }[];
       unreadCount: number;
     };
     assert.ok(notifs.notifications.length >= 1);
