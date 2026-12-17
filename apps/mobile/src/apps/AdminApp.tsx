@@ -85,6 +85,8 @@ export default function AdminApp() {
   const [procurement, setProcurement] = useState<ProcurementData>({ suppliers: [], purchaseOrders: [] });
   const [inventoryForecast, setInventoryForecast] = useState<InventoryForecast | null>(null);
   const [inventoryAnalytics, setInventoryAnalytics] = useState<InventoryAnalytics | null>(null);
+  const [inventoryHistory, setInventoryHistory] = useState<InventoryMovement[]>([]);
+  const [inventoryHistorySearch, setInventoryHistorySearch] = useState("");
   const [forecastFilter, setForecastFilter] = useState("all");
   const [areaPincode, setAreaPincode] = useState("");
   const [areaCity, setAreaCity] = useState("Bengaluru");
@@ -209,6 +211,13 @@ export default function AdminApp() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load orders");
     setAdminOrders((data.orders ?? []) as AdminOrder[]);
+  }, []);
+
+  const loadInventoryHistory = useCallback(async (auth: string) => {
+    const response = await fetch(`${API_URL}/admin/inventory/movements?type=all&limit=100&offset=0`, { headers: { Authorization: `Bearer ${auth}` } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error ?? "Unable to load inventory activity");
+    setInventoryHistory((data.movements ?? []) as InventoryMovement[]);
   }, []);
 
   const loadInventoryAnalytics = useCallback(async (auth: string) => {
@@ -523,7 +532,7 @@ export default function AdminApp() {
       else if (activeTab === "riders") await loadRiders(token);
       else if (activeTab === "procurement") await loadProcurement(token);
       else if (activeTab === "forecast") await loadInventoryForecast(token);
-      else if (activeTab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token)]);
+      else if (activeTab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token), loadInventoryHistory(token)]);
       else await loadOverview(token);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Refresh failed"); }
@@ -536,7 +545,7 @@ export default function AdminApp() {
     setBusy(true); setError("");
     try {
       if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
-      else if (tab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token)]);
+      else if (tab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token), loadInventoryHistory(token)]);
       else if (tab === "riders") await loadRiders(token);
       else if (tab === "procurement") await loadProcurement(token);
       else if (tab === "forecast") await loadInventoryForecast(token);
@@ -867,18 +876,23 @@ export default function AdminApp() {
                   </View>
                 ))}
                 {!!overview?.products?.length && !overview.products.some(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())) && <Text style={styles.muted}>No products match “{productSearch.trim()}”. Try another name or brand.</Text>}{!overview?.products?.length && !busy && <Text style={styles.muted}>No products returned by the API.</Text>}
-                <Text style={styles.heading}>Recent inventory activity</Text>
-                {(overview?.inventoryMovements ?? []).slice(0, 15).map(movement => (
+                <View style={styles.toolbar}>
+                  <Text style={styles.heading}>Inventory activity · latest 100</Text>
+                  <Pressable onPress={() => { if (token) void loadInventoryHistory(token).catch(e => setError(e instanceof Error ? e.message : "Activity refresh failed")); }}><Text style={styles.link}>Refresh</Text></Pressable>
+                </View>
+                <TextInput value={inventoryHistorySearch} onChangeText={setInventoryHistorySearch} placeholder="Search product, reason or operator" placeholderTextColor="#8b95a5" style={styles.input} />
+                {(inventoryHistory.length ? inventoryHistory : overview?.inventoryMovements ?? []).filter(movement => `${movement.productName} ${movement.reason} ${movement.actorLabel ?? ""} ${movement.movementType}`.toLowerCase().includes(inventoryHistorySearch.trim().toLowerCase())).slice(0, 30).map(movement => (
                   <View key={movement.id} style={styles.movementRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.orderTitle}>{movement.productName}</Text>
                       <Text style={styles.muted}>{movement.movementType.replaceAll("_", " ")} · {movement.reason}</Text>
-                      <Text style={styles.muted}>{new Date(movement.createdAt).toLocaleString()}</Text>
+                      <Text style={styles.muted}>{movement.actorLabel ? movement.actorLabel + " · " : ""}{new Date(movement.createdAt).toLocaleString()}</Text>
+                      <Text style={styles.muted}>Stock {movement.quantityBefore} → {movement.quantityAfter}</Text>
                     </View>
                     <Text style={[styles.amount, movement.quantityDelta < 0 && { color: "#ff9da5" }]}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta}</Text>
                   </View>
                 ))}
-                {!overview?.inventoryMovements?.length && <Text style={styles.muted}>No inventory movements recorded yet.</Text>}
+                {!inventoryHistory.length && !overview?.inventoryMovements?.length && <Text style={styles.muted}>No inventory movements recorded yet.</Text>}
               </>
             ) : activeTab === "banners" ? (
               <>
