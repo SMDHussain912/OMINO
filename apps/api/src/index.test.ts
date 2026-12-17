@@ -198,6 +198,15 @@ describe("OMINO API endpoints", () => {
     assert.ok(home.categories.length >= 8);
     assert.ok(Array.isArray(home.shelves));
     assert.ok(Array.isArray(home.combos));
+    const breakfastCrate = home.combos.find((crate: { id: string }) => crate.id === "breakfast-crate");
+    if (breakfastCrate) {
+      const itemSellingTotal = breakfastCrate.items.reduce(
+        (sum: number, item: { pricePaise: number }) => sum + item.pricePaise,
+        0,
+      );
+      assert.ok(breakfastCrate.mrpPaise > itemSellingTotal);
+      assert.ok(breakfastCrate.bundlePricePaise < breakfastCrate.mrpPaise);
+    }
     assert.ok(home.storeName);
 
     const firstProd = home.shelves[0]?.products?.[0];
