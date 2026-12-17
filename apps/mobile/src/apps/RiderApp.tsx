@@ -231,7 +231,7 @@ export default function RiderApp() {
     if (token) await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
     await mobileStorage.setToken(null);
     await mobileStorage.setRiderName(null);
-    setToken(null); setOrders([]); setRequests([]); setOtp(""); setOtpRequested(false); setRiderName("");
+    setToken(null); setOrders([]); setRequests([]); setRiderName("");
     setChatRequestId(null); setChatMessages([]); setChatDraft("");
   }
 
