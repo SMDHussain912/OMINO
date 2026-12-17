@@ -41,6 +41,8 @@ export default function OrdersScreen() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showMigrationPassword, setShowMigrationPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register" | "verify" | "forgot">("login");
@@ -57,19 +59,100 @@ export default function OrdersScreen() {
   const [submittedReviews, setSubmittedReviews] = useState<Record<string, boolean>>({});
   const [reviewBusy, setReviewBusy] = useState<Record<string, boolean>>({});
   const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
+  const [orderActionBusy, setOrderActionBusy] = useState<Record<string, "cancel" | "reorder" | undefined>>({});
+  const [orderActionErrors, setOrderActionErrors] = useState<Record<string, string>>({});
+  const [passBusy, setPassBusy] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [accountActionError, setAccountActionError] = useState<string | null>(null);
+  const [ordersRefreshError, setOrdersRefreshError] = useState<string | null>(null);
+  const hasTrackableOrders = orders.some((order) => order.status !== "delivered" && order.status !== "cancelled");
 
   useEffect(() => {
     setNameInput(user?.name ?? "");
   }, [user?.name]);
 
   useEffect(() => {
-    if (!user) return;
-    refreshOrders().catch(() => undefined);
-    const timer = setInterval(() => {
-      refreshOrders().catch(() => undefined);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [user, refreshOrders]);
+    if (!user) {
+      setOrdersRefreshError(null);
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      try {
+        await refreshOrders();
+        if (active) setOrdersRefreshError(null);
+      } catch (error) {
+        if (active) setOrdersRefreshError(error instanceof Error ? error.message : "Could not refresh orders. Check your connection.");
+      }
+    };
+    void refresh();
+    if (!hasTrackableOrders) return () => { active = false; };
+    const timer = setInterval(() => { void refresh(); }, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [user, refreshOrders, hasTrackableOrders]);
+
+  async function handleSubscribePass() {
+    if (passBusy) return;
+    setPassBusy(true);
+    setAccountActionError(null);
+    try {
+      await subscribePass();
+    } catch (error) {
+      setAccountActionError(error instanceof Error ? error.message : "Could not activate OMINO Pass. Try again.");
+    } finally {
+      setPassBusy(false);
+    }
+  }
+
+  async function handleSaveProfile() {
+    const name = nameInput.trim();
+    if (!name || profileBusy) return;
+    setProfileBusy(true);
+    setAccountActionError(null);
+    try {
+      await updateProfile(name);
+    } catch (error) {
+      setAccountActionError(error instanceof Error ? error.message : "Could not save your profile. Try again.");
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
+  async function handleCancelOrder(orderId: string) {
+    if (orderActionBusy[orderId]) return;
+    setOrderActionErrors((prev) => ({ ...prev, [orderId]: "" }));
+    setOrderActionBusy((prev) => ({ ...prev, [orderId]: "cancel" }));
+    try {
+      await cancelOrder(orderId);
+    } catch (error) {
+      setOrderActionErrors((prev) => ({
+        ...prev,
+        [orderId]: error instanceof Error ? error.message : "Could not cancel this order. Try again.",
+      }));
+    } finally {
+      setOrderActionBusy((prev) => ({ ...prev, [orderId]: undefined }));
+    }
+  }
+
+  async function handleReorder(order: (typeof orders)[number]) {
+    if (orderActionBusy[order.id]) return;
+    setOrderActionErrors((prev) => ({ ...prev, [order.id]: "" }));
+    setOrderActionBusy((prev) => ({ ...prev, [order.id]: "reorder" }));
+    try {
+      await reorder(order);
+      router.push("/cart");
+    } catch (error) {
+      setOrderActionErrors((prev) => ({
+        ...prev,
+        [order.id]: error instanceof Error ? error.message : "Could not reorder these items. Try again.",
+      }));
+    } finally {
+      setOrderActionBusy((prev) => ({ ...prev, [order.id]: undefined }));
+    }
+  }
 
   async function handleAuth() {
     setErr(null);
@@ -115,8 +198,8 @@ export default function OrdersScreen() {
             <Text style={styles.subtitle}>Verify an email and set a password. Your orders, wallet and addresses remain on this same account.</Text>
             <TextInput value={migrationEmail} onChangeText={setMigrationEmail} autoCapitalize="none" keyboardType="email-address" placeholder="New email address" style={styles.input} />
             {migrationSent && <>
-              <TextInput value={migrationCode} onChangeText={(v) => setMigrationCode(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
-              <TextInput value={migrationPassword} onChangeText={setMigrationPassword} secureTextEntry placeholder="New password (10+ characters)" style={styles.input} />
+              <TextInput value={migrationCode} onChangeText={(v) => setMigrationCode(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit email code" style={styles.input} />
+              <View style={styles.passwordRow}><TextInput value={migrationPassword} onChangeText={setMigrationPassword} secureTextEntry={!showMigrationPassword} autoCapitalize="none" autoCorrect={false} placeholder="New password (10+ characters)" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowMigrationPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showMigrationPassword ? "Hide" : "Show"}</Text></Pressable></View>
               {!!migrationDevOtp && <Text style={styles.err}>Development OTP: {migrationDevOtp}</Text>}
             </>}
             <Pressable disabled={migrationBusy || !migrationEmail.trim() || (migrationSent && (migrationCode.length !== 6 || migrationPassword.length < 10))} style={styles.btn} onPress={async () => {
@@ -140,13 +223,25 @@ export default function OrdersScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : "Login to OMINO"}</Text>
             {authMode === "register" && (
-              <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Full name</Text>
+                <TextInput value={fullName} onChangeText={setFullName} placeholder="Your name (optional)" style={styles.input} />
+              </View>
             )}
-            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Email address" style={styles.input} />
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>Email address</Text>
+              <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Enter your email address" style={styles.input} />
+            </View>
             {authMode !== "verify" && authMode !== "forgot" ? (
-              <TextInput value={password} onChangeText={setPassword} secureTextEntry autoComplete={authMode === "register" ? "new-password" : "current-password"} placeholder={authMode === "register" ? "Password (minimum 10 characters)" : "Password"} style={styles.input} />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Password</Text>
+                <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoComplete={authMode === "register" ? "new-password" : "current-password"} autoCapitalize="none" autoCorrect={false} placeholder={authMode === "register" ? "At least 10 characters" : "Enter your password"} style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
+              </View>
             ) : authMode === "verify" ? (
-              <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="6-digit verification code" style={styles.input} />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Email verification code</Text>
+                <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="Enter 6-digit code" style={styles.input} />
+              </View>
             ) : null}
             <Pressable onPress={handleAuth} style={styles.btn}>
               <Text style={styles.btnText}>{authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
@@ -165,6 +260,7 @@ export default function OrdersScreen() {
           </View>
         ) : orders.length === 0 ? (
           <View style={styles.emptyCard}>
+            {!!ordersRefreshError && <Text style={styles.err}>{ordersRefreshError}</Text>}
             <Text style={{ fontSize: 40 }}>📦</Text>
             <Text style={styles.emptyTitle}>No orders yet</Text>
             <Text style={styles.emptySub}>
@@ -185,11 +281,12 @@ export default function OrdersScreen() {
               <View style={{ flexDirection: "row", gap: 8 }}>
                 {!user.hasOminoPass && (
                   <Pressable
-                    onPress={() => subscribePass().catch(() => undefined)}
-                    style={[styles.btn, { backgroundColor: "#F8CB46" }]}
+                    onPress={handleSubscribePass}
+                    disabled={passBusy}
+                    style={[styles.btn, { backgroundColor: "#F8CB46", opacity: passBusy ? 0.55 : 1 }]}
                   >
                     <Text style={[styles.btnText, { color: "#14181F" }]}>
-                      Pass ₹99
+                      {passBusy ? "Activating…" : "Pass ₹99"}
                     </Text>
                   </Pressable>
                 )}
@@ -204,17 +301,16 @@ export default function OrdersScreen() {
                   style={styles.input}
                 />
                 <Pressable
-                  onPress={() => {
-                    if (nameInput.trim()) {
-                      updateProfile(nameInput.trim()).catch(() => undefined);
-                    }
-                  }}
-                  style={styles.btn}
+                  onPress={handleSaveProfile}
+                  disabled={!nameInput.trim() || profileBusy}
+                  style={[styles.btn, { opacity: !nameInput.trim() || profileBusy ? 0.55 : 1 }]}
                 >
-                  <Text style={styles.btnText}>Save</Text>
+                  <Text style={styles.btnText}>{profileBusy ? "Saving…" : "Save"}</Text>
                 </Pressable>
               </View>
             </View>
+            {!!accountActionError && <Text style={styles.err}>{accountActionError}</Text>}
+            {!!ordersRefreshError && <Text style={styles.err}>{ordersRefreshError}</Text>}
             {orders.map((order) => {
             const activeIdx = STEPS.findIndex((s) => s.id === order.status);
             const progress = order.tracking?.progressPercent ?? (activeIdx + 1) * 25;
@@ -368,23 +464,23 @@ export default function OrdersScreen() {
                   </View>
                 )}
 
+                {!!orderActionErrors[order.id] && <Text style={styles.err}>{orderActionErrors[order.id]}</Text>}
                 <View style={styles.actionRow}>
                   {order.status === "placed" && (
                     <Pressable
-                      onPress={() => cancelOrder(order.id).catch(() => undefined)}
-                      style={styles.cancelBtn}
+                      onPress={() => handleCancelOrder(order.id)}
+                      disabled={!!orderActionBusy[order.id]}
+                      style={[styles.cancelBtn, !!orderActionBusy[order.id] && { opacity: 0.5 }]}
                     >
-                      <Text style={styles.cancelText}>Cancel Order</Text>
+                      <Text style={styles.cancelText}>{orderActionBusy[order.id] === "cancel" ? "Cancelling…" : "Cancel Order"}</Text>
                     </Pressable>
                   )}
                   <Pressable
-                    onPress={async () => {
-                      await reorder(order);
-                      router.push("/cart");
-                    }}
-                    style={styles.reorderBtn}
+                    onPress={() => handleReorder(order)}
+                    disabled={!!orderActionBusy[order.id]}
+                    style={[styles.reorderBtn, !!orderActionBusy[order.id] && { opacity: 0.5 }]}
                   >
-                    <Text style={styles.reorderText}>Reorder items</Text>
+                    <Text style={styles.reorderText}>{orderActionBusy[order.id] === "reorder" ? "Adding items…" : "Reorder items"}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -398,6 +494,7 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
+  fieldLabel: { color: "#6554D9", fontSize: 12, fontWeight: "800", letterSpacing: 0.3 },
   safeArea: { flex: 1, backgroundColor: "#fafafa" },
   content: { flexGrow: 1, padding: 20, paddingBottom: 110, gap: 14, justifyContent: "center", alignItems: "center" },
   headerRow: {
@@ -439,6 +536,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     fontSize: 15,
   },
+  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#d4d4d8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13, minHeight: 48, justifyContent: "center" }, visibilityText: { color: "#0C831F", fontWeight: "800", fontSize: 12 },
   btn: {
     width: "100%",
     minHeight: 48,

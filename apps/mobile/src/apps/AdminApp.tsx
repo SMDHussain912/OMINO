@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { API_URL, mobileStorage } from "@/lib/api";
+import type { AdminServiceArea, Category, DynamicCoupon } from "@omino/shared";
 
 type AdminOrder = {
   id: string;
@@ -16,13 +18,29 @@ type AdminOrder = {
 type AdminRider = { id: string; name: string; phone: string; vehicle: string; pincode: string; rating: number; isActive: boolean; createdAt: string };
 type AdminProduct = {
   id: string; name: string; brand: string; unit: string; pricePaise: number; mrpPaise: number;
-  stock: number; inStock: boolean; emoji?: string; categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
+  categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
 };
 type InventoryMovement = {
   id: string; productName: string; movementType: string; quantityDelta: number;
-  quantityBefore: number; quantityAfter: number; reason: string; createdAt: string;
+  quantityBefore: number; quantityAfter: number; reason: string; createdAt: string; actorLabel?: string;
+};
+type InventoryAnalytics = {
+  movementCount: number; sold: number; restocked: number; returned: number;
+  adjustmentCount: number; adjustmentUnits: number;
+  daily: Array<{ date: string; sold: number; restocked: number }>;
+  topSelling: Array<{ name: string; quantity: number }>;
+  topRestocked: Array<{ name: string; quantity: number }>;
 };
 type AdminClaim = { id: string; orderId: string; userId: string; reason: string; amountPaise: number; status: "open" | "approved" | "rejected"; createdAt: string; };
+type RefundLedgerRow = {
+  id: string; orderId: string | null; gatewayOrderId: string; gatewayPaymentId: string | null;
+  amountPaise: number; currency: string; purpose: string; paymentStatus: string;
+  walletCreditedAt: string | null; gatewayRefundId: string | null; gatewayRefundStatus: string | null;
+  gatewayRefundAmountPaise: number | null; gatewayRefundUpdatedAt: string | null;
+  refundReason?: string | null; refundAdminName?: string | null; refundAuditStatus?: string | null;
+  refundAuditCreatedAt?: string | null; customerPhone: string; customerName: string | null;
+};
+
 type Overview = {
   claims: AdminClaim[];
   banners: AdminBanner[];
@@ -30,8 +48,9 @@ type Overview = {
   orders: AdminOrder[];
   products: AdminProduct[];
   inventoryMovements: InventoryMovement[];
+  serviceAreas?: AdminServiceArea[];
+  coupons?: DynamicCoupon[];
 };
-type AdminCoupon = { id: string; code: string; label: string; description: string; discountType: "flat" | "percent" | "free_delivery"; discountValue: number; maxDiscountPaise: number; minOrderPaise: number; isActive: boolean; };
 type AdminBanner = { id: string; title: string; subtitle: string; tint: string; emoji: string; sortOrder: number };
 type AdminSupplier = { id: string; name: string; phone: string; email: string; isActive: boolean };
 type PurchaseOrderItem = { id: string; productId: string; productName: string; unit: string; quantityOrdered: number; quantityReceived: number; unitCostPaise: number };
@@ -39,7 +58,7 @@ type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string
 type ProcurementData = { suppliers: AdminSupplier[]; purchaseOrders: AdminPurchaseOrder[] };
 type ForecastProduct = { productId: string; name: string; stock: number; soldLast30Days: number; averageDailySales: number; daysRemaining: number | null; recommendedReorder: number; status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy" };
 type InventoryForecast = { lookbackDays: number; targetCoverDays: number; generatedAt: string; products: ForecastProduct[]; summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number } };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "coupons" | "support" | "banners" | "announcements" | "procurement" | "forecast";
+type AdminTab = "overview" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons" | "refunds";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -47,29 +66,29 @@ const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "curren
 export default function AdminApp() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [creatingCategory, setCreatingCategory] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [adminOrders, setAdminOrders] = useState<AdminOrder[]>([]);
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [statusFilter, setStatusFilter] = useState("all");
   const [productSearch, setProductSearch] = useState("");
-  const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [mrpDrafts, setMrpDrafts] = useState<Record<string, string>>({});
   const [savingProduct, setSavingProduct] = useState<string | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [showProductForm, setShowProductForm] = useState(false);
+  const [newProduct, setNewProduct] = useState({ name: "", brand: "", description: "", unit: "1 pc", tint: "#ECFDF3", price: "", mrp: "", categoryId: "", isBestseller: false, isDeal: false });
   const [riders, setRiders] = useState<AdminRider[]>([]);
   const [riderName, setRiderName] = useState("");
   const [riderPhone, setRiderPhone] = useState("");
+  const [riderEmail, setRiderEmail] = useState("");
+  const [riderPassword, setRiderPassword] = useState("");
   const [riderVehicle, setRiderVehicle] = useState("");
   const [riderPincode, setRiderPincode] = useState("");
   const [riderSearch, setRiderSearch] = useState("");
-  const [coupons, setCoupons] = useState<AdminCoupon[]>([]);
-  const [couponCode, setCouponCode] = useState("");
-  const [couponLabel, setCouponLabel] = useState("");
-  const [couponDescription, setCouponDescription] = useState("");
-  const [couponType, setCouponType] = useState<"flat" | "percent" | "free_delivery">("flat");
-  const [couponValue, setCouponValue] = useState("");
-  const [couponMinimum, setCouponMinimum] = useState("0");
-  const [couponMaximum, setCouponMaximum] = useState("50");
   const [bannerTitle, setBannerTitle] = useState("");
   const [bannerSubtitle, setBannerSubtitle] = useState("");
   const [bannerEmoji, setBannerEmoji] = useState("🧺");
@@ -78,8 +97,7 @@ export default function AdminApp() {
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
   const [procurement, setProcurement] = useState<ProcurementData>({ suppliers: [], purchaseOrders: [] });
-  const [inventoryForecast, setInventoryForecast] = useState<InventoryForecast | null>(null);
-  const [forecastFilter, setForecastFilter] = useState("all");
+  const [productImage, setProductImage] = useState<{ uri: string; base64: string; mimeType: string } | null>(null);
   const [supplierName, setSupplierName] = useState("");
   const [supplierPhone, setSupplierPhone] = useState("");
   const [supplierEmail, setSupplierEmail] = useState("");
@@ -88,14 +106,36 @@ export default function AdminApp() {
   const [poQuantity, setPoQuantity] = useState("1");
   const [poUnitCost, setPoUnitCost] = useState("");
   const [poReference, setPoReference] = useState("");
+  const [refunds, setRefunds] = useState<RefundLedgerRow[]>([]);
+  const [refundSearch, setRefundSearch] = useState("");
+  const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
+  const [refundBusyId, setRefundBusyId] = useState<string | null>(null);
+  const [areaPincode, setAreaPincode] = useState("");
+  const [areaCity, setAreaCity] = useState("Bengaluru");
+  const [areaStoreName, setAreaStoreName] = useState("");
+  const [areaEta, setAreaEta] = useState("10");
+  const [couponCode, setCouponCode] = useState("");
+  const [couponLabel, setCouponLabel] = useState("");
+  const [couponDescription, setCouponDescription] = useState("");
+  const [couponType, setCouponType] = useState<DynamicCoupon["discountType"]>("flat");
+  const [couponValue, setCouponValue] = useState("40");
+  const [couponMaxDiscount, setCouponMaxDiscount] = useState("60");
+  const [couponMinOrder, setCouponMinOrder] = useState("199");
   const [busy, setBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [error, setError] = useState("");
 
   const loadOverview = useCallback(async (auth: string) => {
     const response = await fetch(`${API_URL}/admin/overview`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Unable to load admin dashboard");
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401) {
+        await mobileStorage.setToken(null);
+        setToken(current => current === auth ? null : current);
+        setOverview(null);
+      }
+      throw new Error(data.error ?? "Unable to load admin dashboard");
+    }
     setOverview(data as Overview);
   }, []);
   useEffect(() => {
@@ -104,13 +144,92 @@ export default function AdminApp() {
       try {
         await mobileStorage.initialize();
         const saved = mobileStorage.getToken();
-        if (saved) { try { await loadOverview(saved); if (active) setToken(saved); } catch { await mobileStorage.setToken(null); } }
-      } catch (e) { if (active) setError(e instanceof Error ? e.message : "Unable to restore secure session"); }
-      finally { if (active) setAuthReady(true); }
+        if (saved) {
+          const response = await fetch(`${API_URL}/admin/auth/me`, { headers: { Authorization: `Bearer ${saved}` } });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            if (response.status === 401) await mobileStorage.setToken(null);
+            else if (active) setError(data.error ?? "Unable to verify the saved admin session. Check your connection and retry.");
+          } else {
+            if (active) setToken(saved);
+            try {
+              await loadOverview(saved);
+            } catch (e) {
+              if (active) setError(e instanceof Error ? e.message : "Unable to load admin dashboard");
+            }
+          }
+        }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Unable to restore secure session");
+      } finally {
+        if (active) setAuthReady(true);
+      }
     })();
     return () => { active = false; };
   }, [loadOverview]);
 
+
+  const loadCategories = useCallback(async () => {
+    const response = await fetch(`${API_URL}/categories`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Unable to load categories");
+    setCategories((data.categories ?? []) as Category[]);
+  }, []);
+
+  async function createCategory() {
+    if (!token || creatingCategory) return;
+    const name = newCategoryName.trim();
+    if (name.length < 2) { setError("Category name must contain at least 2 characters."); return; }
+    setCreatingCategory(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/categories`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ name, tint: "#ECFDF3" }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.category?.id) throw new Error(data.error ?? "Unable to create category");
+      await loadCategories();
+      setNewProduct(current => ({ ...current, categoryId: data.category.id }));
+      setNewCategoryName("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Category creation failed"); }
+    finally { setCreatingCategory(false); }
+  }
+
+  function flattenCategories(items: Category[], parentPath = ""): Array<{ id: string; name: string }> {
+    return items.flatMap((item) => {
+      const path = parentPath ? `${parentPath} / ${item.name}` : item.name;
+      return item.children?.length ? flattenCategories(item.children, path) : [{ id: item.id, name: path }];
+    });
+  }
+  const categoryOptions = flattenCategories(categories);
+
+  async function createProduct() {
+    if (!token || busy) return;
+    const pricePaise = Math.round(Number(newProduct.price) * 100);
+    const mrpPaise = Math.round(Number(newProduct.mrp || newProduct.price) * 100);
+    if (newProduct.name.trim().length < 2 || !newProduct.brand.trim() || !newProduct.categoryId || !newProduct.unit.trim()) {
+      setError("Enter product name, brand, unit and select a category."); return;
+    }
+    if (!Number.isSafeInteger(pricePaise) || pricePaise < 100 || !Number.isSafeInteger(mrpPaise) || mrpPaise < pricePaise) { setError("Enter a valid selling price and MRP. MRP cannot be lower than selling price."); return; }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/products`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: newProduct.name.trim(), brand: newProduct.brand.trim(), description: newProduct.description.trim(),
+          unit: newProduct.unit.trim(), tint: newProduct.tint,
+          pricePaise, mrpPaise, stock: 24, categoryId: newProduct.categoryId, imageDataUrl: productImage ? `data:${productImage.mimeType};base64,${productImage.base64}` : undefined, emoji: "🛒",
+          isBestseller: newProduct.isBestseller, isDeal: newProduct.isDeal,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to create product");
+      setNewProduct({ name: "", brand: "", description: "", unit: "1 pc", tint: "#ECFDF3", price: "", mrp: "", categoryId: "", isBestseller: false, isDeal: false });
+      setProductImage(null);
+      setShowProductForm(false);
+      await loadOverview(token);
+      Alert.alert("Product added", "The product is now in your catalogue.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Product creation failed"); }
+    finally { setBusy(false); }
+  }
 
   const loadOrders = useCallback(async (auth: string) => {
     const response = await fetch(`${API_URL}/admin/orders?limit=50&offset=0`, {
@@ -121,11 +240,11 @@ export default function AdminApp() {
     setAdminOrders((data.orders ?? []) as AdminOrder[]);
   }, []);
 
-  const loadInventoryForecast = useCallback(async (auth: string) => {
-    const response = await fetch(`${API_URL}/admin/inventory/forecast`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Unable to load inventory forecast");
-    setInventoryForecast(data as InventoryForecast);
+  const loadRefunds = useCallback(async (auth: string) => {
+    const response = await fetch(`${API_URL}/admin/payments/refunds`, { headers: { Authorization: `Bearer ${auth}` } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error ?? "Unable to load refund ledger");
+    setRefunds((data.refunds ?? []) as RefundLedgerRow[]);
   }, []);
 
   const loadProcurement = useCallback(async (auth: string) => {
@@ -133,13 +252,6 @@ export default function AdminApp() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load procurement");
     setProcurement({ suppliers: data.suppliers ?? [], purchaseOrders: data.purchaseOrders ?? [] });
-  }, []);
-
-  const loadCoupons = useCallback(async (auth: string) => {
-    const response = await fetch(`${API_URL}/admin/coupons`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Unable to load coupons");
-    setCoupons((data.coupons ?? []) as AdminCoupon[]);
   }, []);
 
   async function createSupplier() {
@@ -311,35 +423,139 @@ export default function AdminApp() {
     ]);
   }
 
-  async function toggleCoupon(coupon: AdminCoupon) {
+  async function createServiceArea() {
     if (!token) return;
+    const etaMinutes = Number(areaEta);
+    if (!/^\d{6}$/.test(areaPincode) || areaCity.trim().length < 2 || areaStoreName.trim().length < 2 || !Number.isInteger(etaMinutes) || etaMinutes < 5 || etaMinutes > 60) {
+      setError("Enter a valid 6-digit pincode, city, store name and ETA between 5 and 60 minutes.");
+      return;
+    }
     setBusy(true); setError("");
     try {
-      const response = await fetch(`${API_URL}/admin/coupons/${coupon.id}`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ isActive: !coupon.isActive }) });
+      const response = await fetch(API_URL + "/admin/service-areas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ pincode: areaPincode, city: areaCity.trim(), storeName: areaStoreName.trim(), etaMinutes }),
+      });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "Unable to update coupon");
-      await loadCoupons(token);
-    } catch (e) { setError(e instanceof Error ? e.message : "Coupon update failed"); }
+      if (!response.ok) throw new Error(data.error ?? "Unable to save service area");
+      setAreaPincode(""); setAreaStoreName("");
+      await loadOverview(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Service area creation failed"); }
     finally { setBusy(false); }
+  }
+
+  async function deleteServiceArea(area: AdminServiceArea) {
+    if (!token) return;
+    Alert.alert("Remove service area?", `Pincode ${area.pincode} will no longer be available for delivery.`, [
+      { text: "Keep", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: () => { void (async () => {
+        setBusy(true); setError("");
+        try {
+          const response = await fetch(API_URL + "/admin/service-areas/" + area.id, { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Unable to remove service area");
+          await loadOverview(token);
+        } catch (e) { setError(e instanceof Error ? e.message : "Service area removal failed"); }
+        finally { setBusy(false); }
+      })(); } },
+    ]);
   }
 
   async function createCoupon() {
     if (!token) return;
-    const value = couponType === "free_delivery" ? 0 : Number(couponValue);
-    const minimum = Number(couponMinimum);
-    const maximum = Number(couponMaximum);
-    if (!/^[A-Za-z0-9_-]{3,24}$/.test(couponCode.trim()) || couponLabel.trim().length < 2 || couponDescription.trim().length < 2 || !Number.isInteger(value) || value < 0 || (couponType === "percent" && (value < 1 || value > 100)) || !Number.isFinite(minimum) || minimum < 0 || !Number.isFinite(maximum) || maximum < 0) {
-      setError("Check the coupon code, description and discount limits."); return;
+    const value = Number(couponValue);
+    const maxDiscountPaise = Math.round(Number(couponMaxDiscount) * 100);
+    const minOrderPaise = Math.round(Number(couponMinOrder) * 100);
+    const discountValue = couponType === "percent" ? Math.round(value) : couponType === "free_delivery" ? 0 : Math.round(value * 100);
+    if (couponCode.trim().length < 3 || couponLabel.trim().length < 2 || couponDescription.trim().length < 2 || !Number.isFinite(value) || value < 0 || (couponType === "percent" && (value < 1 || value > 100)) || !Number.isSafeInteger(maxDiscountPaise) || maxDiscountPaise < 0 || !Number.isSafeInteger(minOrderPaise) || minOrderPaise < 0) {
+      setError("Enter valid coupon details. Percentage discounts must be between 1 and 100.");
+      return;
     }
     setBusy(true); setError("");
     try {
-      const response = await fetch(`${API_URL}/admin/coupons`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ code: couponCode.trim().toUpperCase(), label: couponLabel.trim(), description: couponDescription.trim(), discountType: couponType, discountValue: couponType === "flat" ? Math.round(value * 100) : value, maxDiscountPaise: Math.round(maximum * 100), minOrderPaise: Math.round(minimum * 100) }) });
+      const response = await fetch(API_URL + "/admin/coupons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ code: couponCode.trim().toUpperCase(), label: couponLabel.trim(), description: couponDescription.trim(), discountType: couponType, discountValue, maxDiscountPaise, minOrderPaise }),
+      });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to create coupon");
-      setCouponCode(""); setCouponLabel(""); setCouponDescription(""); setCouponValue("");
-      await loadCoupons(token);
+      setCouponCode(""); setCouponLabel(""); setCouponDescription("");
+      setCouponType("flat"); setCouponValue("40"); setCouponMaxDiscount("60"); setCouponMinOrder("199");
+      await loadOverview(token);
     } catch (e) { setError(e instanceof Error ? e.message : "Coupon creation failed"); }
     finally { setBusy(false); }
+  }
+
+  async function toggleCoupon(coupon: DynamicCoupon) {
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(API_URL + "/admin/coupons/" + coupon.id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ isActive: !coupon.isActive }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to update coupon");
+      await loadOverview(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Coupon update failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteCoupon(coupon: DynamicCoupon) {
+    if (!token) return;
+    Alert.alert("Delete coupon?", `Customers will no longer be able to use ${coupon.code}.`, [
+      { text: "Keep", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => { void (async () => {
+        setBusy(true); setError("");
+        try {
+          const response = await fetch(API_URL + "/admin/coupons/" + coupon.id, { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Unable to delete coupon");
+          await loadOverview(token);
+        } catch (e) { setError(e instanceof Error ? e.message : "Coupon deletion failed"); }
+        finally { setBusy(false); }
+      })(); } },
+    ]);
+  }
+
+  async function issueRefund(row: RefundLedgerRow) {
+    if (!token) return;
+    const reason = (refundReasons[row.id] ?? "").trim();
+    if (reason.length < 5) { setError("Enter a refund reason with at least 5 characters."); return; }
+    Alert.alert("Issue full refund?", `Send a full refund of ${money(row.amountPaise)} for ${row.orderId ? "order #" + row.orderId.slice(0, 8) : "this payment"} to ${row.customerName || row.customerPhone}? This sends a real refund request to Razorpay.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Issue full refund", style: "destructive", onPress: () => { void (async () => {
+        setRefundBusyId(row.id); setError("");
+        try {
+          const response = await fetch(API_URL + "/admin/payments/intents/" + encodeURIComponent(row.id) + "/refund", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+            body: JSON.stringify({ reason }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Refund request failed");
+          await loadRefunds(token);
+        } catch (e) { setError(e instanceof Error ? e.message : "Refund request failed"); await loadRefunds(token).catch(() => undefined); }
+        finally { setRefundBusyId(null); }
+      })(); } },
+    ]);
+  }
+
+  async function reconcileRefund(row: RefundLedgerRow) {
+    if (!token || !row.gatewayRefundId) return;
+    setRefundBusyId(row.gatewayRefundId); setError("");
+    try {
+      const response = await fetch(API_URL + "/admin/payments/refunds/" + encodeURIComponent(row.gatewayRefundId) + "/reconcile", {
+        method: "POST", headers: { Authorization: "Bearer " + token },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Refund reconciliation failed");
+      await loadRefunds(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Refund reconciliation failed"); }
+    finally { setRefundBusyId(null); }
   }
 
   async function signIn() {
@@ -364,9 +580,8 @@ export default function AdminApp() {
     try {
       if (activeTab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
       else if (activeTab === "riders") await loadRiders(token);
-      else if (activeTab === "coupons") await loadCoupons(token);
-      else if (activeTab === "procurement") await loadProcurement(token);
-      else if (activeTab === "forecast") await loadInventoryForecast(token);
+      else if (activeTab === "products") await loadCategories();
+      else if (activeTab === "refunds") await loadRefunds(token);
       else await loadOverview(token);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Refresh failed"); }
@@ -379,10 +594,9 @@ export default function AdminApp() {
     setBusy(true); setError("");
     try {
       if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
+      else if (tab === "products") await loadCategories();
+      else if (tab === "refunds") await loadRefunds(token);
       else if (tab === "riders") await loadRiders(token);
-      else if (tab === "coupons") await loadCoupons(token);
-      else if (tab === "procurement") await loadProcurement(token);
-      else if (tab === "forecast") await loadInventoryForecast(token);
       else await loadOverview(token);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load section");
@@ -403,11 +617,11 @@ export default function AdminApp() {
       const response = await fetch(`${API_URL}/admin/riders`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ name: riderName.trim(), phone: riderPhone.trim(), vehicle: riderVehicle.trim(), pincode: riderPincode.trim() }),
+        body: JSON.stringify({ name: riderName.trim(), phone: riderPhone.trim(), email: riderEmail.trim(), password: riderPassword, vehicle: riderVehicle.trim(), pincode: riderPincode.trim() }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to create rider");
-      setRiderName(""); setRiderPhone(""); setRiderVehicle(""); setRiderPincode("");
+      setRiderName(""); setRiderPhone(""); setRiderEmail(""); setRiderPassword(""); setRiderVehicle(""); setRiderPincode("");
       await loadRiders(token);
     } catch (e) { setError(e instanceof Error ? e.message : "Rider creation failed"); }
     finally { setBusy(false); }
@@ -446,17 +660,13 @@ export default function AdminApp() {
   }
 
   async function saveProduct(product: AdminProduct) {
-    if (!token) return;
-    const stockText = stockDrafts[product.id] ?? String(product.stock);
-    const priceText = priceDrafts[product.id] ?? String(Math.round(product.pricePaise / 100));
-    const stock = Number(stockText);
+    if (!token || savingProduct === product.id) return;
+    const priceText = priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2));
+    const mrpText = mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2));
     const priceRupees = Number(priceText);
-    if (!Number.isInteger(stock) || stock < 0 || stock > 10000) {
-      setError("Stock must be a whole number between 0 and 10,000.");
-      return;
-    }
-    if (!Number.isFinite(priceRupees) || priceRupees < 1 || priceRupees > 100000) {
-      setError("Enter a valid product price in rupees.");
+    const mrpRupees = Number(mrpText);
+    if (!Number.isFinite(priceRupees) || priceRupees < 1 || priceRupees > 100000 || !Number.isFinite(mrpRupees) || mrpRupees < priceRupees || mrpRupees > 100000) {
+      setError("Enter valid prices. MRP must be equal to or greater than the selling price.");
       return;
     }
     setSavingProduct(product.id); setError("");
@@ -464,13 +674,13 @@ export default function AdminApp() {
       const response = await fetch(`${API_URL}/admin/products/${product.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ stock, pricePaise: Math.round(priceRupees * 100) }),
+        body: JSON.stringify({ pricePaise: Math.round(priceRupees * 100), mrpPaise: Math.round(mrpRupees * 100), isBestseller: product.isBestseller ?? false, isDeal: product.isDeal ?? false }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to update product");
       await loadOverview(token);
-      setStockDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
       setPriceDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
+      setMrpDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Product update failed");
     } finally { setSavingProduct(null); }
@@ -501,14 +711,14 @@ export default function AdminApp() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={!token ? [styles.content, styles.authContent] : styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>OMINO <Text style={styles.accent}>ADMIN</Text></Text>
         <Text style={styles.sub}>ArcOrganization · Operations console</Text>
         {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#b6f36b" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
           <View style={styles.panel}>
             <Text style={styles.heading}>Administrator sign in</Text>
             <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Admin email" placeholderTextColor="#8b95a5" style={styles.input} />
-            <TextInput value={password} onChangeText={setPassword} secureTextEntry placeholder="Password" placeholderTextColor="#8b95a5" style={styles.input} />
+            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#8b95a5" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
             <Pressable disabled={busy || !email || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>Sign in securely</Text>}</Pressable>
           </View>
         ) : (
@@ -517,18 +727,18 @@ export default function AdminApp() {
               <Text style={styles.heading}>Operations</Text>
               <Pressable onPress={refresh} disabled={busy}><Text style={styles.link}>Refresh</Text></Pressable>
             </View>
-            <View style={styles.tabs}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
               <Pressable onPress={() => openTab("overview")} style={[styles.tab, activeTab === "overview" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "overview" && styles.tabTextActive]}>Overview</Text></Pressable>
               <Pressable onPress={() => openTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>Orders</Text></Pressable>
               <Pressable onPress={() => openTab("products")} style={[styles.tab, activeTab === "products" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "products" && styles.tabTextActive]}>Products</Text></Pressable>
               <Pressable onPress={() => openTab("riders")} style={[styles.tab, activeTab === "riders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "riders" && styles.tabTextActive]}>Riders</Text></Pressable>
-              <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
               <Pressable onPress={() => openTab("support")} style={[styles.tab, activeTab === "support" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "support" && styles.tabTextActive]}>Support</Text></Pressable>
               <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
               <Pressable onPress={() => openTab("announcements")} style={[styles.tab, activeTab === "announcements" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "announcements" && styles.tabTextActive]}>Announcements</Text></Pressable>
-              <Pressable onPress={() => openTab("procurement")} style={[styles.tab, activeTab === "procurement" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "procurement" && styles.tabTextActive]}>Procurement</Text></Pressable>
-              <Pressable onPress={() => openTab("forecast")} style={[styles.tab, activeTab === "forecast" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "forecast" && styles.tabTextActive]}>Stock Forecast</Text></Pressable>
-            </View>
+              <Pressable onPress={() => openTab("areas")} style={[styles.tab, activeTab === "areas" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "areas" && styles.tabTextActive]}>Service Areas</Text></Pressable>
+              <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
+              <Pressable onPress={() => openTab("refunds")} style={[styles.tab, activeTab === "refunds" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "refunds" && styles.tabTextActive]}>Refunds</Text></Pressable>
+            </ScrollView>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
               <>
@@ -538,7 +748,6 @@ export default function AdminApp() {
                     <Metric label="Total orders" value={String(overview.stats.totalOrders)} />
                     <Metric label="Active orders" value={String(overview.stats.activeOrders)} />
                     <Metric label="Products" value={String(overview.stats.totalProducts)} />
-                    <Metric label="Out of stock" value={String(overview.stats.outOfStockCount)} />
                     <Metric label="Service areas" value={String(overview.stats.serviceAreasCount)} />
                   </View>
                 ) : <Text style={styles.muted}>Dashboard data is not loaded yet.</Text>}
@@ -605,49 +814,76 @@ export default function AdminApp() {
               </>
             ) : activeTab === "products" ? (
               <>
-                <Text style={styles.sectionHint}>Manage selling prices and on-hand stock. Changes are recorded in inventory history.</Text>
-                <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#8b95a5" style={styles.input} />
-                <View style={styles.grid}>
-                  <Metric label="Products" value={String(overview?.stats.totalProducts ?? 0)} />
-                  <Metric label="Out of stock" value={String(overview?.stats.outOfStockCount ?? 0)} />
+                <View style={styles.toolbar}>
+                  <Text style={styles.sectionHint}>Manage catalogue, product photos and pricing.</Text>
+                  <Pressable onPress={() => { setShowProductForm((value) => !value); if (!categories.length) loadCategories().catch(e => setError(e instanceof Error ? e.message : "Category loading failed")); }} style={styles.primary}>
+                    <Text style={styles.primaryText}>{showProductForm ? "Close form" : "+ Add product"}</Text>
+                  </Pressable>
                 </View>
+                {showProductForm && (
+                  <View style={styles.panel}>
+                    <Text style={styles.orderTitle}>Create product</Text>
+                    <Text style={styles.fieldLabel}>Product name</Text>
+                    <TextInput value={newProduct.name} onChangeText={v => setNewProduct(p => ({ ...p, name: v }))} placeholder="e.g. Farm Fresh Milk" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Brand</Text>
+                    <TextInput value={newProduct.brand} onChangeText={v => setNewProduct(p => ({ ...p, brand: v }))} placeholder="Brand name" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Description</Text>
+                    <TextInput value={newProduct.description} onChangeText={v => setNewProduct(p => ({ ...p, description: v }))} placeholder="Product description (optional)" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Category</Text>
+                    <View style={styles.filters}>
+                      {categoryOptions.map(category => (
+                        <Pressable key={category.id} disabled={busy} onPress={() => setNewProduct(p => ({ ...p, categoryId: category.id }))} style={[styles.filter, newProduct.categoryId === category.id && styles.filterActive]}>
+                          <Text style={[styles.filterText, newProduct.categoryId === category.id && styles.filterTextActive]}>{category.name}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    {categoryOptions.length === 0 && <View style={styles.categoryCreate}><Text style={styles.muted}>No categories are available yet. Create one here to continue.</Text><TextInput value={newCategoryName} onChangeText={setNewCategoryName} placeholder="New category name" placeholderTextColor="#8b95a5" style={styles.input} /><Pressable disabled={creatingCategory || newCategoryName.trim().length < 2} onPress={createCategory} style={[styles.secondary, (creatingCategory || newCategoryName.trim().length < 2) && { opacity: 0.5 }]}><Text style={styles.secondaryText}>{creatingCategory ? "Creating category..." : "Create category"}</Text></Pressable></View>}
+                    <Text style={styles.fieldLabel}>Selling price (₹) and MRP (₹)</Text>
+                    <View style={styles.productFields}>
+                      <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                      <TextInput value={newProduct.mrp} onChangeText={v => setNewProduct(p => ({ ...p, mrp: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="MRP" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
+                    </View>
+                    <Text style={styles.fieldLabel}>Unit</Text>
+                    <TextInput value={newProduct.unit} onChangeText={v => setNewProduct(p => ({ ...p, unit: v }))} placeholder="1 pc / 500 g" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Product photo (optional)</Text>
+                    {productImage ? <Image source={{ uri: productImage.uri }} style={{ width: "100%", height: 190, borderRadius: 14 }} resizeMode="cover" /> : <View style={[styles.panel, { alignItems: "center" }]}><Text style={styles.muted}>No product photo selected</Text></View>}
+                    <Pressable disabled={busy} onPress={async () => { const permission = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!permission.granted) { setError("Allow photo library access to upload a product image."); return; } const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.72, base64: true }); if (!result.canceled && result.assets[0]?.base64) setProductImage({ uri: result.assets[0].uri, base64: result.assets[0].base64, mimeType: result.assets[0].mimeType ?? "image/jpeg" }); }} style={styles.secondary}><Text style={styles.secondaryText}>{productImage ? "Change photo" : "Choose photo"}</Text></Pressable>
+                    <View style={styles.actionRow}>
+                      <Pressable onPress={() => setNewProduct(p => ({ ...p, isBestseller: !p.isBestseller }))} style={[styles.filter, newProduct.isBestseller && styles.filterActive]}><Text style={[styles.filterText, newProduct.isBestseller && styles.filterTextActive]}>Bestseller {newProduct.isBestseller ? "✓" : ""}</Text></Pressable>
+                      <Pressable onPress={() => setNewProduct(p => ({ ...p, isDeal: !p.isDeal }))} style={[styles.filter, newProduct.isDeal && styles.filterActive]}><Text style={[styles.filterText, newProduct.isDeal && styles.filterTextActive]}>Deal {newProduct.isDeal ? "✓" : ""}</Text></Pressable>
+                    </View>
+                    <Pressable disabled={busy} onPress={createProduct} style={[styles.primary, busy && { opacity: 0.5 }]}><Text style={styles.primaryText}>{busy ? "Adding..." : "Add product to catalogue"}</Text></Pressable>
+                  </View>
+                )}
+                <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#8b95a5" style={styles.input} />
                 {(overview?.products ?? []).filter(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())).map(product => (
                   <View key={product.id} style={styles.productCard}>
                     <View style={styles.orderTop}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.orderTitle}>{product.emoji ?? "📦"} {product.name}</Text>
+                        <Image source={{ uri: `${API_URL}/products/${product.id}/image` }} style={{ width: 64, height: 64, borderRadius: 12 }} resizeMode="cover" /><Text style={styles.orderTitle}>{product.name}</Text>
                         <Text style={styles.muted}>{product.brand} · {product.unit}</Text>
                       </View>
-                      <Text style={[styles.stockBadge, product.stock === 0 ? styles.stockEmpty : product.stock <= 5 ? styles.stockLow : styles.stockGood]}>{product.stock} in stock</Text>
                     </View>
                     <View style={styles.productFields}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>Selling price (₹)</Text>
-                        <TextInput value={priceDrafts[product.id] ?? String(Math.round(product.pricePaise / 100))} onChangeText={value => setPriceDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" style={styles.smallInput} />
+                        <TextInput value={priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setPriceDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.fieldLabel}>Available stock</Text>
-                        <TextInput value={stockDrafts[product.id] ?? String(product.stock)} onChangeText={value => setStockDrafts(current => ({ ...current, [product.id]: value.replace(/\D/g, "") }))} keyboardType="number-pad" style={styles.smallInput} />
+                        <Text style={styles.fieldLabel}>MRP (₹)</Text>
+                        <TextInput value={mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setMrpDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
                       </View>
                     </View>
-                    <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct(product)} style={styles.action}>
+                    <View style={styles.actionRow}>
+                      <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct({ ...product, isBestseller: !(product.isBestseller ?? false) })} style={[styles.filter, product.isBestseller && styles.filterActive, savingProduct === product.id && { opacity: 0.5 }]}><Text style={[styles.filterText, product.isBestseller && styles.filterTextActive]}>Bestseller {product.isBestseller ? "✓" : ""}</Text></Pressable>
+                      <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct({ ...product, isDeal: !(product.isDeal ?? false) })} style={[styles.filter, product.isDeal && styles.filterActive, savingProduct === product.id && { opacity: 0.5 }]}><Text style={[styles.filterText, product.isDeal && styles.filterTextActive]}>Deal {product.isDeal ? "✓" : ""}</Text></Pressable>
+                    </View>
+                    <Pressable disabled={savingProduct === product.id} onPress={() => saveProduct(product)} style={[styles.action, savingProduct === product.id && { opacity: 0.5 }]}>
                       <Text style={styles.actionText}>{savingProduct === product.id ? "Saving..." : "Save changes"}</Text>
                     </Pressable>
                   </View>
                 ))}
-                {!overview?.products?.length && !busy && <Text style={styles.muted}>No products returned by the API.</Text>}
-                <Text style={styles.heading}>Recent inventory activity</Text>
-                {(overview?.inventoryMovements ?? []).slice(0, 15).map(movement => (
-                  <View key={movement.id} style={styles.movementRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.orderTitle}>{movement.productName}</Text>
-                      <Text style={styles.muted}>{movement.movementType.replaceAll("_", " ")} · {movement.reason}</Text>
-                      <Text style={styles.muted}>{new Date(movement.createdAt).toLocaleString()}</Text>
-                    </View>
-                    <Text style={[styles.amount, movement.quantityDelta < 0 && { color: "#ff9da5" }]}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta}</Text>
-                  </View>
-                ))}
-                {!overview?.inventoryMovements?.length && <Text style={styles.muted}>No inventory movements recorded yet.</Text>}
+                {!!overview?.products?.length && !overview.products.some(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())) && <Text style={styles.muted}>No products match “{productSearch.trim()}”. Try another name or brand.</Text>}{!overview?.products?.length && !busy && <Text style={styles.muted}>No products returned by the API.</Text>}
               </>
             ) : activeTab === "banners" ? (
               <>
@@ -701,122 +937,52 @@ export default function AdminApp() {
                   <Pressable disabled={busy || announcementTitle.trim().length < 2 || announcementBody.trim().length < 2} onPress={sendAnnouncement} style={styles.primary}><Text style={styles.primaryText}>Review & send to all customers</Text></Pressable>
                 </View>
               </>
-            ) : activeTab === "forecast" ? (
+            ) : activeTab === "areas" ? (
               <>
-                <Text style={styles.sectionHint}>Stock planning uses the last {inventoryForecast?.lookbackDays ?? 30} days of recorded sales and targets {inventoryForecast?.targetCoverDays ?? 14} days of stock cover. Estimates update when sales and stock movements are recorded.</Text>
-                <View style={styles.grid}>
-                  <Metric label="Out of stock" value={String(inventoryForecast?.summary.outOfStock ?? 0)} />
-                  <Metric label="Critical · ≤3 days" value={String(inventoryForecast?.summary.critical ?? 0)} />
-                  <Metric label="Reorder · ≤7 days" value={String(inventoryForecast?.summary.reorder ?? 0)} />
-                  <Metric label="Suggested reorder units" value={String(inventoryForecast?.summary.recommendedUnits ?? 0)} />
+                <Text style={styles.sectionHint}>Manage delivery pincodes, local service hubs and customer-facing delivery estimates.</Text>
+                <View style={styles.panel}>
+                  <Text style={styles.orderTitle}>Add service area</Text>
+                  <TextInput value={areaPincode} onChangeText={value => setAreaPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
+                  <TextInput value={areaCity} onChangeText={setAreaCity} placeholder="City" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
+                  <TextInput value={areaStoreName} onChangeText={setAreaStoreName} placeholder="Dark store / hub name" placeholderTextColor="#8b95a5" style={styles.input} maxLength={80} />
+                  <TextInput value={areaEta} onChangeText={value => setAreaEta(value.replace(/\D/g, "").slice(0, 2))} placeholder="ETA in minutes (5–60)" placeholderTextColor="#8b95a5" keyboardType="number-pad" style={styles.input} />
+                  <Pressable disabled={busy || areaPincode.length !== 6 || areaCity.trim().length < 2 || areaStoreName.trim().length < 2} onPress={createServiceArea} style={styles.primary}><Text style={styles.primaryText}>Save service area</Text></Pressable>
                 </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-                  {["all", "out_of_stock", "critical", "reorder", "plan", "healthy"].map(status => <Pressable key={status} onPress={() => setForecastFilter(status)} style={[styles.filter, forecastFilter === status && styles.filterActive]}><Text style={[styles.filterText, forecastFilter === status && styles.filterTextActive]}>{status === "all" ? "All products" : status.replaceAll("_", " ")}</Text></Pressable>)}
-                </ScrollView>
-                {[...(inventoryForecast?.products ?? [])].filter(item => forecastFilter === "all" || item.status === forecastFilter).sort((a, b) => {
-                  const rank: Record<string, number> = { out_of_stock: 0, critical: 1, reorder: 2, plan: 3, healthy: 4 };
-                  return rank[a.status] - rank[b.status] || b.recommendedReorder - a.recommendedReorder;
-                }).map(item => (
-                  <View key={item.productId} style={styles.productCard}>
-                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{item.name}</Text><Text style={styles.muted}>{item.soldLast30Days} sold in 30 days · {item.averageDailySales.toFixed(2)} units/day</Text></View><Text style={[styles.stockBadge, item.status === "healthy" ? styles.stockGood : item.status === "out_of_stock" || item.status === "critical" ? styles.stockEmpty : styles.stockLow]}>{item.status.replaceAll("_", " ")}</Text></View>
-                    <View style={styles.statusRow}><Text style={styles.muted}>Current stock: <Text style={styles.orderTitle}>{item.stock}</Text></Text><Text style={styles.muted}>Days remaining: <Text style={styles.orderTitle}>{item.daysRemaining === null ? "—" : item.daysRemaining}</Text></Text></View>
-                    <Text style={styles.itemSummary}>{item.recommendedReorder > 0 ? `Suggested reorder: ${item.recommendedReorder} units for ${inventoryForecast?.targetCoverDays ?? 14}-day cover` : "No reorder needed at the current sales rate."}</Text>
+                <Text style={styles.heading}>Configured areas · {overview?.serviceAreas?.length ?? 0}</Text>
+                {(overview?.serviceAreas ?? []).map(area => (
+                  <View key={area.id} style={styles.productCard}>
+                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{area.pincode} · {area.city}</Text><Text style={styles.muted}>{area.storeName} · {area.etaMinutes} mins ETA</Text></View><Pressable disabled={busy} onPress={() => deleteServiceArea(area)} style={styles.cancelAction}><Text style={styles.cancelText}>Remove</Text></Pressable></View>
                   </View>
                 ))}
-                {!inventoryForecast?.products.length && <Text style={styles.muted}>No forecast data available yet.</Text>}
-                <Text style={styles.muted}>Forecast generated: {inventoryForecast?.generatedAt ? new Date(inventoryForecast.generatedAt).toLocaleString() : "Not loaded"}</Text>
-                <Pressable disabled={busy} onPress={() => { if (token) { setBusy(true); void loadInventoryForecast(token).catch(e => setError(e instanceof Error ? e.message : "Refresh failed")).finally(() => setBusy(false)); } }} style={styles.secondary}><Text style={styles.secondaryText}>Refresh forecast</Text></Pressable>
-              </>
-            ) : activeTab === "procurement" ? (
-              <>
-                <Text style={styles.sectionHint}>Manage suppliers, create purchase orders and receive stock. Receiving updates inventory and creates an audit movement.</Text>
-                <View style={styles.panel}>
-                  <Text style={styles.orderTitle}>Add supplier</Text>
-                  <TextInput value={supplierName} onChangeText={setSupplierName} placeholder="Supplier / business name" placeholderTextColor="#8b95a5" style={styles.input} maxLength={160} />
-                  <TextInput value={supplierPhone} onChangeText={setSupplierPhone} placeholder="Phone (optional)" placeholderTextColor="#8b95a5" style={styles.input} keyboardType="phone-pad" />
-                  <TextInput value={supplierEmail} onChangeText={setSupplierEmail} placeholder="Email (optional)" placeholderTextColor="#8b95a5" style={styles.input} keyboardType="email-address" autoCapitalize="none" />
-                  <Pressable disabled={busy || supplierName.trim().length < 2} onPress={createSupplier} style={styles.primary}><Text style={styles.primaryText}>Save supplier</Text></Pressable>
-                </View>
-                <Text style={styles.heading}>Suppliers · {procurement.suppliers.length}</Text>
-                {procurement.suppliers.map(supplier => <View key={supplier.id} style={styles.order}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{supplier.name}</Text><Text style={styles.muted}>{supplier.phone || supplier.email || "No contact details"} · {supplier.isActive ? "Active" : "Inactive"}</Text></View></View>)}
-                <View style={styles.panel}>
-                  <Text style={styles.orderTitle}>Create purchase order</Text>
-                  <Text style={styles.fieldLabel}>Supplier</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-                    {procurement.suppliers.filter(s => s.isActive).map(supplier => <Pressable key={supplier.id} onPress={() => setPoSupplierId(supplier.id)} style={[styles.filter, poSupplierId === supplier.id && styles.filterActive]}><Text style={[styles.filterText, poSupplierId === supplier.id && styles.filterTextActive]}>{supplier.name}</Text></Pressable>)}
-                  </ScrollView>
-                  <Text style={styles.fieldLabel}>Product</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-                    {(overview?.products ?? []).map(product => <Pressable key={product.id} onPress={() => setPoProductId(product.id)} style={[styles.filter, poProductId === product.id && styles.filterActive]}><Text style={[styles.filterText, poProductId === product.id && styles.filterTextActive]}>{product.name}</Text></Pressable>)}
-                  </ScrollView>
-                  <View style={styles.productFields}>
-                    <TextInput value={poQuantity} onChangeText={v => setPoQuantity(v.replace(/\D/g, "").slice(0, 6))} placeholder="Quantity" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} keyboardType="number-pad" />
-                    <TextInput value={poUnitCost} onChangeText={v => setPoUnitCost(v.replace(/[^\d.]/g, "").slice(0, 10))} placeholder="Unit cost (₹)" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} keyboardType="decimal-pad" />
-                  </View>
-                  <TextInput value={poReference} onChangeText={setPoReference} placeholder="Supplier reference (optional)" placeholderTextColor="#8b95a5" style={styles.input} maxLength={120} />
-                  <Pressable disabled={busy || !poSupplierId || !poProductId || !poQuantity || !poUnitCost} onPress={createPurchaseOrder} style={styles.primary}><Text style={styles.primaryText}>Create purchase order</Text></Pressable>
-                </View>
-                <Text style={styles.heading}>Purchase orders · {procurement.purchaseOrders.length}</Text>
-                {procurement.purchaseOrders.map(order => <View key={order.id} style={styles.productCard}>
-                  <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{order.supplierName}</Text><Text style={styles.muted}>PO #{order.id.slice(0, 8)} · {order.reference || "No reference"}</Text></View><Text style={[styles.stockBadge, order.status === "received" ? styles.stockGood : order.status === "cancelled" ? styles.stockEmpty : styles.stockLow]}>{order.status.replaceAll("_", " ")}</Text></View>
-                  {order.items.map(item => <Text key={item.id} style={styles.itemSummary}>{item.productName} · {item.quantityReceived}/{item.quantityOrdered} {item.unit} received · {money(item.unitCostPaise)} each</Text>)}
-                  <View style={styles.statusRow}><Text style={styles.amount}>{money(order.totalCostPaise)}</Text><Text style={styles.muted}>{new Date(order.createdAt).toLocaleDateString()}</Text></View>
-                  {order.status !== "received" && order.status !== "cancelled" && <View style={styles.actionRow}><Pressable disabled={busy || order.items.every(i => i.quantityReceived >= i.quantityOrdered)} onPress={() => receivePurchaseOrder(order)} style={styles.action}><Text style={styles.actionText}>Receive remaining stock</Text></Pressable><Pressable disabled={busy} onPress={() => cancelPurchaseOrder(order)} style={styles.cancelAction}><Text style={styles.cancelText}>Cancel PO</Text></Pressable></View>}
-                </View>)}
-                {!procurement.purchaseOrders.length && <Text style={styles.muted}>No purchase orders created yet.</Text>}
-              </>
-            ) : activeTab === "support" ? (
-              <>
-                <Text style={styles.sectionHint}>Review customer support claims. Approving a claim credits its requested amount to the customer wallet and sends an in-app notification.</Text>
-                <View style={styles.grid}>
-                  <Metric label="Total claims" value={String(overview?.claims?.length ?? 0)} />
-                  <Metric label="Open claims" value={String((overview?.claims ?? []).filter(c => c.status === "open").length)} />
-                </View>
-                {(overview?.claims ?? []).map(claim => (
-                  <View key={claim.id} style={styles.productCard}>
-                    <View style={styles.orderTop}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.orderTitle}>Order #{claim.orderId.slice(0, 8)}</Text>
-                        <Text style={styles.muted}>Claim #{claim.id.slice(0, 8)} · {new Date(claim.createdAt).toLocaleString()}</Text>
-                      </View>
-                      <Text style={[styles.stockBadge, claim.status === "approved" ? styles.stockGood : claim.status === "rejected" ? styles.stockEmpty : styles.stockLow]}>{claim.status.toUpperCase()}</Text>
-                    </View>
-                    <Text style={styles.itemSummary}>{claim.reason}</Text>
-                    <Text style={styles.amount}>Requested refund: {money(claim.amountPaise)}</Text>
-                    <Text style={styles.muted}>Customer ID: {claim.userId}</Text>
-                    {claim.status === "open" && <View style={styles.actionRow}>
-                      <Pressable disabled={busy} onPress={() => resolveClaim(claim, "approved")} style={styles.action}><Text style={styles.actionText}>Approve & credit wallet</Text></Pressable>
-                      <Pressable disabled={busy} onPress={() => resolveClaim(claim, "rejected")} style={styles.cancelAction}><Text style={styles.cancelText}>Reject</Text></Pressable>
-                    </View>}
-                  </View>
-                ))}
-                {!overview?.claims?.length && !busy && <Text style={styles.muted}>No support claims have been submitted.</Text>}
+                {!overview?.serviceAreas?.length && !busy && <Text style={styles.muted}>No service areas configured.</Text>}
               </>
             ) : activeTab === "coupons" ? (
               <>
-                <Text style={styles.sectionHint}>Create and manage flat, percentage and free-delivery promotions. Flat discounts and limits are entered in rupees.</Text>
+                <Text style={styles.sectionHint}>Create promotional codes and pause or remove offers without changing the customer app.</Text>
                 <View style={styles.panel}>
-                  <Text style={styles.orderTitle}>Create promotion</Text>
-                  <TextInput value={couponCode} onChangeText={setCouponCode} autoCapitalize="characters" placeholder="Coupon code (e.g. WELCOME50)" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={couponLabel} onChangeText={setCouponLabel} placeholder="Promotion title" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={couponDescription} onChangeText={setCouponDescription} placeholder="Customer-facing description" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <Text style={styles.orderTitle}>Create coupon</Text>
+                  <TextInput value={couponCode} onChangeText={value => setCouponCode(value.toUpperCase().replace(/\s/g, "").slice(0, 24))} placeholder="Coupon code (e.g. SAVE40)" placeholderTextColor="#8b95a5" autoCapitalize="characters" style={styles.input} maxLength={24} />
+                  <TextInput value={couponLabel} onChangeText={setCouponLabel} placeholder="Offer label" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
+                  <TextInput value={couponDescription} onChangeText={setCouponDescription} placeholder="Short offer description" placeholderTextColor="#8b95a5" style={styles.input} maxLength={140} />
+                  <Text style={styles.fieldLabel}>Discount type</Text>
                   <View style={styles.actionRow}>
-                    {(["flat", "percent", "free_delivery"] as const).map(type => <Pressable key={type} onPress={() => setCouponType(type)} style={[styles.filter, couponType === type && styles.filterActive]}><Text style={[styles.filterText, couponType === type && styles.filterTextActive]}>{type === "flat" ? "Flat ₹" : type === "percent" ? "Percent %" : "Free delivery"}</Text></Pressable>)}
+                    {(["flat", "percent", "free_delivery"] as const).map(type => <Pressable key={type} onPress={() => setCouponType(type)} style={[styles.filter, couponType === type && styles.filterActive]}><Text style={[styles.filterText, couponType === type && styles.filterTextActive]}>{type === "flat" ? "Flat ₹" : type === "percent" ? "% off" : "Free delivery"}</Text></Pressable>)}
                   </View>
-                  {couponType !== "free_delivery" && <TextInput value={couponValue} onChangeText={setCouponValue} keyboardType="number-pad" placeholder={couponType === "flat" ? "Discount amount (₹)" : "Discount percentage (1–100)"} placeholderTextColor="#8b95a5" style={styles.input} />}
-                  <TextInput value={couponMinimum} onChangeText={setCouponMinimum} keyboardType="decimal-pad" placeholder="Minimum order (₹)" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <TextInput value={couponMaximum} onChangeText={setCouponMaximum} keyboardType="decimal-pad" placeholder="Maximum discount (₹)" placeholderTextColor="#8b95a5" style={styles.input} />
-                  <Pressable disabled={busy || couponCode.trim().length < 3 || couponLabel.trim().length < 2 || couponDescription.trim().length < 2 || (couponType !== "free_delivery" && !couponValue)} onPress={createCoupon} style={styles.primary}><Text style={styles.primaryText}>Create coupon</Text></Pressable>
+                  {couponType !== "free_delivery" && <TextInput value={couponValue} onChangeText={setCouponValue} placeholder={couponType === "percent" ? "Percentage (1–100)" : "Discount amount (₹)"} placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={styles.input} />}
+                  <View style={styles.productFields}>
+                    <TextInput value={couponMinOrder} onChangeText={setCouponMinOrder} placeholder="Minimum order (₹)" placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={[styles.input, { flex: 1 }]} />
+                    <TextInput value={couponMaxDiscount} onChangeText={setCouponMaxDiscount} placeholder="Max discount (₹)" placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={[styles.input, { flex: 1 }]} />
+                  </View>
+                  <Pressable disabled={busy || couponCode.trim().length < 3 || couponLabel.trim().length < 2 || couponDescription.trim().length < 2} onPress={createCoupon} style={styles.primary}><Text style={styles.primaryText}>Create coupon</Text></Pressable>
                 </View>
-                <View style={styles.grid}><Metric label="Total coupons" value={String(coupons.length)} /><Metric label="Active" value={String(coupons.filter(c => c.isActive).length)} /></View>
-                {coupons.map(coupon => (
+                <Text style={styles.heading}>Coupons · {overview?.coupons?.length ?? 0}</Text>
+                {(overview?.coupons ?? []).map(coupon => (
                   <View key={coupon.id} style={styles.productCard}>
-                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{coupon.code}</Text><Text style={styles.muted}>{coupon.label} · {coupon.description}</Text></View><Text style={[styles.stockBadge, coupon.isActive ? styles.stockGood : styles.stockEmpty]}>{coupon.isActive ? "Active" : "Paused"}</Text></View>
-                    <Text style={styles.muted}>{coupon.discountType === "flat" ? money(coupon.discountValue) + " off" : coupon.discountType === "percent" ? coupon.discountValue + "% off" : "Free delivery"} · Min order {money(coupon.minOrderPaise)} · Max discount {money(coupon.maxDiscountPaise)}</Text>
-                    <Pressable disabled={busy} onPress={() => toggleCoupon(coupon)} style={styles.secondary}><Text style={styles.secondaryText}>{coupon.isActive ? "Pause coupon" : "Activate coupon"}</Text></Pressable>
+                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{coupon.code} · {coupon.label}</Text><Text style={styles.muted}>{coupon.description}</Text><Text style={styles.muted}>Min order {money(coupon.minOrderPaise)} · {coupon.discountType === "percent" ? coupon.discountValue + "% off" : coupon.discountType === "free_delivery" ? "Free delivery" : money(coupon.discountValue)}</Text></View><Text style={[styles.stockBadge, coupon.isActive ? styles.stockGood : styles.stockEmpty]}>{coupon.isActive ? "Active" : "Paused"}</Text></View>
+                    <View style={styles.actionRow}><Pressable disabled={busy} onPress={() => toggleCoupon(coupon)} style={styles.action}><Text style={styles.actionText}>{coupon.isActive ? "Pause coupon" : "Enable coupon"}</Text></Pressable><Pressable disabled={busy} onPress={() => deleteCoupon(coupon)} style={styles.cancelAction}><Text style={styles.cancelText}>Delete</Text></Pressable></View>
                   </View>
                 ))}
-                {!coupons.length && !busy && <Text style={styles.muted}>No coupons created yet.</Text>}
+                {!overview?.coupons?.length && !busy && <Text style={styles.muted}>No coupons created yet.</Text>}
               </>
             ) : (
               <>
@@ -825,9 +991,11 @@ export default function AdminApp() {
                   <Text style={styles.orderTitle}>Add delivery rider</Text>
                   <TextInput value={riderName} onChangeText={setRiderName} placeholder="Full name" placeholderTextColor="#8b95a5" style={styles.input} />
                   <TextInput value={riderPhone} onChangeText={setRiderPhone} placeholder="Phone number" placeholderTextColor="#8b95a5" keyboardType="phone-pad" style={styles.input} />
+                  <TextInput value={riderEmail} onChangeText={setRiderEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Rider email" placeholderTextColor="#8b95a5" style={styles.input} />
+                  <TextInput value={riderPassword} onChangeText={setRiderPassword} placeholder="Initial password (10+ characters)" placeholderTextColor="#8b95a5" secureTextEntry style={styles.input} />
                   <TextInput value={riderVehicle} onChangeText={setRiderVehicle} placeholder="Vehicle (e.g. Scooter)" placeholderTextColor="#8b95a5" style={styles.input} />
                   <TextInput value={riderPincode} onChangeText={value => setRiderPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="Service pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
-                  <Pressable disabled={busy || riderName.trim().length < 2 || riderPhone.trim().length < 6 || riderVehicle.trim().length < 2 || !/^\d{6}$/.test(riderPincode)} onPress={createRider} style={styles.primary}>
+                  <Pressable disabled={busy || riderName.trim().length < 2 || riderPhone.trim().length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(riderEmail.trim()) || riderPassword.length < 10 || riderVehicle.trim().length < 2 || !/^\d{6}$/.test(riderPincode)} onPress={createRider} style={styles.primary}>
                     <Text style={styles.primaryText}>Add rider</Text>
                   </Pressable>
                 </View>
@@ -869,16 +1037,16 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0c1118" }, content: { padding: 22, paddingBottom: 48, gap: 16 },
-  brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1 }, accent: { color: "#b6f36b" },
-  sub: { color: "#9aa5b4", marginTop: -12 }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24 },
-  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff" },
+  safe: { flex: 1, backgroundColor: "#0c1118" }, content: { flexGrow: 1, padding: 22, paddingBottom: 48, gap: 16 }, authContent: { justifyContent: "center", alignItems: "center", paddingHorizontal: 24 },
+  brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1, textAlign: "center" }, accent: { color: "#b6f36b" },
+  sub: { color: "#9aa5b4", marginTop: -12, textAlign: "center" }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24, width: "100%", maxWidth: 440 },
+  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800", textAlign: "center" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff", width: "100%" }, passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#465365", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13 }, visibilityText: { color: "#b6f36b", fontWeight: "900" }, categoryCreate: { gap: 8, padding: 12, borderRadius: 12, backgroundColor: "#101923", borderWidth: 1, borderColor: "#303b4b" },
   primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 15, alignItems: "center" }, primaryText: { color: "#111820", fontWeight: "900" },
   toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, link: { color: "#b6f36b", fontWeight: "800" },
-  tabs: { flexDirection: "row", gap: 8, backgroundColor: "#171f2b", padding: 5, borderRadius: 13 }, tab: { flex: 1, padding: 11, borderRadius: 9, alignItems: "center" }, tabActive: { backgroundColor: "#b6f36b" }, tabText: { color: "#9aa5b4", fontWeight: "800" }, tabTextActive: { color: "#111820" },
+  tabs: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#171f2b", padding: 5, borderRadius: 13 }, tab: { minWidth: 88, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 9, alignItems: "center", justifyContent: "center" }, tabActive: { backgroundColor: "#b6f36b" }, tabText: { color: "#9aa5b4", fontWeight: "800" }, tabTextActive: { color: "#111820" },
   sectionHint: { color: "#9aa5b4", fontSize: 12 }, filters: { gap: 8, paddingVertical: 2 }, filter: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, backgroundColor: "#171f2b", borderWidth: 1, borderColor: "#303b4b" }, filterActive: { backgroundColor: "#263b2a", borderColor: "#b6f36b" }, filterText: { color: "#9aa5b4", fontSize: 11, fontWeight: "700", textTransform: "capitalize" }, filterTextActive: { color: "#b6f36b" },
   orderCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#283443" },
-  productCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 12, borderWidth: 1, borderColor: "#283443" }, bannerPreview: { borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }, bannerEmoji: { fontSize: 30 }, bannerTitle: { color: "#fff", fontWeight: "900", fontSize: 16 }, bannerSubtitle: { color: "#f0f4f0", fontSize: 12, marginTop: 4 }, productFields: { flexDirection: "row", gap: 10 }, fieldLabel: { color: "#9aa5b4", fontSize: 11, marginBottom: 6 }, smallInput: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 9, padding: 10, color: "#fff" }, stockBadge: { overflow: "hidden", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8, fontSize: 11, fontWeight: "800" }, stockEmpty: { color: "#ff9da5", backgroundColor: "#381d25" }, stockLow: { color: "#f6ce75", backgroundColor: "#3a3020" }, stockGood: { color: "#b6f36b", backgroundColor: "#263b2a" }, movementRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#171f2b", borderRadius: 11 }, orderTop: { flexDirection: "row", alignItems: "center", gap: 8 }, itemSummary: { color: "#d2d9e1", fontSize: 12, lineHeight: 18 }, statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#303b4b", paddingTop: 9 }, statusLabel: { color: "#b6f36b", fontWeight: "900", textTransform: "capitalize" }, actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" }, action: { backgroundColor: "#b6f36b", borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, actionText: { color: "#111820", fontSize: 12, fontWeight: "900" }, cancelAction: { borderColor: "#85434a", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, cancelText: { color: "#ff9da5", fontSize: 12, fontWeight: "800" },
+  productCard: { backgroundColor: "#171f2b", borderRadius: 14, padding: 14, gap: 12, borderWidth: 1, borderColor: "#283443" }, bannerPreview: { borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }, bannerEmoji: { fontSize: 30 }, bannerTitle: { color: "#fff", fontWeight: "900", fontSize: 16 }, bannerSubtitle: { color: "#f0f4f0", fontSize: 12, marginTop: 4 }, productFields: { flexDirection: "row", gap: 10 }, fieldLabel: { color: "#9aa5b4", fontSize: 11, marginBottom: 6 }, smallInput: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 9, padding: 10, color: "#fff" }, stockBadge: { overflow: "hidden", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8, fontSize: 11, fontWeight: "800" }, stockEmpty: { color: "#ff9da5", backgroundColor: "#381d25" }, stockLow: { color: "#f6ce75", backgroundColor: "#3a3020" }, stockGood: { color: "#b6f36b", backgroundColor: "#263b2a" }, movementRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#171f2b", borderRadius: 11 }, orderTop: { flexDirection: "row", alignItems: "center", gap: 8 }, itemSummary: { color: "#d2d9e1", fontSize: 12, lineHeight: 18 }, statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#303b4b", paddingTop: 9 }, statusLabel: { color: "#b6f36b", fontWeight: "900", textTransform: "capitalize" }, actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" }, action: { backgroundColor: "#b6f36b", borderRadius: 9, paddingVertical: 12, paddingHorizontal: 14, minHeight: 44, justifyContent: "center", alignItems: "center" }, actionText: { color: "#111820", fontSize: 12, fontWeight: "900" }, cancelAction: { borderColor: "#85434a", borderWidth: 1, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13 }, cancelText: { color: "#ff9da5", fontSize: 12, fontWeight: "800" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 }, metric: { width: "48%", flexGrow: 1, backgroundColor: "#171f2b", borderRadius: 14, padding: 15, gap: 8 },
   metricValue: { color: "#fff", fontSize: 21, fontWeight: "900" }, muted: { color: "#9aa5b4", fontSize: 12 },
   order: { backgroundColor: "#171f2b", borderRadius: 12, padding: 14, flexDirection: "row", alignItems: "center", gap: 10 },

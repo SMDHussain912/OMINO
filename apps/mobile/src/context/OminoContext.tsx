@@ -18,6 +18,7 @@ import type {
   Serviceability,
   User,
 } from "@omino/shared";
+import { ApiError } from "@omino/shared";
 import { api, mobileStorage } from "@/lib/api";
 
 type OminoContextValue = {
@@ -63,6 +64,7 @@ type OminoContextValue = {
   refreshOrder: (id: string) => Promise<Order>;
   notifications: AppNotification[];
   unreadCount: number;
+  notificationsError: string | null;
   latestToast: AppNotification | null;
   dismissToast: () => void;
   refreshNotifications: () => Promise<void>;
@@ -90,16 +92,24 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [tipPaise, setTipPaise] = useState<number>(0);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const [latestToast, setLatestToast] = useState<AppNotification | null>(null);
   const seenNotifIds = React.useRef<Set<string>>(new Set());
+  const readNotifIds = React.useRef<Set<string>>(new Set());
+  const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notificationsRefreshInFlight = React.useRef(false);
+  const notificationsSessionVersion = React.useRef(0);
+  const customerSessionVersion = React.useRef(0);
+  const ordersRefreshVersion = React.useRef(0);
+  const orderRefreshVersions = React.useRef(new Map<string, number>());
 
   const toggleFavorite = useCallback((productId: string) => {
-    setFavorites((prev) =>
-      prev.includes(productId)
-        ? prev.filter((id) => id !== productId)
-        : [...prev, productId],
-    );
-  }, []);
+    const next = favorites.includes(productId)
+      ? favorites.filter((id) => id !== productId)
+      : [...favorites, productId];
+    setFavorites(next);
+    void mobileStorage.setFavorites(next).catch(() => undefined);
+  }, [favorites]);
 
   const isFavorite = useCallback(
     (productId: string) => favorites.includes(productId),
@@ -112,61 +122,123 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshNotifications = useCallback(async () => {
+    if (notificationsRefreshInFlight.current) return;
+    notificationsRefreshInFlight.current = true;
+    const sessionVersion = notificationsSessionVersion.current;
     try {
       await mobileStorage.initialize();
+      const token = mobileStorage.getToken();
+      if (!token) {
+        notificationsSessionVersion.current += 1;
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        toastTimer.current = null;
+        setNotifications([]);
+        setUnreadCount(0);
+        setNotificationsError(null);
+        setLatestToast(null);
+        seenNotifIds.current.clear();
+        readNotifIds.current.clear();
+        return;
+      }
       const res = await api.notifications();
-      setNotifications(res.notifications);
-      setUnreadCount(res.unreadCount);
-      const newestUnread = res.notifications.find(
+      if (
+        sessionVersion !== notificationsSessionVersion.current ||
+        token !== mobileStorage.getToken()
+      ) return;
+      const nextNotifications = res.notifications.map((notification) =>
+        readNotifIds.current.has(notification.id)
+          ? { ...notification, isRead: true }
+          : notification,
+      );
+      setNotifications(nextNotifications);
+      setUnreadCount(nextNotifications.filter((notification) => !notification.isRead).length);
+      setNotificationsError(null);
+      const newestUnread = nextNotifications.find(
         (n) => !n.isRead && !seenNotifIds.current.has(n.id),
       );
-      for (const n of res.notifications) seenNotifIds.current.add(n.id);
+      for (const n of nextNotifications) seenNotifIds.current.add(n.id);
       if (newestUnread) {
+        if (toastTimer.current) clearTimeout(toastTimer.current);
         setLatestToast(newestUnread);
-        setTimeout(() => {
+        toastTimer.current = setTimeout(() => {
           setLatestToast((cur) => (cur?.id === newestUnread.id ? null : cur));
+          toastTimer.current = null;
         }, 4500);
       }
-    } catch {
-      // ignore polling errors
+    } catch (error) {
+      if (sessionVersion === notificationsSessionVersion.current) {
+        setNotificationsError(
+          error instanceof Error ? error.message : "Unable to refresh notifications.",
+        );
+      }
+    } finally {
+      notificationsRefreshInFlight.current = false;
     }
   }, []);
 
   const markNotificationRead = useCallback(async (id: string) => {
     await api.markNotificationRead(id);
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
-    );
-    setUnreadCount((c) => Math.max(0, c - 1));
+    readNotifIds.current.add(id);
+    setNotifications((prev) => {
+      const wasUnread = prev.some((notification) => notification.id === id && !notification.isRead);
+      if (wasUnread) setUnreadCount((count) => Math.max(0, count - 1));
+      return prev.map((notification) =>
+        notification.id === id ? { ...notification, isRead: true } : notification,
+      );
+    });
   }, []);
 
   const markAllNotificationsRead = useCallback(async () => {
     await api.markAllNotificationsRead();
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setNotifications((prev) => {
+      for (const notification of prev) readNotifIds.current.add(notification.id);
+      return prev.map((notification) => ({ ...notification, isRead: true }));
+    });
     setUnreadCount(0);
   }, []);
 
   useEffect(() => {
     refreshNotifications();
     const timer = setInterval(refreshNotifications, 8000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    };
   }, [refreshNotifications]);
 
   const loadAuthedData = useCallback(async () => {
+    await mobileStorage.initialize();
+    const token = mobileStorage.getToken();
+    if (!token) return;
+    const sessionVersion = customerSessionVersion.current;
     try {
       const [meRes, addrRes, ordRes] = await Promise.all([
         api.me(),
         api.addresses(),
         api.orders(),
       ]);
+      // Never let a previous account's in-flight response repopulate state
+      // after logout or a subsequent sign-in.
+      if (sessionVersion !== customerSessionVersion.current || token !== mobileStorage.getToken()) return;
       setUser(meRes.user);
       setAddresses(addrRes.addresses);
       setOrders(ordRes.orders);
-    } catch {
-      await mobileStorage.setToken(null);
-      setUser(null);
-      setAddresses([]);
-      setOrders([]);
+    } catch (error) {
+      if (sessionVersion !== customerSessionVersion.current || token !== mobileStorage.getToken()) return;
+      // A temporary network/server failure must not sign the customer out.
+      // Only discard the saved session when the API explicitly rejects it.
+      if (error instanceof ApiError && error.status === 401) {
+        await mobileStorage.setToken(null);
+        if (sessionVersion === customerSessionVersion.current) {
+          customerSessionVersion.current += 1;
+          setUser(null);
+          setAddresses([]);
+          setOrders([]);
+        }
+        return;
+      }
+      throw error;
     }
   }, []);
 
@@ -190,7 +262,10 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       try {
         await mobileStorage.initialize();
         const savedPin = mobileStorage.getPincode();
-        if (active) setPincode(savedPin);
+        if (active) {
+          setPincode(savedPin);
+          setFavorites(mobileStorage.getFavorites());
+        }
         const [homeRes, cartRes, svcRes] = await Promise.all([
           api.home(savedPin),
           api.getCart(),
@@ -243,6 +318,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const completeEmailLogin = useCallback(async (session: Awaited<ReturnType<typeof api.verifyEmailOtp>>) => {
     await mobileStorage.setToken(session.token);
+    customerSessionVersion.current += 1;
     setUser(session.user);
     syncCart(session.cart);
     await loadAuthedData();
@@ -278,13 +354,26 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const legacyVerifyPhoneOtp = useCallback(async (phone: string, code: string) => {
     const session = await api.legacyVerifyPhoneOtp(phone, code, mobileStorage.getCartId() ?? undefined);
     await mobileStorage.setToken(session.token);
+    customerSessionVersion.current += 1;
     setUser(session.user);
     syncCart(session.cart);
     await loadAuthedData();
   }, [loadAuthedData, syncCart]);
 
   const logout = useCallback(async () => {
+    customerSessionVersion.current += 1;
+    ordersRefreshVersion.current += 1;
+    orderRefreshVersions.current.clear();
+    notificationsSessionVersion.current += 1;
     await mobileStorage.setToken(null);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = null;
+    seenNotifIds.current.clear();
+    readNotifIds.current.clear();
+    setLatestToast(null);
+    setNotifications([]);
+    setUnreadCount(0);
+    setNotificationsError(null);
     setUser(null);
     setAddresses([]);
     setOrders([]);
@@ -308,19 +397,41 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const addComboCrate = useCallback(
     async (crate: ComboCrate) => {
+      const quantities = new Map<string, number>();
       for (const item of crate.items) {
+        quantities.set(
+          item.productId,
+          (quantities.get(item.productId) ?? 0) + 1,
+        );
+      }
+
+      let latestCart = cart;
+      let addedProducts = 0;
+      const failedProducts: string[] = [];
+
+      for (const [productId, quantity] of quantities) {
+        const current =
+          latestCart?.items.find((item) => item.product.id === productId)
+            ?.quantity ?? 0;
         try {
-          const current =
-            cart?.items.find((i) => i.product.id === item.productId)?.quantity ??
-            0;
-          const res = await api.setCartItem(item.productId, current + 1);
+          const res = await api.setCartItem(productId, current + quantity);
+          latestCart = res.cart;
           syncCart(res.cart);
+          addedProducts += 1;
         } catch {
-          // skip
+          failedProducts.push(productId);
         }
       }
+
+      if (failedProducts.length > 0) {
+        throw new Error(
+          addedProducts > 0
+            ? `Added ${addedProducts} product(s), but ${failedProducts.length} couldn't be added. Your cart contains the successful additions.`
+            : `Couldn't add this combo crate. ${failedProducts.length} product(s) were unavailable or failed to add.`,
+        );
+      }
     },
-    [cart?.items, syncCart],
+    [cart, syncCart],
   );
 
   const saveAddress = useCallback(async (input: AddressInput) => {
@@ -338,14 +449,16 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     async (input: PlaceOrderInput) => {
       const res = await api.placeOrder(input);
       setOrders((prev) => [res.order, ...prev]);
-      const [emptyCart, homeRes, meRes] = await Promise.all([
+      // The order is already committed by the API. Follow-up refreshes are
+      // best-effort and must never make a successful checkout look like a failure.
+      const [cartResult, homeResult, userResult] = await Promise.allSettled([
         api.getCart(),
         api.home(),
-        api.me().catch(() => null),
+        api.me(),
       ]);
-      syncCart(emptyCart.cart);
-      setHome(homeRes);
-      if (meRes) setUser(meRes.user);
+      if (cartResult.status === "fulfilled") syncCart(cartResult.value.cart);
+      if (homeResult.status === "fulfilled") setHome(homeResult.value);
+      if (userResult.status === "fulfilled") setUser(userResult.value.user);
       return res.order;
     },
     [syncCart],
@@ -364,30 +477,75 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const reorder = useCallback(
     async (order: Order) => {
+      const quantities = new Map<string, number>();
       for (const item of order.items) {
+        quantities.set(
+          item.productId,
+          (quantities.get(item.productId) ?? 0) + item.quantity,
+        );
+      }
+
+      let latestCart = cart;
+      let addedProducts = 0;
+      const failedProducts: string[] = [];
+
+      for (const [productId, quantity] of quantities) {
         try {
-          const res = await api.setCartItem(item.productId, item.quantity);
+          const current =
+            latestCart?.items.find((item) => item.product.id === productId)
+              ?.quantity ?? 0;
+          const res = await api.setCartItem(productId, current + quantity);
+          latestCart = res.cart;
           syncCart(res.cart);
+          addedProducts += 1;
         } catch {
-          // skip out-of-stock items
+          failedProducts.push(productId);
         }
       }
+
+      if (failedProducts.length > 0) {
+        throw new Error(
+          addedProducts > 0
+            ? `Added ${addedProducts} product(s) to your cart, but ${failedProducts.length} couldn't be reordered. Review your cart before checkout.`
+            : `Couldn't reorder this order. ${failedProducts.length} product(s) were unavailable or failed to add.`,
+        );
+      }
     },
-    [syncCart],
+    [cart, syncCart],
   );
 
   const refreshOrders = useCallback(async () => {
     await mobileStorage.initialize();
-    if (!mobileStorage.getToken()) return;
+    const token = mobileStorage.getToken();
+    if (!token) return;
+    const sessionVersion = customerSessionVersion.current;
+    const requestVersion = ++ordersRefreshVersion.current;
     const res = await api.orders();
-    setOrders(res.orders);
+    // Newer refreshes and account changes always win over stale responses.
+    if (
+      sessionVersion === customerSessionVersion.current &&
+      token === mobileStorage.getToken() &&
+      requestVersion === ordersRefreshVersion.current
+    ) setOrders(res.orders);
   }, []);
 
   const refreshOrder = useCallback(async (id: string) => {
+    await mobileStorage.initialize();
+    const token = mobileStorage.getToken();
+    if (!token) throw new Error("Sign in to view this order.");
+    const sessionVersion = customerSessionVersion.current;
+    const requestVersion = (orderRefreshVersions.current.get(id) ?? 0) + 1;
+    orderRefreshVersions.current.set(id, requestVersion);
     const res = await api.order(id);
-    setOrders((prev) =>
-      prev.map((o) => (o.id === res.order.id ? res.order : o)),
-    );
+    if (
+      sessionVersion === customerSessionVersion.current &&
+      token === mobileStorage.getToken() &&
+      orderRefreshVersions.current.get(id) === requestVersion
+    ) {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === res.order.id ? res.order : o)),
+      );
+    }
     return res.order;
   }, []);
 
@@ -449,6 +607,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
         refreshOrder,
         notifications,
         unreadCount,
+        notificationsError,
         latestToast,
         dismissToast: () => setLatestToast(null),
         refreshNotifications,

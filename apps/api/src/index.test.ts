@@ -198,6 +198,15 @@ describe("OMINO API endpoints", () => {
     assert.ok(home.categories.length >= 8);
     assert.ok(Array.isArray(home.shelves));
     assert.ok(Array.isArray(home.combos));
+    const breakfastCrate = home.combos.find((crate: { id: string }) => crate.id === "breakfast-crate");
+    if (breakfastCrate) {
+      const itemSellingTotal = breakfastCrate.items.reduce(
+        (sum: number, item: { pricePaise: number }) => sum + item.pricePaise,
+        0,
+      );
+      assert.ok(breakfastCrate.mrpPaise > itemSellingTotal);
+      assert.ok(breakfastCrate.bundlePricePaise < breakfastCrate.mrpPaise);
+    }
     assert.ok(home.storeName);
 
     const firstProd = home.shelves[0]?.products?.[0];
@@ -912,10 +921,27 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(notifRes.status, 200);
     const notifs = (await notifRes.json()) as {
-      notifications: { title: string }[];
+      notifications: { id: string; title: string; isRead: boolean }[];
       unreadCount: number;
     };
     assert.ok(notifs.notifications.length >= 1);
+    const broadcastNotification = notifs.notifications.find((item) => item.title === "Test Broadcast");
+    assert.ok(broadcastNotification);
+    assert.equal(broadcastNotification.isRead, false);
+    const unauthenticatedRead = await app.request(`/notifications/${broadcastNotification.id}/read`, { method: "POST" });
+    assert.equal(unauthenticatedRead.status, 401);
+    const markBroadcastRead = await app.request(`/notifications/${broadcastNotification.id}/read`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    assert.equal(markBroadcastRead.status, 200);
+    const refreshedNotifications = await app.request("/notifications", {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    const refreshedPayload = await refreshedNotifications.json() as {
+      notifications: { id: string; isRead: boolean }[];
+    };
+    assert.equal(refreshedPayload.notifications.find((item) => item.id === broadcastNotification.id)?.isRead, true);
 
     const dynCode = `TEST${Date.now().toString().slice(-5)}`;
     const createCouponRes = await app.request("/admin/coupons", {
@@ -1063,6 +1089,8 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         name: "Suresh P.",
         phone: "+91 98111 22334",
+        email: "suresh.rider@example.com",
+        password: "SureshRider#2026",
         vehicle: "EV Scooter · KA-02-EV-5555",
         pincode: "533001",
       }),
@@ -1074,24 +1102,14 @@ describe("OMINO API endpoints", () => {
     assert.equal(createdRider.name, "Suresh P.");
     assert.equal(createdRider.isActive, true);
 
-    const riderOtpReq = await app.request("/rider/auth/request-otp", {
+    const riderLogin = await app.request("/rider/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9811122334" }),
+      body: JSON.stringify({ email: "suresh.rider@example.com", password: "SureshRider#2026" }),
     });
-    assert.equal(riderOtpReq.status, 200);
-    const riderOtpBody = (await riderOtpReq.json()) as { devOtp: string };
-    assert.equal(/^\d{6}$/.test(riderOtpBody.devOtp), true);
-
-    const riderOtpVerify = await app.request("/rider/auth/verify-otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "+91 98111 22334", code: riderOtpBody.devOtp }),
-    });
-    assert.equal(riderOtpVerify.status, 200);
-    const riderSession = (await riderOtpVerify.json()) as { token: string; rider: { id: string } };
+    assert.equal(riderLogin.status, 200);
+    const riderSession = (await riderLogin.json()) as { token: string; rider: { id: string } };
     assert.equal(riderSession.rider.id, createdRider.id);
-
     const dispatchedRequests = await app.request("/rider/requests", {
       headers: { Authorization: `Bearer ${riderSession.token}` },
     });
@@ -1124,6 +1142,11 @@ describe("OMINO API endpoints", () => {
       },
     );
     assert.equal(acceptCustomRequest.status, 200);
+    const duplicateAccept = await app.request(
+      `/rider/requests/${customReqBody.request.id}/accept`,
+      { method: "PATCH", headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(duplicateAccept.status, 409);
 
     const acceptedRequests = await app.request("/rider/requests", {
       headers: { Authorization: `Bearer ${riderSession.token}` },
@@ -1233,6 +1256,11 @@ describe("OMINO API endpoints", () => {
       },
     );
     assert.equal(completeCustomRequest.status, 200);
+    const duplicateComplete = await app.request(
+      `/rider/requests/${customReqBody.request.id}/complete`,
+      { method: "PATCH", headers: { Authorization: `Bearer ${riderSession.token}` } },
+    );
+    assert.equal(duplicateComplete.status, 409);
 
     const completedCustomerChatRead = await app.request(
       `/requests/${customReqBody.request.id}/messages`,
@@ -1266,13 +1294,12 @@ describe("OMINO API endpoints", () => {
     const riderOrdersBody = (await riderOrdersAuthed.json()) as { orders: { id: string }[] };
     assert.equal(riderOrdersBody.orders.some((entry) => entry.id === order.id), false);
 
-    const replayOtp = await app.request("/rider/auth/verify-otp", {
+    const rejectedRiderLogin = await app.request("/rider/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9811122334", code: riderOtpBody.devOtp }),
+      body: JSON.stringify({ email: "suresh.rider@example.com", password: "incorrect-password" }),
     });
-    assert.equal(replayOtp.status, 401);
-
+    assert.equal(rejectedRiderLogin.status, 401);
     const riderHome = await (await app.request("/home?pincode=533001")).json() as {
       categories: { id: string; children?: { id: string }[] }[];
     };
@@ -1314,7 +1341,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
     });
     assert.equal(riderCheckout.status, 200);
-    const { order: riderOrder } = await riderCheckout.json() as { order: { id: string } };
+    const { order: riderOrder } = await riderCheckout.json() as { order: { id: string; bill: { grandTotalPaise: number } } };
 
     const wrongAreaRider = await app.request("/admin/riders", {
       method: "POST",
@@ -1325,6 +1352,8 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         name: "Wrong Area Rider",
         phone: "+91 98111 22335",
+        email: "wrong.area.rider@example.com",
+        password: "WrongAreaRider#2026",
         vehicle: "EV Scooter",
         pincode: "533002",
       }),
@@ -1423,6 +1452,26 @@ describe("OMINO API endpoints", () => {
       },
     );
     assert.equal(riderDelivered.status, 200);
+    const riderDeliveredBody = (await riderDelivered.json()) as {
+      order: { status: string; paymentStatus: string; codCollectedAt: string | null; codCollectedAmountPaise: number | null };
+    };
+    assert.equal(riderDeliveredBody.order.status, "delivered");
+    assert.equal(riderDeliveredBody.order.paymentStatus, "paid");
+    assert.ok(riderDeliveredBody.order.codCollectedAt);
+    assert.equal(riderDeliveredBody.order.codCollectedAmountPaise, riderOrder.bill.grandTotalPaise);
+
+    const duplicateRiderDelivery = await app.request(
+      `/rider/orders/${riderOrder.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ status: "delivered", cashCollected: true }),
+      },
+    );
+    assert.equal(duplicateRiderDelivery.status, 409);
 
     const reopenDeliveredOrder = await app.request(
       `/admin/orders/${riderOrder.id}/status`,
@@ -1446,21 +1495,13 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(expiredRiderOrders.status, 401);
 
-    const renewedRiderOtp = await app.request("/rider/auth/request-otp", {
+    const renewedRiderLogin = await app.request("/rider/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9811122334" }),
+      body: JSON.stringify({ email: "suresh.rider@example.com", password: "SureshRider#2026" }),
     });
-    assert.equal(renewedRiderOtp.status, 200);
-    const renewedRiderOtpBody = await renewedRiderOtp.json() as { devOtp: string };
-    const renewedRiderVerify = await app.request("/rider/auth/verify-otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9811122334", code: renewedRiderOtpBody.devOtp }),
-    });
-    assert.equal(renewedRiderVerify.status, 200);
-    const renewedRiderSession = await renewedRiderVerify.json() as { token: string };
-
+    assert.equal(renewedRiderLogin.status, 200);
+    const renewedRiderSession = await renewedRiderLogin.json() as { token: string };
     const riderLogout = await app.request("/rider/auth/logout", {
       method: "POST",
       headers: { Authorization: `Bearer ${renewedRiderSession.token}` },

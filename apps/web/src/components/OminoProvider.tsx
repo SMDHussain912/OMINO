@@ -73,6 +73,8 @@ type OminoContextValue = {
   refreshOrder: (id: string) => Promise<Order>;
   notifications: AppNotification[];
   unreadCount: number;
+  notificationsError: string | null;
+  refreshNotifications: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   getQty: (productId: string) => number;
@@ -99,7 +101,10 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const [darkMode, setDarkMode] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const prevUnreadRef = useRef<number | null>(null);
+  const orderRefreshVersionRef = useRef(0);
+  const orderDetailRequestRef = useRef(new Map<string, number>());
 
   const refreshNotifications = useCallback(async () => {
     try {
@@ -115,23 +120,41 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       prevUnreadRef.current = res.unreadCount;
       setNotifications(res.notifications);
       setUnreadCount(res.unreadCount);
-    } catch {
-      // ignore
+      setNotificationsError(null);
+    } catch (error) {
+      setNotificationsError(
+        error instanceof Error ? error.message : "Unable to refresh notifications. Please try again.",
+      );
     }
   }, []);
 
   const markNotificationRead = useCallback(async (id: string) => {
-    await api.markNotificationRead(id);
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
-    );
-    setUnreadCount((c) => Math.max(0, c - 1));
+    try {
+      await api.markNotificationRead(id);
+      setNotifications((prev) => {
+        const wasUnread = prev.some((notification) => notification.id === id && !notification.isRead);
+        if (wasUnread) setUnreadCount((count) => Math.max(0, count - 1));
+        return prev.map((notification) =>
+          notification.id === id ? { ...notification, isRead: true } : notification,
+        );
+      });
+      setNotificationsError(null);
+    } catch (error) {
+      setNotificationsError(error instanceof Error ? error.message : "Could not mark notification as read.");
+      throw error;
+    }
   }, []);
 
   const markAllNotificationsRead = useCallback(async () => {
-    await api.markAllNotificationsRead();
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    setUnreadCount(0);
+    try {
+      await api.markAllNotificationsRead();
+      setNotifications((prev) => prev.map((notification) => ({ ...notification, isRead: true })));
+      setUnreadCount(0);
+      setNotificationsError(null);
+    } catch (error) {
+      setNotificationsError(error instanceof Error ? error.message : "Could not update notifications.");
+      throw error;
+    }
   }, []);
 
   useEffect(() => {
@@ -205,16 +228,21 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadAuthedData = useCallback(async () => {
+    const token = storage.getToken();
+    if (!token) return;
     try {
       const [meRes, addrRes, ordRes] = await Promise.all([
         api.me(),
         api.addresses(),
         api.orders(),
       ]);
+      // A logout or account switch may happen while these requests are in flight.
+      if (storage.getToken() !== token) return;
       setUser(meRes.user);
       setAddresses(addrRes.addresses);
       setOrders(ordRes.orders);
     } catch {
+      if (storage.getToken() !== token) return;
       storage.setToken(null);
       setUser(null);
       setAddresses([]);
@@ -473,13 +501,22 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshOrders = useCallback(async () => {
-    if (!storage.getToken()) return;
+    const token = storage.getToken();
+    if (!token) return;
+    const requestVersion = ++orderRefreshVersionRef.current;
     const res = await api.orders();
+    if (storage.getToken() !== token || requestVersion !== orderRefreshVersionRef.current) return;
     setOrders(res.orders);
   }, []);
 
   const refreshOrder = useCallback(async (id: string) => {
+    const token = storage.getToken();
+    if (!token) throw new Error("Login required");
+    const requestVersion = (orderDetailRequestRef.current.get(id) ?? 0) + 1;
+    orderDetailRequestRef.current.set(id, requestVersion);
     const res = await api.order(id);
+    if (storage.getToken() !== token) throw new Error("Session changed; refresh the page");
+    if (orderDetailRequestRef.current.get(id) !== requestVersion) return res.order;
     setOrders((prev) =>
       prev.map((o) => (o.id === res.order.id ? res.order : o)),
     );
@@ -548,6 +585,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     refreshOrder,
     notifications,
     unreadCount,
+    notificationsError,
+    refreshNotifications,
     markNotificationRead,
     markAllNotificationsRead,
     getQty,

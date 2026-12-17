@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
@@ -15,37 +15,65 @@ type RiderRequest = {
   imageDataUrl?: string | null; addressLine?: string | null;
   customerPhone?: string | null; createdAt: string;
 };
+type RiderChatMessage = {
+  id: string;
+  message: string;
+  senderRole: "customer" | "rider" | "admin";
+  readAt?: string | null;
+  createdAt: string;
+};
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
 
 export default function RiderApp() {
-  const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [riderName, setRiderName] = useState("");
   const [orders, setOrders] = useState<RiderOrder[]>([]);
   const [requests, setRequests] = useState<RiderRequest[]>([]);
   const [activeTab, setActiveTab] = useState<"orders" | "requests">("orders");
   const [online, setOnline] = useState(true);
-  const [otpRequested, setOtpRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [error, setError] = useState("");
   const [gpsStatus, setGpsStatus] = useState("Waiting for an active delivery");
   const [lastLocationAt, setLastLocationAt] = useState<string | null>(null);
+  const [chatRequestId, setChatRequestId] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<RiderChatMessage[]>([]);
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatSending, setChatSending] = useState(false);
+  const chatPollInFlightRef = useRef<string | null>(null);
+  const activeTokenRef = useRef<string | null>(null);
+  const refreshesRef = useRef(new Map<string, Promise<void>>());
 
-  const refreshWorkspace = useCallback(async (auth: string) => {
-    const [orderResponse, requestResponse] = await Promise.all([
-      fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } }),
-      fetch(`${API_URL}/rider/requests`, { headers: { Authorization: `Bearer ${auth}` } }),
-    ]);
-    const orderData = await orderResponse.json().catch(() => ({}));
-    if (!orderResponse.ok) throw new Error(orderData.error ?? "Unable to load assigned orders");
-    setOrders(orderData.orders ?? []);
-    if (requestResponse.ok) {
-      const requestData = await requestResponse.json().catch(() => ({}));
+  const refreshWorkspace = useCallback((auth: string): Promise<void> => {
+    const inFlight = refreshesRef.current.get(auth);
+    if (inFlight) return inFlight;
+
+    const refresh = (async () => {
+      const [orderResponse, requestResponse] = await Promise.all([
+        fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } }),
+        fetch(`${API_URL}/rider/requests`, { headers: { Authorization: `Bearer ${auth}` } }),
+      ]);
+      const [orderData, requestData] = await Promise.all([
+        orderResponse.json().catch(() => ({})),
+        requestResponse.json().catch(() => ({})),
+      ]);
+      if (!orderResponse.ok) throw new Error(orderData.error ?? "Unable to load assigned orders");
+      if (!requestResponse.ok) throw new Error(requestData.error ?? "Unable to load custom requests");
+      // Ignore responses from a session that has since signed out or changed.
+      if (activeTokenRef.current !== auth) return;
+      setOrders(orderData.orders ?? []);
       setRequests(requestData.requests ?? []);
-    }
+    })();
+
+    refreshesRef.current.set(auth, refresh);
+    void refresh.finally(() => {
+      if (refreshesRef.current.get(auth) === refresh) refreshesRef.current.delete(auth);
+    }).catch(() => undefined);
+    return refresh;
   }, []);
   useEffect(() => {
     let active = true;
@@ -54,6 +82,7 @@ export default function RiderApp() {
         await mobileStorage.initialize();
         const saved = mobileStorage.getToken();
         if (saved) {
+          activeTokenRef.current = saved;
           try { await refreshWorkspace(saved); if (active) { setToken(saved); setRiderName(mobileStorage.getRiderName() ?? "Rider"); } }
           catch { await mobileStorage.setToken(null); await mobileStorage.setRiderName(null); }
         }
@@ -65,6 +94,7 @@ export default function RiderApp() {
 
 
   useEffect(() => {
+    activeTokenRef.current = token;
     if (token) refreshWorkspace(token).catch(e => setError(e instanceof Error ? e.message : "Unable to refresh workspace"));
   }, [token, refreshWorkspace]);
 
@@ -74,24 +104,85 @@ export default function RiderApp() {
     return () => clearInterval(timer);
   }, [token, online, refreshWorkspace]);
 
-  async function requestOtp() {
-    setBusy(true); setError("");
+  const chatRequestIsActive = requests.some(item => item.id === chatRequestId && item.status === "accepted");
+  useEffect(() => {
+    if (!token || !chatRequestId) {
+      setChatMessages([]);
+      setChatDraft("");
+      return;
+    }
+    if (!chatRequestIsActive) {
+      setChatRequestId(null);
+      setChatMessages([]);
+      return;
+    }
+    let cancelled = false;
+    const loadMessages = async () => {
+      if (chatPollInFlightRef.current === chatRequestId) return;
+      chatPollInFlightRef.current = chatRequestId;
+      try {
+        const response = await fetch(`${API_URL}/rider/requests/${chatRequestId}/messages`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error ?? "Unable to load request chat");
+        if (cancelled || activeTokenRef.current !== token) return;
+        const messages = (data.messages ?? []) as RiderChatMessage[];
+        const readResponse = await fetch(`${API_URL}/rider/requests/${chatRequestId}/messages/read`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!readResponse.ok) {
+          const readData = await readResponse.json().catch(() => ({}));
+          throw new Error(readData.error ?? "Unable to mark messages as read");
+        }
+        if (!cancelled && activeTokenRef.current === token) setChatMessages(messages);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Unable to refresh request chat");
+      } finally {
+        if (chatPollInFlightRef.current === chatRequestId) chatPollInFlightRef.current = null;
+      }
+    };
+    void loadMessages();
+    const timer = setInterval(() => void loadMessages(), 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      if (chatPollInFlightRef.current === chatRequestId) chatPollInFlightRef.current = null;
+    };
+  }, [token, chatRequestId, chatRequestIsActive]);
+
+  async function sendChatMessage() {
+    const message = chatDraft.trim();
+    if (!token || !chatRequestId || !message || chatSending) return;
+    setChatSending(true);
+    setError("");
     try {
-      const response = await fetch(`${API_URL}/rider/auth/request-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Unable to send OTP");
-      setOtpRequested(true);
-      if (data.devOtp) setOtp(String(data.devOtp));
-    } catch (e) { setError(e instanceof Error ? e.message : "OTP request failed"); }
-    finally { setBusy(false); }
+      const response = await fetch(`${API_URL}/rider/requests/${chatRequestId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ message }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to send message");
+      if (activeTokenRef.current === token) {
+        setChatDraft("");
+        setChatMessages((current) => [...current, data.message as RiderChatMessage]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to send message");
+    } finally {
+      setChatSending(false);
+    }
   }
 
-  async function verifyOtp() {
+  async function signIn() {
     setBusy(true); setError("");
     try {
-      const response = await fetch(`${API_URL}/rider/auth/verify-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone, code: otp }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "OTP verification failed");
+      const response = await fetch(`${API_URL}/rider/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), password }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.token) throw new Error(data.error ?? "Invalid email or password");
+      activeTokenRef.current = data.token;
       await refreshWorkspace(data.token);
       await mobileStorage.setToken(data.token);
       await mobileStorage.setRiderName(data.rider?.name ?? "Rider");
@@ -136,10 +227,12 @@ export default function RiderApp() {
   }
 
   async function signOut() {
+    activeTokenRef.current = null;
     if (token) await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
     await mobileStorage.setToken(null);
     await mobileStorage.setRiderName(null);
-    setToken(null); setOrders([]); setRequests([]); setOtp(""); setOtpRequested(false); setRiderName("");
+    setToken(null); setOrders([]); setRequests([]); setRiderName("");
+    setChatRequestId(null); setChatMessages([]); setChatDraft("");
   }
 
   const activeOrders = orders.filter(order => order.status !== "delivered" && order.status !== "cancelled");
@@ -238,12 +331,9 @@ export default function RiderApp() {
         {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#b6f36b" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
           <View style={styles.panel}>
             <Text style={styles.heading}>Rider sign in</Text>
-            <TextInput value={phone} onChangeText={v => setPhone(v.replace(/\D/g, "").slice(0, 10))} keyboardType="phone-pad" placeholder="10-digit mobile number" placeholderTextColor="#8b95a5" style={styles.input} />
-            {otpRequested && <TextInput value={otp} onChangeText={v => setOtp(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="6-digit OTP" placeholderTextColor="#8b95a5" style={styles.input} />}
-            <Pressable disabled={busy || phone.length !== 10 || (otpRequested && otp.length !== 6)} onPress={otpRequested ? verifyOtp : requestOtp} style={styles.primary}>
-              {busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>{otpRequested ? "Verify OTP" : "Send OTP"}</Text>}
-            </Pressable>
-            {otpRequested && <Pressable onPress={() => { setOtpRequested(false); setOtp(""); }}><Text style={styles.link}>Change phone number</Text></Pressable>}
+            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="Rider email address" placeholderTextColor="#8b95a5" style={styles.input} />
+            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#8b95a5" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
+            <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>Sign in</Text>}</Pressable>
           </View>
         ) : (
           <>
@@ -274,8 +364,29 @@ export default function RiderApp() {
                   <Text style={styles.muted}>{new Date(request.createdAt).toLocaleString()}</Text>
                   <View style={styles.requestActions}>
                     {request.status === "dispatched" && <Pressable disabled={busy} onPress={() => updateRequest(request, "accept")} style={styles.requestAccept}><Text style={styles.primaryText}>Accept request</Text></Pressable>}
+                    {request.status === "accepted" && <Pressable onPress={() => setChatRequestId(current => current === request.id ? null : request.id)} style={styles.secondary}><Text style={styles.secondaryText}>{chatRequestId === request.id ? "Close chat" : "Chat with customer"}</Text></Pressable>}
                     {request.status !== "completed" && <Pressable disabled={busy} onPress={() => updateRequest(request, "complete")} style={styles.primary}><Text style={styles.primaryText}>Mark completed</Text></Pressable>}
                   </View>
+                  {chatRequestId === request.id && request.status === "accepted" && (
+                    <View style={styles.chatPanel}>
+                      <Text style={styles.chatHeading}>Customer chat</Text>
+                      <ScrollView style={styles.chatMessages} nestedScrollEnabled>
+                        {chatMessages.length === 0 ? <Text style={styles.muted}>No messages yet. Send an update to the customer.</Text> : chatMessages.map(item => (
+                          <View key={item.id} style={[styles.chatBubble, item.senderRole === "rider" ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
+                            <Text style={styles.chatSender}>{item.senderRole === "rider" ? "You" : item.senderRole === "admin" ? "OMINO support" : "Customer"}</Text>
+                            <Text style={styles.chatMessage}>{item.message}</Text>
+                            <Text style={styles.chatTime}>{new Date(item.createdAt).toLocaleTimeString()}</Text>
+                          </View>
+                        ))}
+                      </ScrollView>
+                      <View style={styles.chatComposer}>
+                        <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message the customer…" placeholderTextColor="#8b95a5" style={[styles.input, styles.chatInput]} multiline maxLength={1000} />
+                        <Pressable disabled={chatSending || !chatDraft.trim()} onPress={sendChatMessage} style={[styles.chatSend, (chatSending || !chatDraft.trim()) && { opacity: 0.5 }]}>
+                          <Text style={styles.primaryText}>{chatSending ? "…" : "Send"}</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
                 </View>
               ))
             ) : activeOrders.length === 0 ? <Text style={styles.empty}>No active deliveries right now.</Text> :
@@ -307,7 +418,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#0c1118" }, content: { flexGrow: 1, padding: 22, paddingBottom: 48, gap: 16 },
   brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1 }, accent: { color: "#b6f36b" },
   sub: { color: "#9aa5b4", marginTop: -12 }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24 },
-  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff" },
+  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff" }, passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#465365", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13 }, visibilityText: { color: "#b6f36b", fontWeight: "900" },
   primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 14, alignItems: "center", marginTop: 8 }, primaryText: { color: "#111820", fontWeight: "900" },
   toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, toolbarActions: { flexDirection: "row", gap: 12 },
   gpsPanel: { backgroundColor: "#14231b", borderColor: "#355a3d", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 }, gpsText: { color: "#b6f36b", fontSize: 12, fontWeight: "800" }, gpsTime: { color: "#9aa5b4", fontSize: 11 }, link: { color: "#b6f36b", fontWeight: "800", fontSize: 12 },
@@ -316,6 +427,18 @@ const styles = StyleSheet.create({
   empty: { color: "#dce3ec", backgroundColor: "#171f2b", padding: 20, borderRadius: 14, textAlign: "center" },
   tabs: { flexDirection: "row", gap: 8 }, tab: { flex: 1, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: "#465365", alignItems: "center" }, tabActive: { backgroundColor: "#b6f36b", borderColor: "#b6f36b" }, tabText: { color: "#dce3ec", fontSize: 12, fontWeight: "800" }, tabTextActive: { color: "#111820" },
   requestBadge: { color: "#b6f36b", fontWeight: "900", fontSize: 11 }, requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: "#0c1118" }, requestActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, requestAccept: { backgroundColor: "#17152B", borderRadius: 12, padding: 14, alignItems: "center" },
+  chatPanel: { backgroundColor: "#0c1118", borderRadius: 12, padding: 12, gap: 10, borderWidth: 1, borderColor: "#303b4b" },
+  chatHeading: { color: "#f5f7fa", fontWeight: "900", fontSize: 14 },
+  chatMessages: { maxHeight: 240 },
+  chatBubble: { borderRadius: 10, padding: 10, marginBottom: 8, maxWidth: "92%" },
+  chatBubbleOwn: { backgroundColor: "#24351f", alignSelf: "flex-end" },
+  chatBubbleOther: { backgroundColor: "#202a38", alignSelf: "flex-start" },
+  chatSender: { color: "#b6f36b", fontSize: 10, fontWeight: "900", marginBottom: 3 },
+  chatMessage: { color: "#f5f7fa", fontSize: 13, lineHeight: 18 },
+  chatTime: { color: "#9aa5b4", fontSize: 9, marginTop: 4, textAlign: "right" },
+  chatComposer: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  chatInput: { flex: 1, minHeight: 42, maxHeight: 100, textAlignVertical: "top" },
+  chatSend: { backgroundColor: "#b6f36b", borderRadius: 10, paddingHorizontal: 16, paddingVertical: 13, alignItems: "center" },
   secondary: { borderWidth: 1, borderColor: "#465365", padding: 14, borderRadius: 12, alignItems: "center" }, secondaryText: { color: "#fff", fontWeight: "800" },
   error: { color: "#ff8c8c", backgroundColor: "#381d25", padding: 12, borderRadius: 10 }, footer: { color: "#657184", textAlign: "center", marginTop: 22, fontSize: 11 },
 });

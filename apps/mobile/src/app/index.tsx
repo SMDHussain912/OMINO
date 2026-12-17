@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import * as Location from "expo-location";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -31,6 +32,7 @@ export default function HomeScreen() {
     error,
     notifications,
     unreadCount,
+    notificationsError,
     latestToast,
     dismissToast,
     markNotificationRead,
@@ -48,6 +50,23 @@ export default function HomeScreen() {
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [locating, setLocating] = useState(false);
   const [locationMessage, setLocationMessage] = useState("");
+  const [addingComboId, setAddingComboId] = useState<string | null>(null);
+
+  async function handleAddCombo(crate: NonNullable<NonNullable<typeof home>["combos"]>[number]) {
+    if (addingComboId) return;
+    setAddingComboId(crate.id);
+    try {
+      await addComboCrate(crate);
+      Alert.alert("Added to cart", `${crate.title} was added to your cart.`);
+    } catch (err) {
+      Alert.alert(
+        "Unable to add all items",
+        err instanceof Error ? err.message : "Please try again.",
+      );
+    } finally {
+      setAddingComboId(null);
+    }
+  }
 
   const filteredShelves = useMemo(() => {
     const shelves = home?.shelves ?? [];
@@ -361,12 +380,16 @@ export default function HomeScreen() {
                             {formatInr(crate.bundlePricePaise)}
                           </Text>
                           <Pressable
-                            onPress={() =>
-                              addComboCrate(crate).catch(() => undefined)
-                            }
-                            style={styles.comboBtn}
+                            onPress={() => void handleAddCombo(crate)}
+                            disabled={addingComboId !== null}
+                            style={[
+                              styles.comboBtn,
+                              addingComboId !== null && { opacity: 0.55 },
+                            ]}
                           >
-                            <Text style={styles.comboBtnText}>+ Add</Text>
+                            <Text style={styles.comboBtnText}>
+                              {addingComboId === crate.id ? "Adding..." : "+ Add"}
+                            </Text>
                           </Pressable>
                         </View>
                       </View>
@@ -432,44 +455,6 @@ export default function HomeScreen() {
                       </Pressable>
                     )}
                   </View>
-                  {(home?.combos?.length ?? 0) > 0 && (
-                <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Curated Combo Crates</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.shelfRow}
-                  >
-                    {home!.combos!.map((crate) => (
-                      <View
-                        key={crate.id}
-                        style={[
-                          styles.comboCard,
-                          { backgroundColor: crate.tint },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 28 }}>{crate.emoji}</Text>
-                        <Text style={styles.comboTitle}>{crate.title}</Text>
-                        <Text style={styles.comboSub}>{crate.subtitle}</Text>
-                        <View style={styles.comboFooter}>
-                          <Text style={styles.comboPrice}>
-                            {formatInr(crate.bundlePricePaise)}
-                          </Text>
-                          <Pressable
-                            onPress={() =>
-                              addComboCrate(crate).catch(() => undefined)
-                            }
-                            style={styles.comboBtn}
-                          >
-                            <Text style={styles.comboBtnText}>+ Add</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                    ))}
-                  </ScrollView>
-                </View>
-              )}
-
               <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
@@ -502,7 +487,7 @@ export default function HomeScreen() {
                 {unreadCount > 0 && (
                   <Pressable
                     onPress={() =>
-                      markAllNotificationsRead().catch(() => undefined)
+                      markAllNotificationsRead().catch((err) => Alert.alert("Could not update notifications", err instanceof Error ? err.message : "Please try again."))
                     }
                   >
                     <Text style={styles.seeAll}>Mark all read</Text>
@@ -514,6 +499,7 @@ export default function HomeScreen() {
               </View>
             </View>
             <ScrollView style={{ maxHeight: 380, marginTop: 10 }}>
+              {!!notificationsError && <Text style={{ color: "#B42318", paddingVertical: 8 }}>{notificationsError}</Text>}
               {notifications.length === 0 ? (
                 <Text style={{ color: "#666", paddingVertical: 24, textAlign: "center" }}>
                   No notifications yet. Place an order to get live alerts!
@@ -523,7 +509,7 @@ export default function HomeScreen() {
                   <Pressable
                     key={n.id}
                     onPress={() => {
-                      markNotificationRead(n.id).catch(() => undefined);
+                      markNotificationRead(n.id).catch((err) => Alert.alert("Could not mark notification as read", err instanceof Error ? err.message : "Please try again."));
                       if (n.orderId) {
                         setNotifOpen(false);
                         router.push("/orders");

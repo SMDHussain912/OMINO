@@ -132,6 +132,7 @@ const ORDER_STATUSES: OrderStatus[] = [
 export default function AdminPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -233,6 +234,8 @@ export default function AdminPage() {
   const [newRider, setNewRider] = useState({
     name: "",
     phone: "",
+    email: "",
+    password: "",
     vehicle: "EV Scooter · KA-01-EV-1010",
     pincode: "560034",
   });
@@ -493,6 +496,7 @@ export default function AdminPage() {
 
   const prevOrderCountRef = useRef<number | null>(null);
   const ordersRequestRef = useRef(0);
+  const overviewRequestRef = useRef(0);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -683,14 +687,18 @@ export default function AdminPage() {
 
   const loadOverview = useCallback(
     async (keyOverride?: string) => {
+      const requestId = ++overviewRequestRef.current;
+      const requestToken = keyOverride ?? adminToken;
+      if (!requestToken) return;
       setLoading(true);
       setError(null);
       try {
         const res = await adminFetch<OverviewPayload>(
           "/admin/overview",
           {},
-          keyOverride,
+          requestToken,
         );
+        if (requestId !== overviewRequestRef.current) return;
         if (
           prevOrderCountRef.current !== null &&
           res.stats.totalOrders > prevOrderCountRef.current
@@ -711,12 +719,14 @@ export default function AdminPage() {
           prev.categoryId ? prev : { ...prev, categoryId: firstSub },
         );
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load admin");
+        if (requestId === overviewRequestRef.current) {
+          setError(err instanceof Error ? err.message : "Failed to load admin");
+        }
       } finally {
-        setLoading(false);
+        if (requestId === overviewRequestRef.current) setLoading(false);
       }
     },
-    [adminFetch],
+    [adminFetch, adminToken],
   );
 
   useEffect(() => {
@@ -880,6 +890,9 @@ export default function AdminPage() {
   }
 
   async function handleLogout() {
+    // Invalidate in-flight dashboard and paginated-order requests immediately.
+    overviewRequestRef.current += 1;
+    ordersRequestRef.current += 1;
     if (adminToken) {
       await fetch(`${API_URL}/admin/auth/logout`, {
         method: "POST",
@@ -1002,14 +1015,7 @@ export default function AdminPage() {
               placeholder="admin@omino.app"
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#6554D9] focus:outline-none"
             />
-            <input
-              required
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#6554D9] focus:outline-none"
-            />
+            <div className="flex gap-2"><input required type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="current-password" className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-[#14181F] focus:border-[#6554D9] focus:outline-none" /><button type="button" onClick={() => setShowPassword(v => !v)} className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold text-[#6554D9]">{showPassword ? "Hide" : "Show"}</button></div>
             {authError && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
                 {authError}
@@ -1803,13 +1809,15 @@ export default function AdminPage() {
                 setNewRider({
                   name: "",
                   phone: "",
+                  email: "",
+                  password: "",
                   vehicle: "EV Scooter · KA-01-EV-1010",
                   pincode: "560034",
                 });
                 notify("Added delivery partner");
                 loadOverview();
               }}
-              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs sm:grid-cols-5"
+              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-3"
             >
               <input
                 required
@@ -1829,6 +1837,8 @@ export default function AdminPage() {
                 placeholder="Phone (+91 ...)"
                 className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
               />
+              <input required type="email" value={newRider.email} onChange={(e) => setNewRider((r) => ({ ...r, email: e.target.value }))} placeholder="Rider email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <input required type="password" minLength={10} value={newRider.password} onChange={(e) => setNewRider((r) => ({ ...r, password: e.target.value }))} placeholder="Initial password (10+ chars)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input
                 required
                 value={newRider.vehicle}

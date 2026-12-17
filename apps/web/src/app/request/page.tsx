@@ -117,6 +117,7 @@ export default function RequestAnythingPage() {
   }, [loadRequests]);
 
   useEffect(() => {
+    let cancelled = false;
     const pollUnread = async () => {
       if (unreadPollInFlightRef.current) return;
       unreadPollInFlightRef.current = true;
@@ -125,6 +126,7 @@ export default function RequestAnythingPage() {
         await Promise.all(activeRequests.map(async (request) => {
           try {
             const result = await api.customRequestMessages(request.id);
+            if (cancelled) return;
             const latest = result.messages[result.messages.length - 1];
             if (!latest) return;
             const previousId = seenMessageIdsRef.current[request.id];
@@ -158,7 +160,10 @@ export default function RequestAnythingPage() {
     };
     void pollUnread();
     const timer = setInterval(() => void pollUnread(), 5000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [requests, chatRequest]);
 
   useEffect(() => {
@@ -173,10 +178,9 @@ export default function RequestAnythingPage() {
       chatPollInFlightRef.current = chatRequest.id;
       try {
         const result = await api.customRequestMessages(chatRequest.id);
-        if (!cancelled) {
-          await api.markCustomRequestMessagesRead(chatRequest.id);
-          if (!cancelled) applyChatMessages(result.messages);
-        }
+        if (cancelled) return;
+        await api.markCustomRequestMessagesRead(chatRequest.id);
+        if (!cancelled) applyChatMessages(result.messages);
       } catch {
         // Keep the last messages visible if a temporary refresh fails.
       } finally {

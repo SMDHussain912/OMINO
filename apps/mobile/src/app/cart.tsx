@@ -55,8 +55,10 @@ export default function CartScreen() {
   const [addrError, setAddrError] = useState<string | null>(null);
   const [locatingAddress, setLocatingAddress] = useState(false);
 
-  const [deliverySlot, setDeliverySlot] = useState("express");
   const [orderError, setOrderError] = useState<string | null>(null);
+  const [cartActionError, setCartActionError] = useState<string | null>(null);
+  const [itemActionError, setItemActionError] = useState<string | null>(null);
+  const [itemActionBusy, setItemActionBusy] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -64,7 +66,15 @@ export default function CartScreen() {
   }, [pincode]);
 
   useEffect(() => {
-    if (addresses.length > 0 && !selectedAddressId) {
+    if (addresses.length === 0) {
+      if (selectedAddressId) setSelectedAddressId("");
+      return;
+    }
+
+    const selectionStillExists = addresses.some(
+      (address) => address.id === selectedAddressId,
+    );
+    if (!selectionStillExists) {
       setSelectedAddressId(addresses[0].id);
     }
   }, [addresses, selectedAddressId]);
@@ -164,6 +174,43 @@ export default function CartScreen() {
     }
   }
 
+  async function handleSetItemQuantity(productId: string, quantity: number) {
+    if (itemActionBusy) return;
+    setItemActionError(null);
+    setItemActionBusy(true);
+    try {
+      await setItemQty(productId, quantity);
+    } catch (e) {
+      setItemActionError(e instanceof Error ? e.message : "Could not update this item. Try again.");
+    } finally {
+      setItemActionBusy(false);
+    }
+  }
+
+  async function handleRemoveAddress(addressId: string) {
+    setAddrError(null);
+    setBusy(true);
+    try {
+      await removeAddress(addressId);
+    } catch (e) {
+      setAddrError(e instanceof Error ? e.message : "Cannot delete address. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleClearCart() {
+    setCartActionError(null);
+    setBusy(true);
+    try {
+      await clearCart();
+    } catch (e) {
+      setCartActionError(e instanceof Error ? e.message : "Could not clear your cart. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handlePlaceOrder() {
     if (!selectedAddressId) {
       setOrderError("Select or add a delivery address");
@@ -194,11 +241,14 @@ export default function CartScreen() {
         <View style={styles.headerRow}>
           <Text style={styles.title}>Checkout</Text>
           {items.length > 0 && (
-            <Pressable onPress={() => clearCart().catch(() => undefined)}>
-              <Text style={styles.clearText}>Clear</Text>
+            <Pressable onPress={handleClearCart} disabled={busy}>
+              <Text style={[styles.clearText, busy && { opacity: 0.5 }]}>Clear</Text>
             </Pressable>
           )}
         </View>
+
+        {cartActionError && <Text style={styles.errText}>{cartActionError}</Text>}
+        {itemActionError && <Text style={styles.errText}>{itemActionError}</Text>}
 
         {items.length === 0 ? (
           <View style={{ gap: 12 }}>
@@ -219,8 +269,9 @@ export default function CartScreen() {
                     .map((p) => (
                       <Pressable
                         key={p.id}
-                        onPress={() => setItemQty(p.id, 1).catch(() => undefined)}
-                        style={styles.quickPickCard}
+                        onPress={() => handleSetItemQuantity(p.id, 1)}
+                        disabled={itemActionBusy}
+                        style={[styles.quickPickCard, itemActionBusy && { opacity: 0.5 }]}
                       >
                         <Text style={{ fontSize: 22 }}>{p.emoji}</Text>
                         <View style={{ flex: 1 }}>
@@ -306,23 +357,17 @@ export default function CartScreen() {
                   </View>
                   <View style={styles.stepper}>
                     <Pressable
-                      onPress={() =>
-                        setItemQty(product.id, quantity - 1).catch(
-                          () => undefined,
-                        )
-                      }
-                      style={styles.stepBtn}
+                      onPress={() => handleSetItemQuantity(product.id, quantity - 1)}
+                      disabled={itemActionBusy}
+                      style={[styles.stepBtn, itemActionBusy && { opacity: 0.5 }]}
                     >
                       <Text style={styles.stepText}>−</Text>
                     </Pressable>
                     <Text style={styles.qtyText}>{quantity}</Text>
                     <Pressable
-                      onPress={() =>
-                        setItemQty(product.id, quantity + 1).catch(
-                          () => undefined,
-                        )
-                      }
-                      style={styles.stepBtn}
+                      onPress={() => handleSetItemQuantity(product.id, quantity + 1)}
+                      disabled={itemActionBusy}
+                      style={[styles.stepBtn, itemActionBusy && { opacity: 0.5 }]}
                     >
                       <Text style={styles.stepText}>+</Text>
                     </Pressable>
@@ -365,28 +410,6 @@ export default function CartScreen() {
                 })}
               </View>
             )}
-
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Delivery slot</Text>
-              <View style={styles.inputRow}>
-                {[
-                  { id: "express", label: "⚡ 10 mins" },
-                  { id: "evening", label: "🕒 6–7 PM" },
-                  { id: "morning", label: "🌅 Tom. 8 AM" },
-                ].map((slot) => (
-                  <Pressable
-                    key={slot.id}
-                    onPress={() => setDeliverySlot(slot.id)}
-                    style={[
-                      styles.payChip,
-                      deliverySlot === slot.id && styles.payChipActive,
-                    ]}
-                  >
-                    <Text style={styles.payText}>{slot.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Tip your delivery partner</Text>
@@ -553,23 +576,17 @@ export default function CartScreen() {
                             <Text style={styles.addrLine}>{addr.line1}</Text>
                           </Pressable>
                           <Pressable
-                            onPress={() =>
-                              removeAddress(addr.id).catch((e) =>
-                                setAddrError(
-                                  e instanceof Error
-                                    ? e.message
-                                    : "Cannot delete address",
-                                ),
-                              )
-                            }
+                            onPress={() => handleRemoveAddress(addr.id)}
+                            disabled={busy}
                           >
-                            <Text style={styles.clearText}>Delete</Text>
+                            <Text style={[styles.clearText, busy && { opacity: 0.5 }]}>Delete</Text>
                           </Pressable>
                         </View>
                       </View>
                     ))}
                   </View>
                 )}
+                {addrError && <Text style={styles.errText}>{addrError}</Text>}
 
                 <Text style={[styles.cardTitle, { marginTop: 8 }]}>
                   Payment method

@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
-import { and, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { cors } from "hono/cors";
@@ -20,6 +20,8 @@ import {
   adminProductInputSchema,
   adminProductPatchSchema,
   adminRiderInputSchema,
+  adminRiderCreateSchema,
+  riderLoginSchema,
   adminServiceAreaInputSchema,
   calculateBill,
   cartItemInputSchema,
@@ -62,6 +64,7 @@ import {
   purchaseOrders,
   purchaseOrderItems,
   notifications,
+  notificationReads,
   orderItems,
   orders,
   otpChallenges,
@@ -274,6 +277,22 @@ async function pushNotification(input: {
     type: input.type ?? "order",
     orderId: input.orderId ?? null,
   });
+}
+
+async function pushNotificationSafely(input: {
+  userId: string | null;
+  title: string;
+  body: string;
+  type?: string;
+  orderId?: string | null;
+}) {
+  try {
+    await pushNotification(input);
+  } catch (error) {
+    // The primary order/request/message write is already committed. A failed
+    // notification must not turn that successful action into a misleading 500.
+    console.error("[notifications] Best-effort delivery failed:", error);
+  }
 }
 
 function toAddress(row: typeof addresses.$inferSelect): Address {
@@ -1525,7 +1544,7 @@ app.post("/orders", async (c) => {
     return order.id;
   });
 
-  await pushNotification({
+  await pushNotificationSafely({
     userId: user.id,
     title: "Order Confirmed 🎉",
     body: `Order #${orderId.slice(0, 8)} is confirmed and arriving in ${area.etaMinutes} mins.`,
@@ -1712,56 +1731,53 @@ app.post("/orders/:id/cancel", async (c) => {
 app.get("/notifications", async (c) => {
   const user = c.get("user");
   const rows = user
-    ? await db
-        .select()
-        .from(notifications)
-        .where(
-          or(
-            eq(notifications.userId, user.id),
-            isNull(notifications.userId),
-          ),
-        )
-        .orderBy(desc(notifications.createdAt))
-        .limit(30)
-    : await db
-        .select()
-        .from(notifications)
+    ? await db.select().from(notifications)
+        .where(or(eq(notifications.userId, user.id), isNull(notifications.userId)))
+        .orderBy(desc(notifications.createdAt)).limit(30)
+    : await db.select().from(notifications)
         .where(isNull(notifications.userId))
-        .orderBy(desc(notifications.createdAt))
-        .limit(15);
+        .orderBy(desc(notifications.createdAt)).limit(15);
 
-  const items = rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    body: r.body,
-    type: r.type,
-    orderId: r.orderId,
-    isRead: r.isRead,
-    createdAt: r.createdAt.toISOString(),
+  const globalIds = rows.filter((row) => row.userId === null).map((row) => row.id);
+  const readGlobalIds = user && globalIds.length
+    ? new Set((await db.select({ notificationId: notificationReads.notificationId })
+        .from(notificationReads)
+        .where(and(eq(notificationReads.userId, user.id), inArray(notificationReads.notificationId, globalIds))))
+        .map((row) => row.notificationId))
+    : new Set<string>();
+
+  const items = rows.map((row) => ({
+    id: row.id, title: row.title, body: row.body, type: row.type,
+    orderId: row.orderId,
+    isRead: row.userId === null ? readGlobalIds.has(row.id) : row.isRead,
+    createdAt: row.createdAt.toISOString(),
   }));
-  return c.json({
-    notifications: items,
-    unreadCount: items.filter((n) => !n.isRead).length,
-  });
+  return c.json({ notifications: items, unreadCount: items.filter((item) => !item.isRead).length });
 });
 
 app.post("/notifications/:id/read", async (c) => {
-  await db
-    .update(notifications)
-    .set({ isRead: true })
-    .where(eq(notifications.id, c.req.param("id")));
+  const user = requireUser(c.get("user"));
+  const notificationId = c.req.param("id");
+  const [row] = await db.select({ id: notifications.id, userId: notifications.userId })
+    .from(notifications)
+    .where(and(eq(notifications.id, notificationId), or(eq(notifications.userId, user.id), isNull(notifications.userId))))
+    .limit(1);
+  if (!row) return c.json({ error: "Notification not found" }, 404);
+  if (row.userId === null) {
+    await db.insert(notificationReads).values({ userId: user.id, notificationId: row.id }).onConflictDoNothing();
+  } else {
+    await db.update(notifications).set({ isRead: true })
+      .where(and(eq(notifications.id, row.id), eq(notifications.userId, user.id)));
+  }
   return c.json({ ok: true });
 });
 
 app.post("/notifications/read-all", async (c) => {
-  const user = c.get("user");
-  if (user) {
-    await db
-      .update(notifications)
-      .set({ isRead: true })
-      .where(
-        or(eq(notifications.userId, user.id), isNull(notifications.userId)),
-      );
+  const user = requireUser(c.get("user"));
+  await db.update(notifications).set({ isRead: true }).where(eq(notifications.userId, user.id));
+  const globalRows = await db.select({ id: notifications.id }).from(notifications).where(isNull(notifications.userId));
+  if (globalRows.length) {
+    await db.insert(notificationReads).values(globalRows.map((row) => ({ userId: user.id, notificationId: row.id }))).onConflictDoNothing();
   }
   return c.json({ ok: true });
 });
@@ -2473,7 +2489,7 @@ app.get("/admin/overview", async (c) => {
 app.post("/admin/notifications", async (c) => {
   await requireAdmin(c);
   const body = adminBroadcastSchema.parse(await c.req.json());
-  await pushNotification({
+  await pushNotificationSafely({
     userId: body.userId ?? null,
     title: body.title,
     body: body.body,
@@ -2912,62 +2928,16 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   return session;
 }
 
-app.post("/rider/auth/request-otp", async (c) => {
+app.post("/rider/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`rider-otp-req:${ip}`, 5, 60_000);
-  const payload = await c.req.json().catch(() => ({})) as { phone?: string };
-  const phone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
-  checkRateLimit(`rider-otp-phone:${phone}`, 3, 15 * 60_000);
-  if (!/^[6-9]\d{9}$/.test(phone)) return c.json({ error: "Enter a valid 10-digit Indian mobile number" }, 400);
-  const riderRows = await db.select().from(riders);
-  const rider = riderRows.find((candidate) => normalizeIndianPhone(candidate.phone) === phone);
-  if (!rider || !rider.isActive) return c.json({ error: "No active rider account found for this number" }, 404);
-  const code = randomOtp();
-  await db.insert(riderAuthChallenges).values({
-    riderId: rider.id, codeHash: hashValue(code), expiresAt: new Date(Date.now() + 5 * 60_000),
-  });
-  const dispatch = await dispatchOtp(phone, code);
-  if (!dispatch.delivered && process.env.NODE_ENV === "production") {
-    return c.json({ error: "WhatsApp OTP delivery failed. Contact your OMINO administrator." }, 503);
-  }
-  const response: { ok: boolean; channel: string; devOtp?: string } = { ok: true, channel: dispatch.channel };
-  if (process.env.NODE_ENV !== "production") response.devOtp = code;
-  return c.json(response);
-});
-
-app.post("/rider/auth/verify-otp", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`rider-otp-ver:${ip}`, 8, 60_000);
-  const payload = await c.req.json().catch(() => ({})) as { phone?: string; code?: string };
-  const requestedPhone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
-  checkRateLimit(`rider-otp-ver-phone:${requestedPhone}`, 5, 5 * 60_000);
-  const phone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
-  const code = typeof payload.code === "string" ? payload.code.trim() : "";
-  if (!/^[6-9]\d{9}$/.test(phone) || !/^\d{6}$/.test(code)) {
-    return c.json({ error: "Enter a valid phone number and 6-digit OTP" }, 400);
-  }
-  const riderRows = await db.select().from(riders).where(eq(riders.isActive, true));
-  const rider = riderRows.find((candidate) => normalizeIndianPhone(candidate.phone) === phone);
-  if (!rider) return c.json({ error: "Rider account is inactive or unavailable" }, 401);
-  const [challenge] = await db.select().from(riderAuthChallenges)
-    .where(and(eq(riderAuthChallenges.riderId, rider.id), eq(riderAuthChallenges.codeHash, hashValue(code)), isNull(riderAuthChallenges.consumedAt)))
-    .orderBy(desc(riderAuthChallenges.createdAt)).limit(1);
-  if (!challenge || challenge.expiresAt.getTime() <= Date.now()) {
-    return c.json({ error: "Invalid or expired OTP" }, 401);
-  }
+  checkRateLimit(`rider-login:${ip}`, 10, 60_000);
+  const body = riderLoginSchema.parse(await c.req.json().catch(() => ({})));
+  const [rider] = await db.select().from(riders).where(eq(riders.email, body.email)).limit(1);
+  if (!rider || !rider.isActive || !rider.passwordHash || !(await verifyPassword(body.password, rider.passwordHash))) return c.json({ error: "Invalid email or password" }, 401);
   const token = randomToken();
-  await db.transaction(async (tx) => {
-    const consumed = await tx.update(riderAuthChallenges).set({ consumedAt: new Date() })
-      .where(and(eq(riderAuthChallenges.id, challenge.id), isNull(riderAuthChallenges.consumedAt)))
-      .returning({ id: riderAuthChallenges.id });
-    if (!consumed.length) throw Object.assign(new Error("OTP has already been used"), { status: 409 });
-    await tx.insert(riderSessions).values({
-      riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000),
-    });
-  });
-  return c.json({ token, rider: { id: rider.id, name: rider.name, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode } });
+  await db.insert(riderSessions).values({ riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000) });
+  return c.json({ token, rider: { id: rider.id, name: rider.name, email: rider.email, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode } });
 });
-
 app.post("/rider/auth/logout", async (c) => {
   const auth = c.req.header("authorization");
   const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -3025,7 +2995,12 @@ app.patch("/rider/orders/:id/status", async (c) => {
     .where(and(
       eq(orders.id, row.id),
       eq(orders.assignedRiderId, rider.id),
-      eq(orders.statusOverride, currentStatus),
+      // Compare against the stored snapshot, not the age-derived display status.
+      // A null override is valid when statusFromAge computed "packing".
+      ...(row.statusOverride === null
+        ? [isNull(orders.statusOverride)]
+        : [eq(orders.statusOverride, row.statusOverride)]),
+      isNull(orders.cancelledAt),
       ...(body.status === "delivered" && row.paymentMethod === "cod" ? [isNull(orders.codCollectedAt)] : []),
     ))
     .returning({ id: orders.id });
@@ -3037,7 +3012,7 @@ app.patch("/rider/orders/:id/status", async (c) => {
     delivered: "Order Delivered",
   };
   if (titleMap[body.status]) {
-    await pushNotification({
+    await pushNotificationSafely({
       userId: row.userId,
       title: titleMap[body.status],
       body: `Order #${row.id.slice(0, 8)} status updated to ${body.status.replaceAll("_", " ")}.`,
@@ -3194,7 +3169,7 @@ app.post("/admin/claims/:id/resolve", async (c) => {
     return row;
   });
 
-  await pushNotification({
+  await pushNotificationSafely({
     userId: existing.userId,
     title:
       status === "approved"
@@ -3372,7 +3347,7 @@ app.post("/requests", async (c) => {
     .returning();
 
   if (user) {
-    await pushNotification({
+    await pushNotificationSafely({
       userId: user.id,
       title: `Broadcast to ${nearbyRiders.length} Nearby Riders`,
       body: `Your request "${body.description.slice(0, 50)}" was sent to nearby OMINO delivery partners.`,
@@ -3411,7 +3386,7 @@ app.patch("/rider/requests/:id/accept", async (c) => {
     .returning();
   if (!updated) return c.json({ error: "Request is no longer available" }, 409);
   if (updated.userId) {
-    await pushNotification({
+    await pushNotificationSafely({
       userId: updated.userId,
       title: "Rider Accepted Your Request",
       body: `${rider.name} is on the way to fulfill your custom request.`,
@@ -3502,7 +3477,7 @@ app.post("/rider/requests/:id/messages", async (c) => {
   const [created] = await db.insert(customRequestMessages).values({
     requestId, senderRole: "rider", senderId: rider.id, message,
   }).returning();
-  if (request.userId) await pushNotification({
+  if (request.userId) await pushNotificationSafely({
     userId: request.userId, title: "New message from your rider",
     body: message.slice(0, 120), type: "order",
   });
@@ -3515,9 +3490,16 @@ app.patch("/rider/requests/:id/complete", async (c) => {
   const [updated] = await db.update(customRequests).set({ status: "completed" })
     .where(and(eq(customRequests.id, id), eq(customRequests.status, "accepted"), eq(customRequests.assignedRiderPhone, rider.phone)))
     .returning();
-  if (!updated) return c.json({ error: "Assigned request not found or already completed" }, 404);
+  if (!updated) {
+    const [existing] = await db.select({ id: customRequests.id, status: customRequests.status })
+      .from(customRequests)
+      .where(and(eq(customRequests.id, id), eq(customRequests.assignedRiderPhone, rider.phone)))
+      .limit(1);
+    if (!existing) return c.json({ error: "Assigned request not found" }, 404);
+    return c.json({ error: "Request is no longer active or was already completed" }, 409);
+  }
   if (updated.userId) {
-    await pushNotification({
+    await pushNotificationSafely({
       userId: updated.userId,
       title: "Custom Request Completed",
       body: `Your custom request has been delivered by ${updated.assignedRiderName ?? rider.name}.`,
@@ -3546,31 +3528,10 @@ app.get("/admin/riders", async (c) => {
 
 app.post("/admin/riders", async (c) => {
   await requireAdmin(c);
-  const body = adminRiderInputSchema.parse(await c.req.json());
-  const [created] = await db
-    .insert(riders)
-    .values({
-      name: body.name,
-      phone: body.phone,
-      vehicle: body.vehicle,
-      pincode: body.pincode,
-      isActive: true,
-    })
-    .returning();
-  return c.json({
-    rider: {
-      id: created.id,
-      name: created.name,
-      phone: created.phone,
-      vehicle: created.vehicle,
-      pincode: created.pincode,
-      rating: created.rating,
-      isActive: created.isActive,
-      createdAt: created.createdAt.toISOString(),
-    },
-  });
+  const body = adminRiderCreateSchema.parse(await c.req.json());
+  const [created] = await db.insert(riders).values({ name: body.name, phone: body.phone, email: body.email, passwordHash: await hashPassword(body.password), vehicle: body.vehicle, pincode: body.pincode, isActive: true }).returning();
+  return c.json({ rider: { id: created.id, name: created.name, phone: created.phone, email: created.email, vehicle: created.vehicle, pincode: created.pincode, rating: created.rating, isActive: created.isActive, createdAt: created.createdAt.toISOString() } });
 });
-
 app.post("/admin/riders/bulk", async (c) => {
   await requireAdmin(c);
   const body = adminBulkRidersSchema.parse(await c.req.json());
