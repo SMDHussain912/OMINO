@@ -20,6 +20,8 @@ import {
   adminProductInputSchema,
   adminProductPatchSchema,
   adminRiderInputSchema,
+  adminRiderCreateSchema,
+  riderLoginSchema,
   adminServiceAreaInputSchema,
   calculateBill,
   cartItemInputSchema,
@@ -2926,62 +2928,16 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   return session;
 }
 
-app.post("/rider/auth/request-otp", async (c) => {
+app.post("/rider/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`rider-otp-req:${ip}`, 5, 60_000);
-  const payload = await c.req.json().catch(() => ({})) as { phone?: string };
-  const phone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
-  checkRateLimit(`rider-otp-phone:${phone}`, 3, 15 * 60_000);
-  if (!/^[6-9]\d{9}$/.test(phone)) return c.json({ error: "Enter a valid 10-digit Indian mobile number" }, 400);
-  const riderRows = await db.select().from(riders);
-  const rider = riderRows.find((candidate) => normalizeIndianPhone(candidate.phone) === phone);
-  if (!rider || !rider.isActive) return c.json({ error: "No active rider account found for this number" }, 404);
-  const code = randomOtp();
-  await db.insert(riderAuthChallenges).values({
-    riderId: rider.id, codeHash: hashValue(code), expiresAt: new Date(Date.now() + 5 * 60_000),
-  });
-  const dispatch = await dispatchOtp(phone, code);
-  if (!dispatch.delivered && process.env.NODE_ENV === "production") {
-    return c.json({ error: "WhatsApp OTP delivery failed. Contact your OMINO administrator." }, 503);
-  }
-  const response: { ok: boolean; channel: string; devOtp?: string } = { ok: true, channel: dispatch.channel };
-  if (process.env.NODE_ENV !== "production") response.devOtp = code;
-  return c.json(response);
-});
-
-app.post("/rider/auth/verify-otp", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  checkRateLimit(`rider-otp-ver:${ip}`, 8, 60_000);
-  const payload = await c.req.json().catch(() => ({})) as { phone?: string; code?: string };
-  const requestedPhone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
-  checkRateLimit(`rider-otp-ver-phone:${requestedPhone}`, 5, 5 * 60_000);
-  const phone = typeof payload.phone === "string" ? normalizeIndianPhone(payload.phone) : "";
-  const code = typeof payload.code === "string" ? payload.code.trim() : "";
-  if (!/^[6-9]\d{9}$/.test(phone) || !/^\d{6}$/.test(code)) {
-    return c.json({ error: "Enter a valid phone number and 6-digit OTP" }, 400);
-  }
-  const riderRows = await db.select().from(riders).where(eq(riders.isActive, true));
-  const rider = riderRows.find((candidate) => normalizeIndianPhone(candidate.phone) === phone);
-  if (!rider) return c.json({ error: "Rider account is inactive or unavailable" }, 401);
-  const [challenge] = await db.select().from(riderAuthChallenges)
-    .where(and(eq(riderAuthChallenges.riderId, rider.id), eq(riderAuthChallenges.codeHash, hashValue(code)), isNull(riderAuthChallenges.consumedAt)))
-    .orderBy(desc(riderAuthChallenges.createdAt)).limit(1);
-  if (!challenge || challenge.expiresAt.getTime() <= Date.now()) {
-    return c.json({ error: "Invalid or expired OTP" }, 401);
-  }
+  checkRateLimit(`rider-login:${ip}`, 10, 60_000);
+  const body = riderLoginSchema.parse(await c.req.json().catch(() => ({})));
+  const [rider] = await db.select().from(riders).where(eq(riders.email, body.email)).limit(1);
+  if (!rider || !rider.isActive || !rider.passwordHash || !(await verifyPassword(body.password, rider.passwordHash))) return c.json({ error: "Invalid email or password" }, 401);
   const token = randomToken();
-  await db.transaction(async (tx) => {
-    const consumed = await tx.update(riderAuthChallenges).set({ consumedAt: new Date() })
-      .where(and(eq(riderAuthChallenges.id, challenge.id), isNull(riderAuthChallenges.consumedAt)))
-      .returning({ id: riderAuthChallenges.id });
-    if (!consumed.length) throw Object.assign(new Error("OTP has already been used"), { status: 409 });
-    await tx.insert(riderSessions).values({
-      riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000),
-    });
-  });
-  return c.json({ token, rider: { id: rider.id, name: rider.name, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode } });
+  await db.insert(riderSessions).values({ riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000) });
+  return c.json({ token, rider: { id: rider.id, name: rider.name, email: rider.email, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode } });
 });
-
 app.post("/rider/auth/logout", async (c) => {
   const auth = c.req.header("authorization");
   const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -3572,31 +3528,10 @@ app.get("/admin/riders", async (c) => {
 
 app.post("/admin/riders", async (c) => {
   await requireAdmin(c);
-  const body = adminRiderInputSchema.parse(await c.req.json());
-  const [created] = await db
-    .insert(riders)
-    .values({
-      name: body.name,
-      phone: body.phone,
-      vehicle: body.vehicle,
-      pincode: body.pincode,
-      isActive: true,
-    })
-    .returning();
-  return c.json({
-    rider: {
-      id: created.id,
-      name: created.name,
-      phone: created.phone,
-      vehicle: created.vehicle,
-      pincode: created.pincode,
-      rating: created.rating,
-      isActive: created.isActive,
-      createdAt: created.createdAt.toISOString(),
-    },
-  });
+  const body = adminRiderCreateSchema.parse(await c.req.json());
+  const [created] = await db.insert(riders).values({ name: body.name, phone: body.phone, email: body.email, passwordHash: await hashPassword(body.password), vehicle: body.vehicle, pincode: body.pincode, isActive: true }).returning();
+  return c.json({ rider: { id: created.id, name: created.name, phone: created.phone, email: created.email, vehicle: created.vehicle, pincode: created.pincode, rating: created.rating, isActive: created.isActive, createdAt: created.createdAt.toISOString() } });
 });
-
 app.post("/admin/riders/bulk", async (c) => {
   await requireAdmin(c);
   const body = adminBulkRidersSchema.parse(await c.req.json());
