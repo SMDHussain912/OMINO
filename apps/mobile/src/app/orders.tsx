@@ -536,7 +536,8 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     fontSize: 15,
   },
-  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#d4d4d8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13, minHeight: 48, justifyContent: "center" }, visibilityText: { color: "#0C831F", fontWeight: "800", fontSize: 12 },\n  btn: {
+  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#d4d4d8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13, minHeight: 48, justifyContent: "center" }, visibilityText: { color: "#0C831F", fontWeight: "800", fontSize: 12 },
+  btn: {
     width: "100%",
     minHeight: 48,
     backgroundColor: "#0C831F",
