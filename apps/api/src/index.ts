@@ -277,6 +277,22 @@ async function pushNotification(input: {
   });
 }
 
+async function pushNotificationSafely(input: {
+  userId: string | null;
+  title: string;
+  body: string;
+  type?: string;
+  orderId?: string | null;
+}) {
+  try {
+    await pushNotification(input);
+  } catch (error) {
+    // The primary order/request/message write is already committed. A failed
+    // notification must not turn that successful action into a misleading 500.
+    console.error("[notifications] Best-effort delivery failed:", error);
+  }
+}
+
 function toAddress(row: typeof addresses.$inferSelect): Address {
   return {
     id: row.id,
@@ -1526,7 +1542,7 @@ app.post("/orders", async (c) => {
     return order.id;
   });
 
-  await pushNotification({
+  await pushNotificationSafely({
     userId: user.id,
     title: "Order Confirmed 🎉",
     body: `Order #${orderId.slice(0, 8)} is confirmed and arriving in ${area.etaMinutes} mins.`,
@@ -2471,7 +2487,7 @@ app.get("/admin/overview", async (c) => {
 app.post("/admin/notifications", async (c) => {
   await requireAdmin(c);
   const body = adminBroadcastSchema.parse(await c.req.json());
-  await pushNotification({
+  await pushNotificationSafely({
     userId: body.userId ?? null,
     title: body.title,
     body: body.body,
@@ -3035,7 +3051,7 @@ app.patch("/rider/orders/:id/status", async (c) => {
     delivered: "Order Delivered",
   };
   if (titleMap[body.status]) {
-    await pushNotification({
+    await pushNotificationSafely({
       userId: row.userId,
       title: titleMap[body.status],
       body: `Order #${row.id.slice(0, 8)} status updated to ${body.status.replaceAll("_", " ")}.`,
@@ -3192,7 +3208,7 @@ app.post("/admin/claims/:id/resolve", async (c) => {
     return row;
   });
 
-  await pushNotification({
+  await pushNotificationSafely({
     userId: existing.userId,
     title:
       status === "approved"
@@ -3370,7 +3386,7 @@ app.post("/requests", async (c) => {
     .returning();
 
   if (user) {
-    await pushNotification({
+    await pushNotificationSafely({
       userId: user.id,
       title: `Broadcast to ${nearbyRiders.length} Nearby Riders`,
       body: `Your request "${body.description.slice(0, 50)}" was sent to nearby OMINO delivery partners.`,
@@ -3409,7 +3425,7 @@ app.patch("/rider/requests/:id/accept", async (c) => {
     .returning();
   if (!updated) return c.json({ error: "Request is no longer available" }, 409);
   if (updated.userId) {
-    await pushNotification({
+    await pushNotificationSafely({
       userId: updated.userId,
       title: "Rider Accepted Your Request",
       body: `${rider.name} is on the way to fulfill your custom request.`,
@@ -3500,7 +3516,7 @@ app.post("/rider/requests/:id/messages", async (c) => {
   const [created] = await db.insert(customRequestMessages).values({
     requestId, senderRole: "rider", senderId: rider.id, message,
   }).returning();
-  if (request.userId) await pushNotification({
+  if (request.userId) await pushNotificationSafely({
     userId: request.userId, title: "New message from your rider",
     body: message.slice(0, 120), type: "order",
   });
@@ -3513,9 +3529,16 @@ app.patch("/rider/requests/:id/complete", async (c) => {
   const [updated] = await db.update(customRequests).set({ status: "completed" })
     .where(and(eq(customRequests.id, id), eq(customRequests.status, "accepted"), eq(customRequests.assignedRiderPhone, rider.phone)))
     .returning();
-  if (!updated) return c.json({ error: "Assigned request not found or already completed" }, 404);
+  if (!updated) {
+    const [existing] = await db.select({ id: customRequests.id, status: customRequests.status })
+      .from(customRequests)
+      .where(and(eq(customRequests.id, id), eq(customRequests.assignedRiderPhone, rider.phone)))
+      .limit(1);
+    if (!existing) return c.json({ error: "Assigned request not found" }, 404);
+    return c.json({ error: "Request is no longer active or was already completed" }, 409);
+  }
   if (updated.userId) {
-    await pushNotification({
+    await pushNotificationSafely({
       userId: updated.userId,
       title: "Custom Request Completed",
       body: `Your custom request has been delivered by ${updated.assignedRiderName ?? rider.name}.`,
