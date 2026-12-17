@@ -226,16 +226,21 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadAuthedData = useCallback(async () => {
+    const token = storage.getToken();
+    if (!token) return;
     try {
       const [meRes, addrRes, ordRes] = await Promise.all([
         api.me(),
         api.addresses(),
         api.orders(),
       ]);
+      // A logout or account switch may happen while these requests are in flight.
+      if (storage.getToken() !== token) return;
       setUser(meRes.user);
       setAddresses(addrRes.addresses);
       setOrders(ordRes.orders);
     } catch {
+      if (storage.getToken() !== token) return;
       storage.setToken(null);
       setUser(null);
       setAddresses([]);
@@ -494,13 +499,18 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshOrders = useCallback(async () => {
-    if (!storage.getToken()) return;
+    const token = storage.getToken();
+    if (!token) return;
     const res = await api.orders();
+    if (storage.getToken() !== token) return;
     setOrders(res.orders);
   }, []);
 
   const refreshOrder = useCallback(async (id: string) => {
+    const token = storage.getToken();
+    if (!token) throw new Error("Login required");
     const res = await api.order(id);
+    if (storage.getToken() !== token) throw new Error("Session changed; refresh the page");
     setOrders((prev) =>
       prev.map((o) => (o.id === res.order.id ? res.order : o)),
     );
