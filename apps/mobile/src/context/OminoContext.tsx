@@ -99,6 +99,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const notificationsRefreshInFlight = React.useRef(false);
   const notificationsSessionVersion = React.useRef(0);
+  const ordersRefreshInFlight = React.useRef(false);
 
   const toggleFavorite = useCallback((productId: string) => {
     const next = favorites.includes(productId)
@@ -430,14 +431,16 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     async (input: PlaceOrderInput) => {
       const res = await api.placeOrder(input);
       setOrders((prev) => [res.order, ...prev]);
-      const [emptyCart, homeRes, meRes] = await Promise.all([
+      // The order is already committed by the API. Follow-up refreshes are
+      // best-effort and must never make a successful checkout look like a failure.
+      const [cartResult, homeResult, userResult] = await Promise.allSettled([
         api.getCart(),
         api.home(),
-        api.me().catch(() => null),
+        api.me(),
       ]);
-      syncCart(emptyCart.cart);
-      setHome(homeRes);
-      if (meRes) setUser(meRes.user);
+      if (cartResult.status === "fulfilled") syncCart(cartResult.value.cart);
+      if (homeResult.status === "fulfilled") setHome(homeResult.value);
+      if (userResult.status === "fulfilled") setUser(userResult.value.user);
       return res.order;
     },
     [syncCart],
@@ -494,10 +497,19 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshOrders = useCallback(async () => {
-    await mobileStorage.initialize();
-    if (!mobileStorage.getToken()) return;
-    const res = await api.orders();
-    setOrders(res.orders);
+    if (ordersRefreshInFlight.current) return;
+    ordersRefreshInFlight.current = true;
+    try {
+      await mobileStorage.initialize();
+      const token = mobileStorage.getToken();
+      if (!token) return;
+      const res = await api.orders();
+      // Ignore a response that belongs to a session which has since logged out
+      // or switched accounts.
+      if (token === mobileStorage.getToken()) setOrders(res.orders);
+    } finally {
+      ordersRefreshInFlight.current = false;
+    }
   }, []);
 
   const refreshOrder = useCallback(async (id: string) => {
