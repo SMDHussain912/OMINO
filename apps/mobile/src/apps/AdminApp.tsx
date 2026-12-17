@@ -90,8 +90,15 @@ export default function AdminApp() {
 
   const loadOverview = useCallback(async (auth: string) => {
     const response = await fetch(`${API_URL}/admin/overview`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Unable to load admin dashboard");
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401) {
+        await mobileStorage.setToken(null);
+        setToken(current => current === auth ? null : current);
+        setOverview(null);
+      }
+      throw new Error(data.error ?? "Unable to load admin dashboard");
+    }
     setOverview(data as Overview);
   }, []);
   useEffect(() => {
@@ -100,9 +107,26 @@ export default function AdminApp() {
       try {
         await mobileStorage.initialize();
         const saved = mobileStorage.getToken();
-        if (saved) { try { await loadOverview(saved); if (active) setToken(saved); } catch { await mobileStorage.setToken(null); } }
-      } catch (e) { if (active) setError(e instanceof Error ? e.message : "Unable to restore secure session"); }
-      finally { if (active) setAuthReady(true); }
+        if (saved) {
+          const response = await fetch(`${API_URL}/admin/auth/me`, { headers: { Authorization: `Bearer ${saved}` } });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            if (response.status === 401) await mobileStorage.setToken(null);
+            else if (active) setError(data.error ?? "Unable to verify the saved admin session. Check your connection and retry.");
+          } else {
+            if (active) setToken(saved);
+            try {
+              await loadOverview(saved);
+            } catch (e) {
+              if (active) setError(e instanceof Error ? e.message : "Unable to load admin dashboard");
+            }
+          }
+        }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Unable to restore secure session");
+      } finally {
+        if (active) setAuthReady(true);
+      }
     })();
     return () => { active = false; };
   }, [loadOverview]);
