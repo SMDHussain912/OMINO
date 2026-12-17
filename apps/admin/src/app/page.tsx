@@ -132,6 +132,7 @@ const ORDER_STATUSES: OrderStatus[] = [
 export default function AdminPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -1012,14 +1013,7 @@ export default function AdminPage() {
               placeholder="admin@omino.app"
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#6554D9] focus:outline-none"
             />
-            <input
-              required
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#6554D9] focus:outline-none"
-            />
+            <div className="flex gap-2"><input required type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="current-password" className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-[#14181F] focus:border-[#6554D9] focus:outline-none" /><button type="button" onClick={() => setShowPassword(v => !v)} className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold text-[#6554D9]">{showPassword ? "Hide" : "Show"}</button></div>
             {authError && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
                 {authError}
