@@ -104,14 +104,14 @@ export default function RiderApp() {
     return () => clearInterval(timer);
   }, [token, online, refreshWorkspace]);
 
+  const chatRequestIsActive = requests.some(item => item.id === chatRequestId && item.status === "accepted");
   useEffect(() => {
     if (!token || !chatRequestId) {
       setChatMessages([]);
       setChatDraft("");
       return;
     }
-    const request = requests.find(item => item.id === chatRequestId && item.status === "accepted");
-    if (!request) {
+    if (!chatRequestIsActive) {
       setChatRequestId(null);
       setChatMessages([]);
       return;
@@ -150,7 +150,7 @@ export default function RiderApp() {
       clearInterval(timer);
       if (chatPollInFlightRef.current === chatRequestId) chatPollInFlightRef.current = null;
     };
-  }, [token, chatRequestId, requests]);
+  }, [token, chatRequestId, chatRequestIsActive]);
 
   async function sendChatMessage() {
     const message = chatDraft.trim();
