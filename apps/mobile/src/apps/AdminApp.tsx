@@ -31,6 +31,15 @@ type InventoryAnalytics = {
   topRestocked: Array<{ name: string; quantity: number }>;
 };
 type AdminClaim = { id: string; orderId: string; userId: string; reason: string; amountPaise: number; status: "open" | "approved" | "rejected"; createdAt: string; };
+type RefundLedgerRow = {
+  id: string; orderId: string | null; gatewayOrderId: string; gatewayPaymentId: string | null;
+  amountPaise: number; currency: string; purpose: string; paymentStatus: string;
+  walletCreditedAt: string | null; gatewayRefundId: string | null; gatewayRefundStatus: string | null;
+  gatewayRefundAmountPaise: number | null; gatewayRefundUpdatedAt: string | null;
+  refundReason?: string | null; refundAdminName?: string | null; refundAuditStatus?: string | null;
+  refundAuditCreatedAt?: string | null; customerPhone: string; customerName: string | null;
+};
+
 type Overview = {
   claims: AdminClaim[];
   banners: AdminBanner[];
@@ -48,7 +57,7 @@ type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string
 type ProcurementData = { suppliers: AdminSupplier[]; purchaseOrders: AdminPurchaseOrder[] };
 type ForecastProduct = { productId: string; name: string; stock: number; soldLast30Days: number; averageDailySales: number; daysRemaining: number | null; recommendedReorder: number; status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy" };
 type InventoryForecast = { lookbackDays: number; targetCoverDays: number; generatedAt: string; products: ForecastProduct[]; summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number } };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons";
+type AdminTab = "overview" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons" | "refunds";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -87,6 +96,10 @@ export default function AdminApp() {
   const [inventoryAnalytics, setInventoryAnalytics] = useState<InventoryAnalytics | null>(null);
   const [inventoryHistory, setInventoryHistory] = useState<InventoryMovement[]>([]);
   const [inventoryHistorySearch, setInventoryHistorySearch] = useState("");
+  const [refunds, setRefunds] = useState<RefundLedgerRow[]>([]);
+  const [refundSearch, setRefundSearch] = useState("");
+  const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
+  const [refundBusyId, setRefundBusyId] = useState<string | null>(null);
   const [forecastFilter, setForecastFilter] = useState("all");
   const [areaPincode, setAreaPincode] = useState("");
   const [areaCity, setAreaCity] = useState("Bengaluru");
@@ -211,6 +224,13 @@ export default function AdminApp() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load orders");
     setAdminOrders((data.orders ?? []) as AdminOrder[]);
+  }, []);
+
+  const loadRefunds = useCallback(async (auth: string) => {
+    const response = await fetch(`${API_URL}/admin/payments/refunds`, { headers: { Authorization: `Bearer ${auth}` } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error ?? "Unable to load refund ledger");
+    setRefunds((data.refunds ?? []) as RefundLedgerRow[]);
   }, []);
 
   const loadInventoryHistory = useCallback(async (auth: string) => {
@@ -508,6 +528,43 @@ export default function AdminApp() {
     ]);
   }
 
+  async function issueRefund(row: RefundLedgerRow) {
+    if (!token) return;
+    const reason = (refundReasons[row.id] ?? "").trim();
+    if (reason.length < 5) { setError("Enter a refund reason with at least 5 characters."); return; }
+    Alert.alert("Issue full refund?", `Send a full refund of ${money(row.amountPaise)} for ${row.orderId ? "order #" + row.orderId.slice(0, 8) : "this payment"} to ${row.customerName || row.customerPhone}? This sends a real refund request to Razorpay.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Issue full refund", style: "destructive", onPress: () => { void (async () => {
+        setRefundBusyId(row.id); setError("");
+        try {
+          const response = await fetch(API_URL + "/admin/payments/intents/" + encodeURIComponent(row.id) + "/refund", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+            body: JSON.stringify({ reason }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Refund request failed");
+          await loadRefunds(token);
+        } catch (e) { setError(e instanceof Error ? e.message : "Refund request failed"); await loadRefunds(token).catch(() => undefined); }
+        finally { setRefundBusyId(null); }
+      })(); } },
+    ]);
+  }
+
+  async function reconcileRefund(row: RefundLedgerRow) {
+    if (!token || !row.gatewayRefundId) return;
+    setRefundBusyId(row.gatewayRefundId); setError("");
+    try {
+      const response = await fetch(API_URL + "/admin/payments/refunds/" + encodeURIComponent(row.gatewayRefundId) + "/reconcile", {
+        method: "POST", headers: { Authorization: "Bearer " + token },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Refund reconciliation failed");
+      await loadRefunds(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Refund reconciliation failed"); }
+    finally { setRefundBusyId(null); }
+  }
+
   async function signIn() {
     setBusy(true); setError("");
     try {
@@ -533,6 +590,7 @@ export default function AdminApp() {
       else if (activeTab === "procurement") await loadProcurement(token);
       else if (activeTab === "forecast") await loadInventoryForecast(token);
       else if (activeTab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token), loadInventoryHistory(token)]);
+      else if (activeTab === "refunds") await loadRefunds(token);
       else await loadOverview(token);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Refresh failed"); }
@@ -546,6 +604,7 @@ export default function AdminApp() {
     try {
       if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
       else if (tab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token), loadInventoryHistory(token)]);
+      else if (tab === "refunds") await loadRefunds(token);
       else if (tab === "riders") await loadRiders(token);
       else if (tab === "procurement") await loadProcurement(token);
       else if (tab === "forecast") await loadInventoryForecast(token);
@@ -698,6 +757,7 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("forecast")} style={[styles.tab, activeTab === "forecast" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "forecast" && styles.tabTextActive]}>Stock Forecast</Text></Pressable>
               <Pressable onPress={() => openTab("areas")} style={[styles.tab, activeTab === "areas" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "areas" && styles.tabTextActive]}>Service Areas</Text></Pressable>
               <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
+              <Pressable onPress={() => openTab("refunds")} style={[styles.tab, activeTab === "refunds" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "refunds" && styles.tabTextActive]}>Refunds</Text></Pressable>
             </ScrollView>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
@@ -1036,6 +1096,40 @@ export default function AdminApp() {
                   </View>
                 ))}
                 {!overview?.claims?.length && !busy && <Text style={styles.muted}>No support claims have been submitted.</Text>}
+              </>
+            ) : activeTab === "refunds" ? (
+              <>
+                <Text style={styles.sectionHint}>Payment and refund ledger. Wallet credits are separate from Razorpay refunds. Issuing a refund sends a real full-refund request and always requires confirmation.</Text>
+                <TextInput value={refundSearch} onChangeText={setRefundSearch} placeholder="Search order, payment, refund or customer" placeholderTextColor="#8b95a5" style={styles.input} />
+                <View style={styles.toolbar}><Text style={styles.heading}>Payment records · {refunds.length}</Text><Pressable onPress={() => { if (token) void loadRefunds(token).catch(e => setError(e instanceof Error ? e.message : "Refund ledger refresh failed")); }}><Text style={styles.link}>Refresh</Text></Pressable></View>
+                {refunds.filter(row => `${row.id} ${row.orderId ?? ""} ${row.gatewayRefundId ?? ""} ${row.gatewayPaymentId ?? ""} ${row.gatewayOrderId} ${row.customerName ?? ""} ${row.customerPhone} ${row.refundReason ?? ""}`.toLowerCase().includes(refundSearch.trim().toLowerCase())).map(row => {
+                  const walletCredit = row.paymentStatus === "wallet_credited";
+                  const status = walletCredit ? "Wallet credited" : (row.gatewayRefundStatus ?? row.paymentStatus).replaceAll("_", " ");
+                  return (
+                    <View key={row.id} style={styles.productCard}>
+                      <View style={styles.orderTop}>
+                        <View style={{ flex: 1 }}><Text style={styles.orderTitle}>{row.orderId ? "Order #" + row.orderId.slice(0, 8) : "Payment intent"}</Text><Text style={styles.muted}>{row.customerName || "OMINO customer"} · {row.customerPhone}</Text><Text style={styles.muted}>Intent {row.id.slice(0, 12)} · {row.purpose}</Text></View>
+                        <Text style={[styles.stockBadge, walletCredit || row.gatewayRefundStatus === "processed" ? styles.stockGood : row.gatewayRefundStatus === "failed" ? styles.stockEmpty : styles.stockLow]}>{status}</Text>
+                      </View>
+                      <View style={styles.grid}>
+                        <Metric label="Original payment" value={money(row.amountPaise)} />
+                        <Metric label="Gateway refund" value={row.gatewayRefundAmountPaise == null ? "—" : money(row.gatewayRefundAmountPaise)} />
+                      </View>
+                      <Text style={styles.muted}>Payment ID: {row.gatewayPaymentId ?? "—"}</Text>
+                      <Text style={styles.muted}>Refund ID: {row.gatewayRefundId ?? "Not created"}</Text>
+                      <Text style={styles.muted}>Reason: {row.refundReason || "No audit reason recorded"} · By: {row.refundAdminName || "—"}</Text>
+                      {row.paymentStatus === "paid" || row.paymentStatus === "refund_requested" ? !row.gatewayRefundId && (
+                        <>
+                          <TextInput value={refundReasons[row.id] ?? ""} onChangeText={value => setRefundReasons(current => ({ ...current, [row.id]: value.slice(0, 500) }))} placeholder="Refund reason (required, 5–500 characters)" placeholderTextColor="#8b95a5" style={styles.input} maxLength={500} multiline />
+                          <Pressable disabled={refundBusyId === row.id || (refundReasons[row.id] ?? "").trim().length < 5} onPress={() => issueRefund(row)} style={styles.cancelAction}><Text style={styles.cancelText}>{refundBusyId === row.id ? "Submitting…" : row.paymentStatus === "refund_requested" ? "Retry refund request" : "Issue full Razorpay refund"}</Text></Pressable>
+                        </>
+                      ) : null}
+                      {!!row.gatewayRefundId && <Pressable disabled={refundBusyId === row.gatewayRefundId} onPress={() => reconcileRefund(row)} style={styles.action}><Text style={styles.actionText}>{refundBusyId === row.gatewayRefundId ? "Checking Razorpay…" : "Reconcile with Razorpay"}</Text></Pressable>}
+                      {walletCredit && <Text style={styles.muted}>Wallet credited {row.walletCreditedAt ? new Date(row.walletCreditedAt).toLocaleString() : "—"}</Text>}
+                    </View>
+                  );
+                })}
+                {!refunds.length && <Text style={styles.muted}>No payment or refund records available.</Text>}
               </>
             ) : activeTab === "areas" ? (
               <>
