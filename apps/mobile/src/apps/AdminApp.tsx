@@ -186,7 +186,6 @@ export default function AdminApp() {
     if (newProduct.name.trim().length < 2 || !newProduct.brand.trim() || !newProduct.categoryId || !newProduct.unit.trim()) {
       setError("Enter product name, brand, unit and select a category."); return;
     }
-    if (!productImage) { setError("Choose a product photo before creating the product."); return; }
     if (!Number.isSafeInteger(pricePaise) || pricePaise < 100 || !Number.isSafeInteger(mrpPaise) || mrpPaise < pricePaise) { setError("Enter a valid selling price and MRP. MRP cannot be lower than selling price."); return; }
     setBusy(true); setError("");
     try {
@@ -196,7 +195,7 @@ export default function AdminApp() {
         body: JSON.stringify({
           name: newProduct.name.trim(), brand: newProduct.brand.trim(), description: newProduct.description.trim(),
           unit: newProduct.unit.trim(), tint: newProduct.tint,
-          pricePaise, mrpPaise, stock: 10000, categoryId: newProduct.categoryId, imageDataUrl: `data:${productImage.mimeType};base64,${productImage.base64}`, emoji: "",
+          pricePaise, mrpPaise, stock: 24, categoryId: newProduct.categoryId, imageDataUrl: productImage ? `data:${productImage.mimeType};base64,${productImage.base64}` : undefined, emoji: "🛒",
           isBestseller: newProduct.isBestseller, isDeal: newProduct.isDeal,
         }),
       });
@@ -825,14 +824,14 @@ export default function AdminApp() {
                     </View>
                     <Text style={styles.fieldLabel}>Unit</Text>
                     <TextInput value={newProduct.unit} onChangeText={v => setNewProduct(p => ({ ...p, unit: v }))} placeholder="1 pc / 500 g" placeholderTextColor="#8b95a5" style={styles.input} />
-                    <Text style={styles.fieldLabel}>Product photo</Text>
+                    <Text style={styles.fieldLabel}>Product photo (optional)</Text>
                     {productImage ? <Image source={{ uri: productImage.uri }} style={{ width: "100%", height: 190, borderRadius: 14 }} resizeMode="cover" /> : <View style={[styles.panel, { alignItems: "center" }]}><Text style={styles.muted}>No product photo selected</Text></View>}
                     <Pressable disabled={busy} onPress={async () => { const permission = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!permission.granted) { setError("Allow photo library access to upload a product image."); return; } const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.72, base64: true }); if (!result.canceled && result.assets[0]?.base64) setProductImage({ uri: result.assets[0].uri, base64: result.assets[0].base64, mimeType: result.assets[0].mimeType ?? "image/jpeg" }); }} style={styles.secondary}><Text style={styles.secondaryText}>{productImage ? "Change photo" : "Choose photo"}</Text></Pressable>
                     <View style={styles.actionRow}>
                       <Pressable onPress={() => setNewProduct(p => ({ ...p, isBestseller: !p.isBestseller }))} style={[styles.filter, newProduct.isBestseller && styles.filterActive]}><Text style={[styles.filterText, newProduct.isBestseller && styles.filterTextActive]}>Bestseller {newProduct.isBestseller ? "✓" : ""}</Text></Pressable>
                       <Pressable onPress={() => setNewProduct(p => ({ ...p, isDeal: !p.isDeal }))} style={[styles.filter, newProduct.isDeal && styles.filterActive]}><Text style={[styles.filterText, newProduct.isDeal && styles.filterTextActive]}>Deal {newProduct.isDeal ? "✓" : ""}</Text></Pressable>
                     </View>
-                    <Pressable disabled={busy || categoryOptions.length === 0 || !productImage} onPress={createProduct} style={[styles.primary, (busy || categoryOptions.length === 0) && { opacity: 0.5 }]}><Text style={styles.primaryText}>{busy ? "Adding..." : categoryOptions.length === 0 ? "Categories required" : !productImage ? "Product photo required" : "Add product to catalogue"}</Text></Pressable>
+                    <Pressable disabled={busy} onPress={createProduct} style={[styles.primary, busy && { opacity: 0.5 }]}><Text style={styles.primaryText}>{busy ? "Adding..." : "Add product to catalogue"}</Text></Pressable>
                   </View>
                 )}
                 <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#8b95a5" style={styles.input} />
