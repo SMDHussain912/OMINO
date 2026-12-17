@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { API_URL, mobileStorage } from "@/lib/api";
 import type { AdminServiceArea, Category, DynamicCoupon } from "@omino/shared";
 
@@ -17,7 +18,7 @@ type AdminOrder = {
 type AdminRider = { id: string; name: string; phone: string; vehicle: string; pincode: string; rating: number; isActive: boolean; createdAt: string };
 type AdminProduct = {
   id: string; name: string; brand: string; unit: string; pricePaise: number; mrpPaise: number;
-  stock: number; inStock: boolean; emoji?: string; categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
+  imageUrl?: string | null; categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
 };
 type InventoryMovement = {
   id: string; productName: string; movementType: string; quantityDelta: number;
@@ -71,13 +72,12 @@ export default function AdminApp() {
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [statusFilter, setStatusFilter] = useState("all");
   const [productSearch, setProductSearch] = useState("");
-  const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [mrpDrafts, setMrpDrafts] = useState<Record<string, string>>({});
   const [savingProduct, setSavingProduct] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [showProductForm, setShowProductForm] = useState(false);
-  const [newProduct, setNewProduct] = useState({ name: "", brand: "", description: "", unit: "1 pc", emoji: "📦", tint: "#ECFDF3", price: "", mrp: "", stock: "20", categoryId: "", isBestseller: false, isDeal: false });
+  const [newProduct, setNewProduct] = useState({ name: "", brand: "", description: "", unit: "1 pc", tint: "#ECFDF3", price: "", mrp: "", categoryId: "", isBestseller: false, isDeal: false });
   const [riders, setRiders] = useState<AdminRider[]>([]);
   const [riderName, setRiderName] = useState("");
   const [riderPhone, setRiderPhone] = useState("");
@@ -100,7 +100,6 @@ export default function AdminApp() {
   const [refundSearch, setRefundSearch] = useState("");
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
   const [refundBusyId, setRefundBusyId] = useState<string | null>(null);
-  const [forecastFilter, setForecastFilter] = useState("all");
   const [areaPincode, setAreaPincode] = useState("");
   const [areaCity, setAreaCity] = useState("Bengaluru");
   const [areaStoreName, setAreaStoreName] = useState("");
@@ -187,14 +186,11 @@ export default function AdminApp() {
     if (!token || busy) return;
     const pricePaise = Math.round(Number(newProduct.price) * 100);
     const mrpPaise = Math.round(Number(newProduct.mrp || newProduct.price) * 100);
-    const stock = Number(newProduct.stock);
     if (newProduct.name.trim().length < 2 || !newProduct.brand.trim() || !newProduct.categoryId || !newProduct.unit.trim()) {
       setError("Enter product name, brand, unit and select a category."); return;
     }
-    if (!Number.isSafeInteger(pricePaise) || pricePaise < 100 || !Number.isSafeInteger(mrpPaise) || mrpPaise < pricePaise) {
-      setError("Enter a valid selling price and MRP. MRP cannot be lower than selling price."); return;
-    }
-    if (!Number.isInteger(stock) || stock < 0 || stock > 10000) { setError("Stock must be between 0 and 10,000."); return; }
+    if (!productImage) { setError("Choose a product photo before creating the product."); return; }
+    if (!Number.isSafeInteger(pricePaise) || pricePaise < 100 || !Number.isSafeInteger(mrpPaise) || mrpPaise < pricePaise) { setError("Enter a valid selling price and MRP. MRP cannot be lower than selling price."); return; }
     setBusy(true); setError("");
     try {
       const response = await fetch(`${API_URL}/admin/products`, {
@@ -202,14 +198,15 @@ export default function AdminApp() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           name: newProduct.name.trim(), brand: newProduct.brand.trim(), description: newProduct.description.trim(),
-          unit: newProduct.unit.trim(), emoji: newProduct.emoji.trim() || "📦", tint: newProduct.tint,
-          pricePaise, mrpPaise, stock, categoryId: newProduct.categoryId,
+          unit: newProduct.unit.trim(), tint: newProduct.tint,
+          pricePaise, mrpPaise, stock: 0, categoryId: newProduct.categoryId, imageDataUrl: `data:${productImage.mimeType};base64,${productImage.base64}`,
           isBestseller: newProduct.isBestseller, isDeal: newProduct.isDeal,
         }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to create product");
-      setNewProduct({ name: "", brand: "", description: "", unit: "1 pc", emoji: "📦", tint: "#ECFDF3", price: "", mrp: "", stock: "20", categoryId: "", isBestseller: false, isDeal: false });
+      setNewProduct({ name: "", brand: "", description: "", unit: "1 pc", tint: "#ECFDF3", price: "", mrp: "", categoryId: "", isBestseller: false, isDeal: false });
+      setProductImage(null);
       setShowProductForm(false);
       await loadOverview(token);
       Alert.alert("Product added", "The product is now in your catalogue.");
@@ -231,27 +228,6 @@ export default function AdminApp() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error ?? "Unable to load refund ledger");
     setRefunds((data.refunds ?? []) as RefundLedgerRow[]);
-  }, []);
-
-  const loadInventoryHistory = useCallback(async (auth: string) => {
-    const response = await fetch(`${API_URL}/admin/inventory/movements?type=all&limit=100&offset=0`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error ?? "Unable to load inventory activity");
-    setInventoryHistory((data.movements ?? []) as InventoryMovement[]);
-  }, []);
-
-  const loadInventoryAnalytics = useCallback(async (auth: string) => {
-    const response = await fetch(`${API_URL}/admin/inventory/analytics`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error ?? "Unable to load inventory analytics");
-    setInventoryAnalytics(data as InventoryAnalytics);
-  }, []);
-
-  const loadInventoryForecast = useCallback(async (auth: string) => {
-    const response = await fetch(`${API_URL}/admin/inventory/forecast`, { headers: { Authorization: `Bearer ${auth}` } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Unable to load inventory forecast");
-    setInventoryForecast(data as InventoryForecast);
   }, []);
 
   const loadProcurement = useCallback(async (auth: string) => {
@@ -588,8 +564,7 @@ export default function AdminApp() {
       if (activeTab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
       else if (activeTab === "riders") await loadRiders(token);
       else if (activeTab === "procurement") await loadProcurement(token);
-      else if (activeTab === "forecast") await loadInventoryForecast(token);
-      else if (activeTab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token), loadInventoryHistory(token)]);
+      else if (activeTab === "products") await loadCategories();
       else if (activeTab === "refunds") await loadRefunds(token);
       else await loadOverview(token);
     }
@@ -603,11 +578,10 @@ export default function AdminApp() {
     setBusy(true); setError("");
     try {
       if (tab === "orders") await Promise.all([loadOrders(token), loadRiders(token)]);
-      else if (tab === "products") await Promise.all([loadCategories(), loadInventoryAnalytics(token), loadInventoryHistory(token)]);
+      else if (tab === "products") await loadCategories();
       else if (tab === "refunds") await loadRefunds(token);
       else if (tab === "riders") await loadRiders(token);
       else if (tab === "procurement") await loadProcurement(token);
-      else if (tab === "forecast") await loadInventoryForecast(token);
       else await loadOverview(token);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load section");
@@ -672,16 +646,10 @@ export default function AdminApp() {
 
   async function saveProduct(product: AdminProduct) {
     if (!token || savingProduct === product.id) return;
-    const stockText = stockDrafts[product.id] ?? String(product.stock);
     const priceText = priceDrafts[product.id] ?? String((product.pricePaise / 100).toFixed(2));
     const mrpText = mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2));
-    const stock = Number(stockText);
     const priceRupees = Number(priceText);
     const mrpRupees = Number(mrpText);
-    if (!Number.isInteger(stock) || stock < 0 || stock > 10000) {
-      setError("Stock must be a whole number between 0 and 10,000.");
-      return;
-    }
     if (!Number.isFinite(priceRupees) || priceRupees < 1 || priceRupees > 100000 || !Number.isFinite(mrpRupees) || mrpRupees < priceRupees || mrpRupees > 100000) {
       setError("Enter valid prices. MRP must be equal to or greater than the selling price.");
       return;
@@ -691,12 +659,11 @@ export default function AdminApp() {
       const response = await fetch(`${API_URL}/admin/products/${product.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ stock, pricePaise: Math.round(priceRupees * 100), mrpPaise: Math.round(mrpRupees * 100), isBestseller: product.isBestseller ?? false, isDeal: product.isDeal ?? false }),
+        body: JSON.stringify({ pricePaise: Math.round(priceRupees * 100), mrpPaise: Math.round(mrpRupees * 100), isBestseller: product.isBestseller ?? false, isDeal: product.isDeal ?? false }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to update product");
       await loadOverview(token);
-      setStockDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
       setPriceDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
       setMrpDrafts(current => { const next = { ...current }; delete next[product.id]; return next; });
     } catch (e) {
@@ -754,7 +721,6 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("banners")} style={[styles.tab, activeTab === "banners" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "banners" && styles.tabTextActive]}>Banners</Text></Pressable>
               <Pressable onPress={() => openTab("announcements")} style={[styles.tab, activeTab === "announcements" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "announcements" && styles.tabTextActive]}>Announcements</Text></Pressable>
               <Pressable onPress={() => openTab("procurement")} style={[styles.tab, activeTab === "procurement" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "procurement" && styles.tabTextActive]}>Procurement</Text></Pressable>
-              <Pressable onPress={() => openTab("forecast")} style={[styles.tab, activeTab === "forecast" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "forecast" && styles.tabTextActive]}>Stock Forecast</Text></Pressable>
               <Pressable onPress={() => openTab("areas")} style={[styles.tab, activeTab === "areas" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "areas" && styles.tabTextActive]}>Service Areas</Text></Pressable>
               <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
               <Pressable onPress={() => openTab("refunds")} style={[styles.tab, activeTab === "refunds" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "refunds" && styles.tabTextActive]}>Refunds</Text></Pressable>
@@ -836,7 +802,7 @@ export default function AdminApp() {
             ) : activeTab === "products" ? (
               <>
                 <View style={styles.toolbar}>
-                  <Text style={styles.sectionHint}>Manage catalogue, selling prices and stock.</Text>
+                  <Text style={styles.sectionHint}>Manage catalogue, product photos and pricing.</Text>
                   <Pressable onPress={() => { setShowProductForm((value) => !value); if (!categories.length) loadCategories().catch(e => setError(e instanceof Error ? e.message : "Category loading failed")); }} style={styles.primary}>
                     <Text style={styles.primaryText}>{showProductForm ? "Close form" : "+ Add product"}</Text>
                   </Pressable>
@@ -864,53 +830,26 @@ export default function AdminApp() {
                       <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
                       <TextInput value={newProduct.mrp} onChangeText={v => setNewProduct(p => ({ ...p, mrp: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="MRP" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
                     </View>
-                    <Text style={styles.fieldLabel}>Unit, initial stock and emoji</Text>
-                    <View style={styles.productFields}>
-                      <TextInput value={newProduct.unit} onChangeText={v => setNewProduct(p => ({ ...p, unit: v }))} placeholder="1 pc / 500 g" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
-                      <TextInput value={newProduct.stock} onChangeText={v => setNewProduct(p => ({ ...p, stock: v.replace(/\D/g, "") }))} keyboardType="number-pad" placeholder="Stock" placeholderTextColor="#8b95a5" style={[styles.input, { flex: 1 }]} />
-                      <TextInput value={newProduct.emoji} onChangeText={v => setNewProduct(p => ({ ...p, emoji: v }))} placeholder="📦" placeholderTextColor="#8b95a5" style={[styles.input, { width: 70 }]} />
-                    </View>
+                    <Text style={styles.fieldLabel}>Unit</Text>
+                    <TextInput value={newProduct.unit} onChangeText={v => setNewProduct(p => ({ ...p, unit: v }))} placeholder="1 pc / 500 g" placeholderTextColor="#8b95a5" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Product photo</Text>
+                    {productImage ? <Image source={{ uri: productImage.uri }} style={{ width: "100%", height: 190, borderRadius: 14 }} resizeMode="cover" /> : <View style={[styles.panel, { alignItems: "center" }]}><Text style={styles.muted}>No product photo selected</Text></View>}
+                    <Pressable disabled={busy} onPress={async () => { const permission = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!permission.granted) { setError("Allow photo library access to upload a product image."); return; } const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.72, base64: true }); if (!result.canceled && result.assets[0]?.base64) setProductImage({ uri: result.assets[0].uri, base64: result.assets[0].base64, mimeType: result.assets[0].mimeType ?? "image/jpeg" }); }} style={styles.secondary}><Text style={styles.secondaryText}>{productImage ? "Change photo" : "Choose photo"}</Text></Pressable>
                     <View style={styles.actionRow}>
                       <Pressable onPress={() => setNewProduct(p => ({ ...p, isBestseller: !p.isBestseller }))} style={[styles.filter, newProduct.isBestseller && styles.filterActive]}><Text style={[styles.filterText, newProduct.isBestseller && styles.filterTextActive]}>Bestseller {newProduct.isBestseller ? "✓" : ""}</Text></Pressable>
                       <Pressable onPress={() => setNewProduct(p => ({ ...p, isDeal: !p.isDeal }))} style={[styles.filter, newProduct.isDeal && styles.filterActive]}><Text style={[styles.filterText, newProduct.isDeal && styles.filterTextActive]}>Deal {newProduct.isDeal ? "✓" : ""}</Text></Pressable>
                     </View>
-                    <Pressable disabled={busy || categoryOptions.length === 0} onPress={createProduct} style={[styles.primary, (busy || categoryOptions.length === 0) && { opacity: 0.5 }]}><Text style={styles.primaryText}>{busy ? "Adding..." : categoryOptions.length === 0 ? "Categories required" : "Add product to catalogue"}</Text></Pressable>
+                    <Pressable disabled={busy || categoryOptions.length === 0 || !productImage} onPress={createProduct} style={[styles.primary, (busy || categoryOptions.length === 0) && { opacity: 0.5 }]}><Text style={styles.primaryText}>{busy ? "Adding..." : categoryOptions.length === 0 ? "Categories required" : !productImage ? "Product photo required" : "Add product to catalogue"}</Text></Pressable>
                   </View>
                 )}
                 <TextInput value={productSearch} onChangeText={setProductSearch} placeholder="Search products or brands" placeholderTextColor="#8b95a5" style={styles.input} />
-                <View style={styles.grid}>
-                  <Metric label="Products" value={String(overview?.stats.totalProducts ?? 0)} />
-                  <Metric label="Out of stock" value={String(overview?.stats.outOfStockCount ?? 0)} />
-                </View>
-                {inventoryAnalytics && (
-                  <View style={styles.panel}>
-                    <View style={styles.toolbar}><Text style={styles.orderTitle}>Inventory analytics · last 30 days</Text><Pressable onPress={() => { if (token) void loadInventoryAnalytics(token).catch(e => setError(e instanceof Error ? e.message : "Analytics refresh failed")); }}><Text style={styles.link}>Refresh</Text></Pressable></View>
-                    <View style={styles.grid}>
-                      <Metric label="Movements" value={String(inventoryAnalytics.movementCount)} />
-                      <Metric label="Units sold" value={String(inventoryAnalytics.sold)} />
-                      <Metric label="Units restocked" value={String(inventoryAnalytics.restocked)} />
-                      <Metric label="Units returned" value={String(inventoryAnalytics.returned)} />
-                      <Metric label="Adjustments" value={String(inventoryAnalytics.adjustmentCount)} />
-                      <Metric label="Adjusted units" value={String(inventoryAnalytics.adjustmentUnits)} />
-                    </View>
-                    {!!inventoryAnalytics.topSelling.length && <>
-                      <Text style={styles.fieldLabel}>Top selling products</Text>
-                      {inventoryAnalytics.topSelling.slice(0, 5).map(item => <View key={item.name} style={styles.statusRow}><Text style={styles.muted}>{item.name}</Text><Text style={styles.orderTitle}>{item.quantity} sold</Text></View>)}
-                    </>}
-                    {!!inventoryAnalytics.topRestocked.length && <>
-                      <Text style={styles.fieldLabel}>Most restocked products</Text>
-                      {inventoryAnalytics.topRestocked.slice(0, 5).map(item => <View key={item.name} style={styles.statusRow}><Text style={styles.muted}>{item.name}</Text><Text style={styles.orderTitle}>{item.quantity} units</Text></View>)}
-                    </>}
-                  </View>
-                )}
                 {(overview?.products ?? []).filter(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())).map(product => (
                   <View key={product.id} style={styles.productCard}>
                     <View style={styles.orderTop}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.orderTitle}>{product.emoji ?? "📦"} {product.name}</Text>
+                        {product.imageUrl ? <Image source={{ uri: product.imageUrl }} style={{ width: 64, height: 64, borderRadius: 12 }} /> : null}<Text style={styles.orderTitle}>{product.name}</Text>
                         <Text style={styles.muted}>{product.brand} · {product.unit}</Text>
                       </View>
-                      <Text style={[styles.stockBadge, product.stock === 0 ? styles.stockEmpty : product.stock <= 5 ? styles.stockLow : styles.stockGood]}>{product.stock} in stock</Text>
                     </View>
                     <View style={styles.productFields}>
                       <View style={{ flex: 1 }}>
@@ -920,10 +859,6 @@ export default function AdminApp() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>MRP (₹)</Text>
                         <TextInput value={mrpDrafts[product.id] ?? String((product.mrpPaise / 100).toFixed(2))} editable={savingProduct !== product.id} onChangeText={value => setMrpDrafts(current => ({ ...current, [product.id]: value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" style={styles.smallInput} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.fieldLabel}>Available stock</Text>
-                        <TextInput value={stockDrafts[product.id] ?? String(product.stock)} editable={savingProduct !== product.id} onChangeText={value => setStockDrafts(current => ({ ...current, [product.id]: value.replace(/\D/g, "") }))} keyboardType="number-pad" style={styles.smallInput} />
                       </View>
                     </View>
                     <View style={styles.actionRow}>
@@ -936,23 +871,6 @@ export default function AdminApp() {
                   </View>
                 ))}
                 {!!overview?.products?.length && !overview.products.some(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())) && <Text style={styles.muted}>No products match “{productSearch.trim()}”. Try another name or brand.</Text>}{!overview?.products?.length && !busy && <Text style={styles.muted}>No products returned by the API.</Text>}
-                <View style={styles.toolbar}>
-                  <Text style={styles.heading}>Inventory activity · latest 100</Text>
-                  <Pressable onPress={() => { if (token) void loadInventoryHistory(token).catch(e => setError(e instanceof Error ? e.message : "Activity refresh failed")); }}><Text style={styles.link}>Refresh</Text></Pressable>
-                </View>
-                <TextInput value={inventoryHistorySearch} onChangeText={setInventoryHistorySearch} placeholder="Search product, reason or operator" placeholderTextColor="#8b95a5" style={styles.input} />
-                {(inventoryHistory.length ? inventoryHistory : overview?.inventoryMovements ?? []).filter(movement => `${movement.productName} ${movement.reason} ${movement.actorLabel ?? ""} ${movement.movementType}`.toLowerCase().includes(inventoryHistorySearch.trim().toLowerCase())).slice(0, 30).map(movement => (
-                  <View key={movement.id} style={styles.movementRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.orderTitle}>{movement.productName}</Text>
-                      <Text style={styles.muted}>{movement.movementType.replaceAll("_", " ")} · {movement.reason}</Text>
-                      <Text style={styles.muted}>{movement.actorLabel ? movement.actorLabel + " · " : ""}{new Date(movement.createdAt).toLocaleString()}</Text>
-                      <Text style={styles.muted}>Stock {movement.quantityBefore} → {movement.quantityAfter}</Text>
-                    </View>
-                    <Text style={[styles.amount, movement.quantityDelta < 0 && { color: "#ff9da5" }]}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta}</Text>
-                  </View>
-                ))}
-                {!inventoryHistory.length && !overview?.inventoryMovements?.length && <Text style={styles.muted}>No inventory movements recorded yet.</Text>}
               </>
             ) : activeTab === "banners" ? (
               <>
