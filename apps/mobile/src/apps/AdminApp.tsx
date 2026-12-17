@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
-import type { Category } from "@omino/shared";
+import type { AdminServiceArea, Category, DynamicCoupon } from "@omino/shared";
 
 type AdminOrder = {
   id: string;
@@ -31,6 +31,8 @@ type Overview = {
   orders: AdminOrder[];
   products: AdminProduct[];
   inventoryMovements: InventoryMovement[];
+  serviceAreas?: AdminServiceArea[];
+  coupons?: DynamicCoupon[];
 };
 type AdminBanner = { id: string; title: string; subtitle: string; tint: string; emoji: string; sortOrder: number };
 type AdminSupplier = { id: string; name: string; phone: string; email: string; isActive: boolean };
@@ -39,7 +41,7 @@ type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string
 type ProcurementData = { suppliers: AdminSupplier[]; purchaseOrders: AdminPurchaseOrder[] };
 type ForecastProduct = { productId: string; name: string; stock: number; soldLast30Days: number; averageDailySales: number; daysRemaining: number | null; recommendedReorder: number; status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy" };
 type InventoryForecast = { lookbackDays: number; targetCoverDays: number; generatedAt: string; products: ForecastProduct[]; summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number } };
-type AdminTab = "overview" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast";
+type AdminTab = "overview" | "orders" | "products" | "riders" | "support" | "banners" | "announcements" | "procurement" | "forecast" | "areas" | "coupons";
 const ORDER_STATUSES = ["placed", "packing", "out_for_delivery", "delivered", "cancelled"] as const;
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
@@ -76,6 +78,17 @@ export default function AdminApp() {
   const [procurement, setProcurement] = useState<ProcurementData>({ suppliers: [], purchaseOrders: [] });
   const [inventoryForecast, setInventoryForecast] = useState<InventoryForecast | null>(null);
   const [forecastFilter, setForecastFilter] = useState("all");
+  const [areaPincode, setAreaPincode] = useState("");
+  const [areaCity, setAreaCity] = useState("Bengaluru");
+  const [areaStoreName, setAreaStoreName] = useState("");
+  const [areaEta, setAreaEta] = useState("10");
+  const [couponCode, setCouponCode] = useState("");
+  const [couponLabel, setCouponLabel] = useState("");
+  const [couponDescription, setCouponDescription] = useState("");
+  const [couponType, setCouponType] = useState<DynamicCoupon["discountType"]>("flat");
+  const [couponValue, setCouponValue] = useState("40");
+  const [couponMaxDiscount, setCouponMaxDiscount] = useState("60");
+  const [couponMinOrder, setCouponMinOrder] = useState("199");
   const [supplierName, setSupplierName] = useState("");
   const [supplierPhone, setSupplierPhone] = useState("");
   const [supplierEmail, setSupplierEmail] = useState("");
@@ -373,6 +386,104 @@ export default function AdminApp() {
     ]);
   }
 
+  async function createServiceArea() {
+    if (!token) return;
+    const etaMinutes = Number(areaEta);
+    if (!/^\\d{6}$/.test(areaPincode) || areaCity.trim().length < 2 || areaStoreName.trim().length < 2 || !Number.isInteger(etaMinutes) || etaMinutes < 5 || etaMinutes > 60) {
+      setError("Enter a valid 6-digit pincode, city, store name and ETA between 5 and 60 minutes.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(API_URL + "/admin/service-areas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ pincode: areaPincode, city: areaCity.trim(), storeName: areaStoreName.trim(), etaMinutes }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to save service area");
+      setAreaPincode(""); setAreaStoreName("");
+      await loadOverview(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Service area creation failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteServiceArea(area: AdminServiceArea) {
+    if (!token) return;
+    Alert.alert("Remove service area?", `Pincode ${area.pincode} will no longer be available for delivery.`, [
+      { text: "Keep", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: () => { void (async () => {
+        setBusy(true); setError("");
+        try {
+          const response = await fetch(API_URL + "/admin/service-areas/" + area.id, { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Unable to remove service area");
+          await loadOverview(token);
+        } catch (e) { setError(e instanceof Error ? e.message : "Service area removal failed"); }
+        finally { setBusy(false); }
+      })(); } },
+    ]);
+  }
+
+  async function createCoupon() {
+    if (!token) return;
+    const value = Number(couponValue);
+    const maxDiscountPaise = Math.round(Number(couponMaxDiscount) * 100);
+    const minOrderPaise = Math.round(Number(couponMinOrder) * 100);
+    const discountValue = couponType === "percent" ? Math.round(value) : couponType === "free_delivery" ? 0 : Math.round(value * 100);
+    if (couponCode.trim().length < 3 || couponLabel.trim().length < 2 || couponDescription.trim().length < 2 || !Number.isFinite(value) || value < 0 || (couponType === "percent" && (value < 1 || value > 100)) || !Number.isSafeInteger(maxDiscountPaise) || maxDiscountPaise < 0 || !Number.isSafeInteger(minOrderPaise) || minOrderPaise < 0) {
+      setError("Enter valid coupon details. Percentage discounts must be between 1 and 100.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(API_URL + "/admin/coupons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ code: couponCode.trim().toUpperCase(), label: couponLabel.trim(), description: couponDescription.trim(), discountType: couponType, discountValue, maxDiscountPaise, minOrderPaise }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to create coupon");
+      setCouponCode(""); setCouponLabel(""); setCouponDescription("");
+      setCouponType("flat"); setCouponValue("40"); setCouponMaxDiscount("60"); setCouponMinOrder("199");
+      await loadOverview(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Coupon creation failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleCoupon(coupon: DynamicCoupon) {
+    if (!token) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(API_URL + "/admin/coupons/" + coupon.id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ isActive: !coupon.isActive }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Unable to update coupon");
+      await loadOverview(token);
+    } catch (e) { setError(e instanceof Error ? e.message : "Coupon update failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteCoupon(coupon: DynamicCoupon) {
+    if (!token) return;
+    Alert.alert("Delete coupon?", `Customers will no longer be able to use ${coupon.code}.`, [
+      { text: "Keep", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => { void (async () => {
+        setBusy(true); setError("");
+        try {
+          const response = await fetch(API_URL + "/admin/coupons/" + coupon.id, { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error ?? "Unable to delete coupon");
+          await loadOverview(token);
+        } catch (e) { setError(e instanceof Error ? e.message : "Coupon deletion failed"); }
+        finally { setBusy(false); }
+      })(); } },
+    ]);
+  }
+
   async function signIn() {
     setBusy(true); setError("");
     try {
@@ -560,6 +671,8 @@ export default function AdminApp() {
               <Pressable onPress={() => openTab("announcements")} style={[styles.tab, activeTab === "announcements" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "announcements" && styles.tabTextActive]}>Announcements</Text></Pressable>
               <Pressable onPress={() => openTab("procurement")} style={[styles.tab, activeTab === "procurement" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "procurement" && styles.tabTextActive]}>Procurement</Text></Pressable>
               <Pressable onPress={() => openTab("forecast")} style={[styles.tab, activeTab === "forecast" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "forecast" && styles.tabTextActive]}>Stock Forecast</Text></Pressable>
+              <Pressable onPress={() => openTab("areas")} style={[styles.tab, activeTab === "areas" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "areas" && styles.tabTextActive]}>Service Areas</Text></Pressable>
+              <Pressable onPress={() => openTab("coupons")} style={[styles.tab, activeTab === "coupons" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "coupons" && styles.tabTextActive]}>Coupons</Text></Pressable>
             </ScrollView>
             {busy && <ActivityIndicator color="#b6f36b" />}
             {activeTab === "overview" ? (
@@ -872,6 +985,53 @@ export default function AdminApp() {
                   </View>
                 ))}
                 {!overview?.claims?.length && !busy && <Text style={styles.muted}>No support claims have been submitted.</Text>}
+              </>
+            ) : activeTab === "areas" ? (
+              <>
+                <Text style={styles.sectionHint}>Manage delivery pincodes, local service hubs and customer-facing delivery estimates.</Text>
+                <View style={styles.panel}>
+                  <Text style={styles.orderTitle}>Add service area</Text>
+                  <TextInput value={areaPincode} onChangeText={value => setAreaPincode(value.replace(/\\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
+                  <TextInput value={areaCity} onChangeText={setAreaCity} placeholder="City" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
+                  <TextInput value={areaStoreName} onChangeText={setAreaStoreName} placeholder="Dark store / hub name" placeholderTextColor="#8b95a5" style={styles.input} maxLength={80} />
+                  <TextInput value={areaEta} onChangeText={value => setAreaEta(value.replace(/\\D/g, "").slice(0, 2))} placeholder="ETA in minutes (5–60)" placeholderTextColor="#8b95a5" keyboardType="number-pad" style={styles.input} />
+                  <Pressable disabled={busy || areaPincode.length !== 6 || areaCity.trim().length < 2 || areaStoreName.trim().length < 2} onPress={createServiceArea} style={styles.primary}><Text style={styles.primaryText}>Save service area</Text></Pressable>
+                </View>
+                <Text style={styles.heading}>Configured areas · {overview?.serviceAreas?.length ?? 0}</Text>
+                {(overview?.serviceAreas ?? []).map(area => (
+                  <View key={area.id} style={styles.productCard}>
+                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{area.pincode} · {area.city}</Text><Text style={styles.muted}>{area.storeName} · {area.etaMinutes} mins ETA</Text></View><Pressable disabled={busy} onPress={() => deleteServiceArea(area)} style={styles.cancelAction}><Text style={styles.cancelText}>Remove</Text></Pressable></View>
+                  </View>
+                ))}
+                {!overview?.serviceAreas?.length && !busy && <Text style={styles.muted}>No service areas configured.</Text>}
+              </>
+            ) : activeTab === "coupons" ? (
+              <>
+                <Text style={styles.sectionHint}>Create promotional codes and pause or remove offers without changing the customer app.</Text>
+                <View style={styles.panel}>
+                  <Text style={styles.orderTitle}>Create coupon</Text>
+                  <TextInput value={couponCode} onChangeText={value => setCouponCode(value.toUpperCase().replace(/\\s/g, "").slice(0, 24))} placeholder="Coupon code (e.g. SAVE40)" placeholderTextColor="#8b95a5" autoCapitalize="characters" style={styles.input} maxLength={24} />
+                  <TextInput value={couponLabel} onChangeText={setCouponLabel} placeholder="Offer label" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
+                  <TextInput value={couponDescription} onChangeText={setCouponDescription} placeholder="Short offer description" placeholderTextColor="#8b95a5" style={styles.input} maxLength={140} />
+                  <Text style={styles.fieldLabel}>Discount type</Text>
+                  <View style={styles.actionRow}>
+                    {(["flat", "percent", "free_delivery"] as const).map(type => <Pressable key={type} onPress={() => setCouponType(type)} style={[styles.filter, couponType === type && styles.filterActive]}><Text style={[styles.filterText, couponType === type && styles.filterTextActive]}>{type === "flat" ? "Flat ₹" : type === "percent" ? "% off" : "Free delivery"}</Text></Pressable>)}
+                  </View>
+                  {couponType !== "free_delivery" && <TextInput value={couponValue} onChangeText={setCouponValue} placeholder={couponType === "percent" ? "Percentage (1–100)" : "Discount amount (₹)"} placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={styles.input} />}
+                  <View style={styles.productFields}>
+                    <TextInput value={couponMinOrder} onChangeText={setCouponMinOrder} placeholder="Minimum order (₹)" placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={[styles.input, { flex: 1 }]} />
+                    <TextInput value={couponMaxDiscount} onChangeText={setCouponMaxDiscount} placeholder="Max discount (₹)" placeholderTextColor="#8b95a5" keyboardType="decimal-pad" style={[styles.input, { flex: 1 }]} />
+                  </View>
+                  <Pressable disabled={busy || couponCode.trim().length < 3 || couponLabel.trim().length < 2 || couponDescription.trim().length < 2} onPress={createCoupon} style={styles.primary}><Text style={styles.primaryText}>Create coupon</Text></Pressable>
+                </View>
+                <Text style={styles.heading}>Coupons · {overview?.coupons?.length ?? 0}</Text>
+                {(overview?.coupons ?? []).map(coupon => (
+                  <View key={coupon.id} style={styles.productCard}>
+                    <View style={styles.orderTop}><View style={{ flex: 1 }}><Text style={styles.orderTitle}>{coupon.code} · {coupon.label}</Text><Text style={styles.muted}>{coupon.description}</Text><Text style={styles.muted}>Min order {money(coupon.minOrderPaise)} · {coupon.discountType === "percent" ? coupon.discountValue + "% off" : coupon.discountType === "free_delivery" ? "Free delivery" : money(coupon.discountValue)}</Text></View><Text style={[styles.stockBadge, coupon.isActive ? styles.stockGood : styles.stockEmpty]}>{coupon.isActive ? "Active" : "Paused"}</Text></View>
+                    <View style={styles.actionRow}><Pressable disabled={busy} onPress={() => toggleCoupon(coupon)} style={styles.action}><Text style={styles.actionText}>{coupon.isActive ? "Pause coupon" : "Enable coupon"}</Text></Pressable><Pressable disabled={busy} onPress={() => deleteCoupon(coupon)} style={styles.cancelAction}><Text style={styles.cancelText}>Delete</Text></Pressable></View>
+                  </View>
+                ))}
+                {!overview?.coupons?.length && !busy && <Text style={styles.muted}>No coupons created yet.</Text>}
               </>
             ) : (
               <>
