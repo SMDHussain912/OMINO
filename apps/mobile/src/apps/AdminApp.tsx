@@ -389,7 +389,7 @@ export default function AdminApp() {
   async function createServiceArea() {
     if (!token) return;
     const etaMinutes = Number(areaEta);
-    if (!/^\\d{6}$/.test(areaPincode) || areaCity.trim().length < 2 || areaStoreName.trim().length < 2 || !Number.isInteger(etaMinutes) || etaMinutes < 5 || etaMinutes > 60) {
+    if (!/^\d{6}$/.test(areaPincode) || areaCity.trim().length < 2 || areaStoreName.trim().length < 2 || !Number.isInteger(etaMinutes) || etaMinutes < 5 || etaMinutes > 60) {
       setError("Enter a valid 6-digit pincode, city, store name and ETA between 5 and 60 minutes.");
       return;
     }
@@ -991,10 +991,10 @@ export default function AdminApp() {
                 <Text style={styles.sectionHint}>Manage delivery pincodes, local service hubs and customer-facing delivery estimates.</Text>
                 <View style={styles.panel}>
                   <Text style={styles.orderTitle}>Add service area</Text>
-                  <TextInput value={areaPincode} onChangeText={value => setAreaPincode(value.replace(/\\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
+                  <TextInput value={areaPincode} onChangeText={value => setAreaPincode(value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#8b95a5" keyboardType="number-pad" maxLength={6} style={styles.input} />
                   <TextInput value={areaCity} onChangeText={setAreaCity} placeholder="City" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
                   <TextInput value={areaStoreName} onChangeText={setAreaStoreName} placeholder="Dark store / hub name" placeholderTextColor="#8b95a5" style={styles.input} maxLength={80} />
-                  <TextInput value={areaEta} onChangeText={value => setAreaEta(value.replace(/\\D/g, "").slice(0, 2))} placeholder="ETA in minutes (5–60)" placeholderTextColor="#8b95a5" keyboardType="number-pad" style={styles.input} />
+                  <TextInput value={areaEta} onChangeText={value => setAreaEta(value.replace(/\D/g, "").slice(0, 2))} placeholder="ETA in minutes (5–60)" placeholderTextColor="#8b95a5" keyboardType="number-pad" style={styles.input} />
                   <Pressable disabled={busy || areaPincode.length !== 6 || areaCity.trim().length < 2 || areaStoreName.trim().length < 2} onPress={createServiceArea} style={styles.primary}><Text style={styles.primaryText}>Save service area</Text></Pressable>
                 </View>
                 <Text style={styles.heading}>Configured areas · {overview?.serviceAreas?.length ?? 0}</Text>
@@ -1010,7 +1010,7 @@ export default function AdminApp() {
                 <Text style={styles.sectionHint}>Create promotional codes and pause or remove offers without changing the customer app.</Text>
                 <View style={styles.panel}>
                   <Text style={styles.orderTitle}>Create coupon</Text>
-                  <TextInput value={couponCode} onChangeText={value => setCouponCode(value.toUpperCase().replace(/\\s/g, "").slice(0, 24))} placeholder="Coupon code (e.g. SAVE40)" placeholderTextColor="#8b95a5" autoCapitalize="characters" style={styles.input} maxLength={24} />
+                  <TextInput value={couponCode} onChangeText={value => setCouponCode(value.toUpperCase().replace(/\s/g, "").slice(0, 24))} placeholder="Coupon code (e.g. SAVE40)" placeholderTextColor="#8b95a5" autoCapitalize="characters" style={styles.input} maxLength={24} />
                   <TextInput value={couponLabel} onChangeText={setCouponLabel} placeholder="Offer label" placeholderTextColor="#8b95a5" style={styles.input} maxLength={60} />
                   <TextInput value={couponDescription} onChangeText={setCouponDescription} placeholder="Short offer description" placeholderTextColor="#8b95a5" style={styles.input} maxLength={140} />
                   <Text style={styles.fieldLabel}>Discount type</Text>
