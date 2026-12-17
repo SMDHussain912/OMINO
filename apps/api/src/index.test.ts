@@ -1341,7 +1341,7 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
     });
     assert.equal(riderCheckout.status, 200);
-    const { order: riderOrder } = await riderCheckout.json() as { order: { id: string } };
+    const { order: riderOrder } = await riderCheckout.json() as { order: { id: string; grandTotalPaise: number } };
 
     const wrongAreaRider = await app.request("/admin/riders", {
       method: "POST",
