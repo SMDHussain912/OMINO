@@ -1089,6 +1089,8 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         name: "Suresh P.",
         phone: "+91 98111 22334",
+        email: "suresh.rider@example.com",
+        password: "SureshRider#2026",
         vehicle: "EV Scooter · KA-02-EV-5555",
         pincode: "533001",
       }),
@@ -1100,24 +1102,14 @@ describe("OMINO API endpoints", () => {
     assert.equal(createdRider.name, "Suresh P.");
     assert.equal(createdRider.isActive, true);
 
-    const riderOtpReq = await app.request("/rider/auth/request-otp", {
+    const riderLogin = await app.request("/rider/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "9811122334" }),
+      body: JSON.stringify({ email: "suresh.rider@example.com", password: "SureshRider#2026" }),
     });
-    assert.equal(riderOtpReq.status, 200);
-    const riderOtpBody = (await riderOtpReq.json()) as { devOtp: string };
-    assert.equal(/^\d{6}$/.test(riderOtpBody.devOtp), true);
-
-    const riderOtpVerify = await app.request("/rider/auth/verify-otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "+91 98111 22334", code: riderOtpBody.devOtp }),
-    });
-    assert.equal(riderOtpVerify.status, 200);
-    const riderSession = (await riderOtpVerify.json()) as { token: string; rider: { id: string } };
+    assert.equal(riderLogin.status, 200);
+    const riderSession = (await riderLogin.json()) as { token: string; rider: { id: string } };
     assert.equal(riderSession.rider.id, createdRider.id);
-
     const dispatchedRequests = await app.request("/rider/requests", {
       headers: { Authorization: `Bearer ${riderSession.token}` },
     });
