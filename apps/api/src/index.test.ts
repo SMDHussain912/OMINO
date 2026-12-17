@@ -1352,6 +1352,8 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({
         name: "Wrong Area Rider",
         phone: "+91 98111 22335",
+        email: "wrong.area.rider@example.com",
+        password: "WrongAreaRider#2026",
         vehicle: "EV Scooter",
         pincode: "533002",
       }),
