@@ -98,22 +98,26 @@ jobs:
           echo "OMINO_KEYSTORE_PATH=$KEYSTORE_OUTPUT" >> "$GITHUB_ENV"
           node scripts/prepare-android-release.mjs
 
-      - name: Disable unnecessary Foojay resolver for pinned JDK
+      - name: Check Foojay resolver configuration
         shell: bash
         run: |
-          # CI pins Java 17 with setup-java, so toolchain auto-provisioning is unnecessary.
+          # Java 17 is installed by setup-java. Remove the resolver only when
+          # this React Native version actually declares it; newer versions may
+          # already omit the plugin, which is a valid no-op.
           PLUGIN_SETTINGS="$(find node_modules/.pnpm -path '*/@react-native/gradle-plugin/settings.gradle.kts' -print -quit)"
-          test -n "$PLUGIN_SETTINGS"
+          test -n "$PLUGIN_SETTINGS" || { echo "::error::React Native Gradle settings file was not found."; exit 1; }
           export PLUGIN_SETTINGS
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from "node:fs";
           const path = process.env.PLUGIN_SETTINGS;
-          let source = readFileSync(path, "utf8");
-          const plugin = /^\s*id\("org\.gradle\.toolchains\.foojay-resolver-convention"\)\s+version\s+"1\.0\.0"\s*\r?\n?/m;
-          if (!plugin.test(source)) throw new Error("Expected React Native Foojay settings plugin declaration was not found");
-          source = source.replace(plugin, "");
-          writeFileSync(path, source);
-          console.log("Using the preinstalled JDK 17; skipped unnecessary Foojay resolver download.");
+          const source = readFileSync(path, "utf8");
+          const plugin = /^\s*id\("org\.gradle\.toolchains\.foojay-resolver-convention"\)\s+version\s+"[^"]+"\s*\r?\n?/m;
+          if (!plugin.test(source)) {
+            console.log("Foojay resolver is not declared by this React Native version; no change needed.");
+          } else {
+            writeFileSync(path, source.replace(plugin, ""));
+            console.log("Removed Foojay resolver; CI uses the preinstalled JDK 17.");
+          }
           NODE
 
       - name: Build signed APK and AAB
