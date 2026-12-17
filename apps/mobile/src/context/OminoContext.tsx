@@ -121,6 +121,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   const refreshNotifications = useCallback(async () => {
     if (notificationsRefreshInFlight.current) return;
     notificationsRefreshInFlight.current = true;
+    const sessionVersion = notificationsSessionVersion.current;
     try {
       await mobileStorage.initialize();
       const token = mobileStorage.getToken();
@@ -136,7 +137,6 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
         readNotifIds.current.clear();
         return;
       }
-      const sessionVersion = notificationsSessionVersion.current;
       const res = await api.notifications();
       if (
         sessionVersion !== notificationsSessionVersion.current ||
@@ -163,9 +163,11 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
         }, 4500);
       }
     } catch (error) {
-      setNotificationsError(
-        error instanceof Error ? error.message : "Unable to refresh notifications.",
-      );
+      if (sessionVersion === notificationsSessionVersion.current) {
+        setNotificationsError(
+          error instanceof Error ? error.message : "Unable to refresh notifications.",
+        );
+      }
     } finally {
       notificationsRefreshInFlight.current = false;
     }
