@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import * as Location from "expo-location";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -48,6 +49,23 @@ export default function HomeScreen() {
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [locating, setLocating] = useState(false);
   const [locationMessage, setLocationMessage] = useState("");
+  const [addingComboId, setAddingComboId] = useState<string | null>(null);
+
+  async function handleAddCombo(crate: NonNullable<NonNullable<typeof home>["combos"]>[number]) {
+    if (addingComboId) return;
+    setAddingComboId(crate.id);
+    try {
+      await addComboCrate(crate);
+      Alert.alert("Added to cart", `${crate.title} was added to your cart.`);
+    } catch (err) {
+      Alert.alert(
+        "Unable to add all items",
+        err instanceof Error ? err.message : "Please try again.",
+      );
+    } finally {
+      setAddingComboId(null);
+    }
+  }
 
   const filteredShelves = useMemo(() => {
     const shelves = home?.shelves ?? [];
@@ -361,12 +379,16 @@ export default function HomeScreen() {
                             {formatInr(crate.bundlePricePaise)}
                           </Text>
                           <Pressable
-                            onPress={() =>
-                              addComboCrate(crate).catch(() => undefined)
-                            }
-                            style={styles.comboBtn}
+                            onPress={() => void handleAddCombo(crate)}
+                            disabled={addingComboId !== null}
+                            style={[
+                              styles.comboBtn,
+                              addingComboId !== null && { opacity: 0.55 },
+                            ]}
                           >
-                            <Text style={styles.comboBtnText}>+ Add</Text>
+                            <Text style={styles.comboBtnText}>
+                              {addingComboId === crate.id ? "Adding..." : "+ Add"}
+                            </Text>
                           </Pressable>
                         </View>
                       </View>
