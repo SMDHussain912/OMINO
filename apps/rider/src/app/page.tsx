@@ -373,7 +373,7 @@ export default function RiderPanelPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F6FC] pb-12 text-[#14181F]">
+    <div className="min-h-screen bg-[#F7F6FC] pb-24 text-[#14181F]">
       <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -454,43 +454,6 @@ export default function RiderPanelPage() {
             {error}
           </div>
         )}
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setRiderTab("orders")}
-            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:flex-none sm:px-4 ${
-              riderTab === "orders"
-                ? "bg-[#6554D9] text-white"
-                : "border border-[#E8E5F2] bg-white text-[#706D83]"
-            }`}
-          >
-            📦 Crate Deliveries ({activeDeliveries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setRiderTab("requests")}
-            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:flex-none sm:px-4 ${
-              riderTab === "requests"
-                ? "bg-[#6554D9] text-white"
-                : "border border-[#E8E5F2] bg-white text-[#706D83]"
-            }`}
-          >
-            ⚡ Custom Requests (
-            {customRequests.filter((r) => r.status !== "completed").length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setRiderTab("account")}
-            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:flex-none sm:px-4 ${
-              riderTab === "account"
-                ? "bg-[#6554D9] text-white"
-                : "border border-[#E8E5F2] bg-white text-[#706D83]"
-            }`}
-          >
-            👤 Account
-          </button>
-        </div>
 
         {riderTab === "account" ? (
           <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
@@ -703,6 +666,24 @@ export default function RiderPanelPage() {
           })
         )}
       </main>
+
+      <nav aria-label="Rider navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E8E5F2] bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
+        <div className="mx-auto grid max-w-3xl grid-cols-3 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
+          <button type="button" aria-current={riderTab === "orders" ? "page" : undefined} onClick={() => setRiderTab("orders")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "orders" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+            <span className="text-xl leading-none">📦</span>
+            <span>Orders</span>
+          </button>
+          <button type="button" aria-current={riderTab === "requests" ? "page" : undefined} onClick={() => setRiderTab("requests")} className={`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "requests" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+            <span className="text-xl leading-none">💬</span>
+            <span>Custom Requests</span>
+            {customRequests.filter((request) => request.status !== "completed" && request.status !== "cancelled").length > 0 && <span className="absolute right-5 top-1 h-2 w-2 rounded-full bg-[#F8CB46]" />}
+          </button>
+          <button type="button" aria-current={riderTab === "account" ? "page" : undefined} onClick={() => setRiderTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "account" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+            <span className="text-xl leading-none">👤</span>
+            <span>Account</span>
+          </button>
+        </div>
+      </nav>
 
       {chatRequest && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
