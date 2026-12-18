@@ -2269,7 +2269,6 @@ export default function AdminPage() {
                     100,
                     Math.round(Number(editModal.mrpRupees) * 100),
                   ),
-                  stock: Math.max(0, Math.round(Number(editModal.stock))),
                   isBestseller: editModal.isBestseller,
                   isDeal: editModal.isDeal,
                   ...(editModal.imageDataUrl !== undefined
