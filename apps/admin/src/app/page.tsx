@@ -1087,7 +1087,7 @@ export default function AdminPage() {
               { label: "Total Orders", value: data.stats.totalOrders },
               { label: "Active Orders", value: data.stats.activeOrders },
               { label: "Products", value: data.stats.totalProducts },
-              { label: "Out of Stock", value: data.stats.outOfStockCount },
+
               { label: "Service Hubs", value: data.stats.serviceAreasCount },
             ].map((kpi) => (
               <div
@@ -1113,7 +1113,6 @@ export default function AdminPage() {
                 id: "products",
                 label: `Products (${data?.products.length ?? 0})`,
               },
-              { id: "procurement", label: "Suppliers & Purchase Orders" },
               {
                 id: "riders",
                 label: `Riders (${data?.riders?.length ?? 0})`,
@@ -1133,10 +1132,6 @@ export default function AdminPage() {
               {
                 id: "banners",
                 label: `Banners (${data?.banners.length ?? 0})`,
-              },
-              {
-                id: "areas",
-                label: `Service Hubs (${data?.serviceAreas.length ?? 0})`,
               },
               { id: "refunds", label: `Refunds (${refunds.length})` },
             ] as const
@@ -1284,17 +1279,6 @@ export default function AdminPage() {
                   placeholder="Search products by name, brand, or category..."
                   className="w-full min-w-[220px] max-w-md flex-1 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm focus:border-[#6554D9] focus:outline-none"
                 />
-                <select
-                  value={stockFilter}
-                  onChange={(e) => setStockFilter(e.target.value as "all" | "low" | "out")}
-                  aria-label="Filter products by stock level"
-                  className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold"
-                >
-                  <option value="all">All stock</option>
-                  <option value="low">Low stock (1–10)</option>
-                  <option value="out">Out of stock</option>
-                </select>
-              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1405,16 +1389,6 @@ export default function AdminPage() {
                   placeholder="MRP (₹)"
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 />
-                <input
-                  required
-                  type="number"
-                  value={newProd.stock}
-                  onChange={(e) =>
-                    setNewProd((p) => ({ ...p, stock: e.target.value }))
-                  }
-                  placeholder="Stock"
-                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
-                />
                 <select
                   required
                   value={newProd.merchantId}
@@ -1484,182 +1458,6 @@ export default function AdminPage() {
               </form>
             )}
 
-            <div className="grid gap-2 sm:grid-cols-3">
-              <button type="button" onClick={() => setStockFilter("all")} className={`rounded-xl border p-3 text-left ${stockFilter === "all" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}>
-                <div className="text-[10px] font-extrabold uppercase text-[#706D83]">Total products</div>
-                <div className="mt-1 text-xl font-black text-[#14181F]">{inventorySummary.total}</div>
-              </button>
-              <button type="button" onClick={() => setStockFilter("low")} className={`rounded-xl border p-3 text-left ${stockFilter === "low" ? "border-amber-400 bg-amber-50" : "border-[#E8E5F2] bg-white"}`}>
-                <div className="text-[10px] font-extrabold uppercase text-amber-700">Low stock · 1–10</div>
-                <div className="mt-1 text-xl font-black text-amber-800">{inventorySummary.low}</div>
-              </button>
-              <button type="button" onClick={() => setStockFilter("out")} className={`rounded-xl border p-3 text-left ${stockFilter === "out" ? "border-red-400 bg-red-50" : "border-[#E8E5F2] bg-white"}`}>
-                <div className="text-[10px] font-extrabold uppercase text-red-700">Out of stock</div>
-                <div className="mt-1 text-xl font-black text-red-700">{inventorySummary.out}</div>
-              </button>
-            </div>
-            <section className="space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-extrabold text-[#14181F]">Inventory analytics</h3>
-                  <p className="mt-1 text-[11px] text-[#7A8491]">All-time totals or choose a date range. Aggregated across complete history.</p>
-                </div>
-                <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#706D83]">{inventoryAnalytics?.movementCount.toLocaleString() ?? "—"} movements</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="text-[10px] font-bold text-[#706D83]">From <input type="date" value={movementFrom} onChange={(event) => setMovementFrom(event.target.value)} className="ml-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /></label>
-                <label className="text-[10px] font-bold text-[#706D83]">To <input type="date" min={movementFrom || undefined} value={movementTo} onChange={(event) => setMovementTo(event.target.value)} className="ml-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /></label>
-                {(movementFrom || movementTo) && <button type="button" onClick={() => { setMovementFrom(""); setMovementTo(""); }} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold">All time</button>}
-                <button type="button" onClick={() => void loadInventoryAnalytics()} disabled={inventoryAnalyticsLoading} className="rounded-lg bg-[#6554D9] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Apply range</button>
-              </div>
-              {inventoryAnalyticsLoading ? <p className="text-xs text-[#7A8491]">Loading full-history analytics…</p> : inventoryAnalyticsError ? <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{inventoryAnalyticsError}</p> : null}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded-xl bg-[#F0FDF4] p-3"><div className="text-[10px] font-bold uppercase text-emerald-700">Units sold</div><div className="mt-1 text-xl font-black text-emerald-800">{inventoryAnalytics?.sold ?? 0}</div></div>
-                <div className="rounded-xl bg-[#EFF6FF] p-3"><div className="text-[10px] font-bold uppercase text-blue-700">Units restocked</div><div className="mt-1 text-xl font-black text-blue-800">{inventoryAnalytics?.restocked ?? 0}</div></div>
-                <div className="rounded-xl bg-[#F5F3FF] p-3"><div className="text-[10px] font-bold uppercase text-violet-700">Units returned</div><div className="mt-1 text-xl font-black text-violet-800">{inventoryAnalytics?.returned ?? 0}</div></div>
-                <div className="rounded-xl bg-[#FFF7ED] p-3"><div className="text-[10px] font-bold uppercase text-orange-700">Adjustments</div><div className="mt-1 text-xl font-black text-orange-800">{inventoryAnalytics?.adjustmentCount ?? 0}<span className="ml-1 text-xs font-semibold">· {inventoryAnalytics?.adjustmentUnits ?? 0} units</span></div></div>
-              </div>
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="space-y-3">
-                  <h4 className="text-xs font-extrabold text-[#14181F]">Daily stock movement · latest 30 days</h4>
-                  <div className="space-y-2">
-                    {(inventoryAnalytics?.daily ?? []).slice().reverse().map((day) => {
-                      const maxDaily = Math.max(1, ...(inventoryAnalytics?.daily ?? []).map((item) => Math.max(item.sold, item.restocked)));
-                      return (
-                        <div key={day.date} className="grid grid-cols-[82px_1fr_1fr] items-center gap-2 text-[10px]">
-                          <span className="font-bold text-[#7A8491]">{new Date(`${day.date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
-                          <div className="flex h-5 items-center rounded bg-[#F0FDF4]"><div className="h-3 rounded bg-[#16A34A]" style={{ width: `${(day.sold / maxDaily) * 100}%` }} /><span className="ml-1 font-bold text-emerald-800">{day.sold}</span></div>
-                          <div className="flex h-5 items-center rounded bg-[#EFF6FF]"><div className="h-3 rounded bg-[#3B82F6]" style={{ width: `${(day.restocked / maxDaily) * 100}%` }} /><span className="ml-1 font-bold text-blue-800">{day.restocked}</span></div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div className="flex gap-4 text-[10px] font-semibold text-[#706D83]"><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#16A34A]" />Sold</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#3B82F6]" />Restocked</span></div>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-extrabold text-[#14181F]">Top-selling products</h4>
-                    {(inventoryAnalytics?.topSelling ?? []).length === 0 ? <p className="text-[11px] text-[#7A8491]">No sales in this date range.</p> : inventoryAnalytics?.topSelling.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate text-[#706D83]">{item.name}</span><strong className="shrink-0 text-[#14181F]">{item.quantity}</strong></div>)}
-                  </div>
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-extrabold text-[#14181F]">Most restocked</h4>
-                    {(inventoryAnalytics?.topRestocked ?? []).length === 0 ? <p className="text-[11px] text-[#7A8491]">No restocks in this date range.</p> : inventoryAnalytics?.topRestocked.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate text-[#706D83]">{item.name}</span><strong className="shrink-0 text-[#14181F]">{item.quantity}</strong></div>)}
-                  </div>
-                </div>
-              </div>
-            </section>
-            <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><h3 className="text-sm font-extrabold text-[#14181F]">Stock forecast & reorder planner</h3><p className="mt-1 text-[11px] text-[#7A8491]">Sales velocity over 30 days; reorder target is 14 days of projected demand.</p></div>
-                <button type="button" onClick={() => void loadInventoryForecast()} disabled={inventoryForecastLoading} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold disabled:opacity-50">Refresh forecast</button>
-              </div>
-              {inventoryForecastLoading ? <p className="text-xs text-[#7A8491]">Calculating stock forecast…</p> : inventoryForecastError ? <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{inventoryForecastError}</p> : null}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded-xl bg-red-50 p-3"><div className="text-[10px] font-bold uppercase text-red-700">Out of stock</div><div className="mt-1 text-xl font-black text-red-800">{inventoryForecast?.summary.outOfStock ?? 0}</div></div>
-                <div className="rounded-xl bg-orange-50 p-3"><div className="text-[10px] font-bold uppercase text-orange-700">Critical · ≤3 days</div><div className="mt-1 text-xl font-black text-orange-800">{inventoryForecast?.summary.critical ?? 0}</div></div>
-                <div className="rounded-xl bg-amber-50 p-3"><div className="text-[10px] font-bold uppercase text-amber-700">Reorder · ≤7 days</div><div className="mt-1 text-xl font-black text-amber-800">{inventoryForecast?.summary.reorder ?? 0}</div></div>
-                <div className="rounded-xl bg-blue-50 p-3"><div className="text-[10px] font-bold uppercase text-blue-700">Suggested units</div><div className="mt-1 text-xl font-black text-blue-800">{inventoryForecast?.summary.recommendedUnits ?? 0}</div></div>
-              </div>
-              <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-[11px]">
-                <thead><tr className="border-b border-zinc-100 text-[10px] uppercase text-[#7A8491]"><th className="px-2 py-2">Product</th><th className="px-2 py-2">Stock</th><th className="px-2 py-2">Sold / 30d</th><th className="px-2 py-2">Daily avg.</th><th className="px-2 py-2">Days left</th><th className="px-2 py-2">Reorder qty.</th><th className="px-2 py-2">Status</th></tr></thead>
-                <tbody>
-                  {(inventoryForecast?.products ?? []).filter((item) => item.status !== "healthy").map((item) => {
-                    const statusLabel = item.status === "out_of_stock" ? "Out of stock" : item.status === "critical" ? "Critical" : item.status === "reorder" ? "Reorder now" : "Plan reorder";
-                    const statusClass = item.status === "out_of_stock" || item.status === "critical" ? "bg-red-50 text-red-700" : item.status === "reorder" ? "bg-amber-50 text-amber-800" : "bg-blue-50 text-blue-700";
-                    return <tr key={item.productId} className="border-b border-zinc-50"><td className="px-2 py-2 font-bold text-[#14181F]">{item.name}</td><td className="px-2 py-2">{item.stock}</td><td className="px-2 py-2">{item.soldLast30Days}</td><td className="px-2 py-2">{item.averageDailySales.toFixed(2)}</td><td className="px-2 py-2">{item.daysRemaining === null ? "—" : item.daysRemaining}</td><td className="px-2 py-2 font-black">{item.recommendedReorder}</td><td className="px-2 py-2"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${statusClass}`}>{statusLabel}</span></td></tr>;
-                  })}
-                  {(inventoryForecast?.products ?? []).every((item) => item.status === "healthy") && <tr><td colSpan={7} className="px-2 py-5 text-center text-[#7A8491]">No products currently need a reorder.</td></tr>}
-                </tbody>
-              </table></div>
-              <p className="text-[10px] text-[#7A8491]">Estimate only; no purchase order is created. Products with no sales in the last 30 days have no days-left estimate.</p>
-            </section>
-            <h3 className="text-sm font-extrabold text-[#14181F]">Inventory history</h3>
-                  <p className="mt-1 text-[11px] text-[#7A8491]">Search and export the complete stock movement history.</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#706D83]">{inventoryHistoryTotal.toLocaleString()} matching records</span>
-                  <button
-                    type="button"
-                    onClick={downloadInventoryMovementsCsv}
-                    disabled={inventoryHistoryTotal === 0}
-                    className="rounded-xl bg-[#6554D9] px-3 py-2 text-xs font-bold text-white hover:bg-[#5141C5] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Export CSV
-                  </button>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  value={movementSearch}
-                  onChange={(event) => { setMovementSearch(event.target.value); setMovementPage(0); }}
-                  placeholder="Search product, reason, or actor..."
-                  aria-label="Search inventory activity"
-                  className="min-w-[220px] flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-[#6554D9] focus:outline-none"
-                />
-                <select
-                  value={movementTypeFilter}
-                  onChange={(event) => { setMovementTypeFilter(event.target.value); setMovementPage(0); }}
-                  aria-label="Filter inventory activity by action"
-                  className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold"
-                >
-                  <option value="all">All actions</option>
-                  <option value="restock">Restocks</option>
-                  <option value="adjustment">Adjustments</option>
-                  <option value="sale">Sales</option>
-                  <option value="return">Returns</option>
-                </select>
-                <input type="date" aria-label="Inventory history from date" value={movementFrom} onChange={(event) => { setMovementFrom(event.target.value); setMovementPage(0); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
-                <input type="date" aria-label="Inventory history to date" value={movementTo} min={movementFrom || undefined} onChange={(event) => { setMovementTo(event.target.value); setMovementPage(0); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
-                {(movementSearch || movementTypeFilter !== "all") && (
-                  <button
-                    type="button"
-                    onClick={() => { setMovementSearch(""); setMovementTypeFilter("all"); setMovementFrom(""); setMovementTo(""); setMovementPage(0); }}
-                    className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#706D83] hover:bg-zinc-50"
-                  >
-                    Clear filters
-                  </button>
-                )}
-              </div>
-              {inventoryHistoryLoading ? (
-                <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#7A8491]">Loading inventory history…</p>
-              ) : inventoryHistoryError ? (
-                <p className="rounded-xl bg-red-50 p-4 text-xs text-red-700">{inventoryHistoryError}</p>
-              ) : inventoryHistory.length === 0 ? (
-                <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#7A8491]">
-                  {inventoryHistoryTotal === 0 ? "No inventory activity matches these filters." : "No records on this page."}
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[680px] text-left text-xs">
-                    <thead className="text-[10px] uppercase text-[#7A8491]">
-                      <tr><th className="pb-2">Product</th><th className="pb-2">Action</th><th className="pb-2">Change</th><th className="pb-2">Stock</th><th className="pb-2">Reason / actor</th><th className="pb-2">When</th></tr>
-                    </thead>
-                    <tbody>
-                      {inventoryHistory.map((movement) => (
-                        <tr key={movement.id} className="border-t border-[#F0F2F4]">
-                          <td className="py-2.5 pr-3 font-bold text-[#14181F]">{movement.productName}</td>
-                          <td className="py-2.5 pr-3 capitalize">{movement.movementType.replaceAll("_", " ")}</td>
-                          <td className={`py-2.5 pr-3 font-extrabold ${movement.quantityDelta > 0 ? "text-emerald-700" : "text-red-600"}`}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta}</td>
-                          <td className="py-2.5 pr-3 tabular-nums">{movement.quantityBefore} → {movement.quantityAfter}</td>
-                          <td className="py-2.5 pr-3 text-[#706D83]">{movement.reason} · {movement.actorLabel}</td>
-                          <td className="py-2.5 whitespace-nowrap text-[#7A8491]">{new Date(movement.createdAt).toLocaleString()}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F2F4] pt-3">
-                <span className="text-[11px] text-[#7A8491]">{inventoryHistoryTotal === 0 ? "0 records" : `Showing ${movementPage * 100 + 1}–${Math.min((movementPage + 1) * 100, inventoryHistoryTotal)} of ${inventoryHistoryTotal}`}</span>
-                <div className="flex gap-2">
-                  <button type="button" disabled={movementPage === 0 || inventoryHistoryLoading} onClick={() => setMovementPage((page) => Math.max(0, page - 1))} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold disabled:opacity-40">Previous</button>
-                  <button type="button" disabled={(movementPage + 1) * 100 >= inventoryHistoryTotal || inventoryHistoryLoading} onClick={() => setMovementPage((page) => page + 1)} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold disabled:opacity-40">Next</button>
-                </div>
-              </div>
-            </section>
             <div className="space-y-2">
               {filteredProducts.map((p) => (
                 <div
@@ -1704,15 +1502,6 @@ export default function AdminPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                        p.stock > 0
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-red-50 text-red-600"
-                      }`}
-                    >
-                      Stock: {p.stock}
-                    </span>
                     <button
                       type="button"
                       onClick={() => openEditProductModal(p)}
@@ -1879,7 +1668,7 @@ export default function AdminPage() {
                     pincode: e.target.value.replace(/\D/g, ""),
                   }))
                 }
-                placeholder="Hub Pincode"
+                placeholder="Delivery Pincode"
                 className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
               />
               <button
