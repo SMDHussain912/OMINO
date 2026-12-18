@@ -169,6 +169,7 @@ export const adminRiderInputSchema = z.object({
 
 export const adminRiderCreateSchema = adminRiderInputSchema.extend({ email: emailSchema, password: z.string().min(10).max(128) });
 export const riderLoginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
+export const merchantLoginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
 
 export const adminAssignRiderSchema = z.object({
   riderId: z.string().uuid().nullable(),
