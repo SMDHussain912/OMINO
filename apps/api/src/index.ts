@@ -108,6 +108,7 @@ import {
 import { remainingEta, statusFromAge, trackingFromOrder } from "./lib/status";
 import { downloadDriveImage, uploadDriveImage } from "./lib/google-drive";
 import { getChatMedia, isChatMediaConfigured, uploadChatMedia } from "./lib/chat-media";
+import { getVapidPublicKey, isAllowedPushEndpoint, savePushSubscription, removePushSubscription, sendPushToActor } from "./lib/web-push";
 
 type Variables = {
   user: User | null;
@@ -1532,6 +1533,12 @@ app.post("/orders", async (c) => {
     type: "order",
     orderId,
   });
+  const merchantRecipients = await db.select({ merchantId: merchantOrderFulfillments.merchantId })
+    .from(merchantOrderFulfillments)
+    .where(eq(merchantOrderFulfillments.orderId, orderId));
+  await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
+    sendPushToActor("merchant", merchantId)
+  ));
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -2549,6 +2556,61 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   return session;
 }
 
+app.get("/push/vapid-public-key", (c) => {
+  const publicKey = getVapidPublicKey();
+  if (!publicKey || !process.env.VAPID_PRIVATE_KEY) {
+    return c.json({ error: "Push notifications are not configured" }, 503);
+  }
+  return c.json({ publicKey });
+});
+
+async function saveActorPushSubscription(
+  c: { req: { json: () => Promise<unknown> } },
+  actorType: "rider" | "merchant",
+  actorId: string,
+) {
+  const body = await c.req.json().catch(() => ({})) as {
+    endpoint?: unknown;
+    keys?: { p256dh?: unknown; auth?: unknown };
+  };
+  if (!isAllowedPushEndpoint(body.endpoint)) {
+    return { error: "Invalid push subscription endpoint" as const };
+  }
+  await savePushSubscription({
+    actorType,
+    actorId,
+    endpoint: body.endpoint,
+    p256dh: typeof body.keys?.p256dh === "string" ? body.keys.p256dh : undefined,
+    auth: typeof body.keys?.auth === "string" ? body.keys.auth : undefined,
+  });
+  return { ok: true as const };
+}
+
+app.post("/merchant/push-subscriptions", async (c) => {
+  const merchant = await requireMerchant(c);
+  const result = await saveActorPushSubscription(c, "merchant", merchant.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/merchant/push-subscriptions", async (c) => {
+  const merchant = await requireMerchant(c);
+  const body = await c.req.json().catch(() => ({})) as { endpoint?: unknown };
+  if (!isAllowedPushEndpoint(body.endpoint)) return c.json({ error: "Invalid push subscription endpoint" }, 400);
+  await removePushSubscription("merchant", merchant.id, body.endpoint);
+  return c.json({ ok: true });
+});
+app.post("/rider/push-subscriptions", async (c) => {
+  const rider = await requireRider(c);
+  const result = await saveActorPushSubscription(c, "rider", rider.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/rider/push-subscriptions", async (c) => {
+  const rider = await requireRider(c);
+  const body = await c.req.json().catch(() => ({})) as { endpoint?: unknown };
+  if (!isAllowedPushEndpoint(body.endpoint)) return c.json({ error: "Invalid push subscription endpoint" }, 400);
+  await removePushSubscription("rider", rider.id, body.endpoint);
+  return c.json({ ok: true });
+});
+
 app.post("/rider/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`rider-login:${ip}`, 10, 60_000);
@@ -3158,6 +3220,9 @@ app.post("/requests/:id/messages/media", async (c) => {
     mediaType: details.type, mediaObjectKey: mediaFileId, mediaContentType: mimeType,
     mediaSizeBytes: file.size, durationSeconds,
   }).returning();
+  const [assignedRider] = await db.select({ id: riders.id })
+    .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
+  if (assignedRider) await sendPushToActor("rider", assignedRider.id);
   return c.json({ message: serializeChatMessage(created, new URL(c.req.url).origin, "customer") }, 201);
 });
 
@@ -3176,6 +3241,9 @@ app.post("/requests/:id/messages", async (c) => {
   const [created] = await db.insert(customRequestMessages).values({
     requestId, senderRole: "customer", senderId: user.id, message,
   }).returning();
+  const [assignedRider] = await db.select({ id: riders.id })
+    .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
+  if (assignedRider) await sendPushToActor("rider", assignedRider.id);
   return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
 
@@ -3447,6 +3515,7 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
   if (!updated) {
     return c.json({ error: "Order changed while assigning rider. Refresh and try again." }, 409);
   }
+  if (body.riderId) await sendPushToActor("rider", body.riderId);
 
   return c.json({ order: await serializeOrder(orderId) });
 });
