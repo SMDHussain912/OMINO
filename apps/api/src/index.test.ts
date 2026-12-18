@@ -1172,6 +1172,10 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(riderCheckout.status, 200);
     const { order: riderOrder } = await riderCheckout.json() as { order: { id: string; bill: { grandTotalPaise: number } } };
+    // Reassigning a catalog product after checkout must not move its existing order portion.
+    await db.update(products)
+      .set({ merchantId: merchantTwoCreated.merchant.id })
+      .where(eq(products.id, riderProduct.id));
 
     const wrongAreaRider = await app.request("/admin/riders", {
       method: "POST",
@@ -1268,6 +1272,9 @@ describe("OMINO API endpoints", () => {
     assert.equal(merchantTwoPendingOrder.status, "pending");
     assert.equal(merchantTwoPendingOrder.items.length, 1);
     assert.equal(merchantTwoPendingOrder.items[0].productId, secondProduct.id);
+    await db.update(products)
+      .set({ merchantId: merchantCreated.merchant.id })
+      .where(eq(products.id, riderProduct.id));
 
     const blockedRiderPickup = await app.request(
       `/rider/orders/${riderOrder.id}/status`,
