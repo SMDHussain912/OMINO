@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Check,
   CheckCircle2,
   Clock3,
+  Bell,
+  BellRing,
   Search,
   CalendarDays,
   X,
@@ -76,11 +78,55 @@ export default function MerchantPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
+  const [newOrderIds, setNewOrderIds] = useState<string[]>([]);
+  const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const hasInitialOrderSnapshotRef = useRef(false);
+  const audioContextRef = useRef<AudioContext | null>(null);
 
   const notify = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => setToast((current) => current === message ? null : current), 3000);
   }, []);
+
+  const playNewOrderAlert = useCallback(() => {
+    if (!alertsEnabled) return;
+    try {
+      const context = audioContextRef.current ?? new window.AudioContext();
+      audioContextRef.current = context;
+      if (context.state === "suspended") void context.resume();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(880, context.currentTime);
+      oscillator.frequency.setValueAtTime(660, context.currentTime + 0.16);
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.18, context.currentTime + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.42);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.44);
+    } catch {
+      // Sound is best-effort; visual alerts must keep working.
+    }
+  }, [alertsEnabled]);
+
+  const enableAlerts = useCallback(async () => {
+    try {
+      if ("Notification" in window && Notification.permission === "default") {
+        await Notification.requestPermission();
+      }
+      const context = audioContextRef.current ?? new window.AudioContext();
+      audioContextRef.current = context;
+      await context.resume();
+      setAlertsEnabled(true);
+      notify("New-order sound alerts enabled.");
+    } catch {
+      setAlertsEnabled(true);
+      notify("Visual alerts enabled. Sound may be blocked by this browser.");
+    }
+  }, [notify]);
 
   const loadOrders = useCallback(async (tokenOverride?: string) => {
     const activeToken = tokenOverride ?? token;
@@ -101,8 +147,38 @@ export default function MerchantPage() {
         }
         throw new Error(result.error ?? "Could not load merchant orders");
       }
+      const nextOrders: MerchantOrder[] = result.orders ?? [];
+      const nextIds = new Set(nextOrders.map((order) => order.id));
+      if (!hasInitialOrderSnapshotRef.current) {
+        knownOrderIdsRef.current = nextIds;
+        hasInitialOrderSnapshotRef.current = true;
+      } else {
+        const incomingOrders = nextOrders.filter((order) =>
+          order.status === "pending" && !knownOrderIdsRef.current.has(order.id)
+        );
+        if (incomingOrders.length > 0) {
+          setNewOrderIds((current) => [...new Set([...current, ...incomingOrders.map((order) => order.id)])]);
+          playNewOrderAlert();
+          if ("Notification" in window && Notification.permission === "granted") {
+            const notification = new Notification(
+              incomingOrders.length === 1 ? "New OMINO order" : `${incomingOrders.length} new OMINO orders`,
+              {
+                body: incomingOrders.length === 1
+                  ? `New order from ${incomingOrders[0].customerName || "a customer"} is waiting.`
+                  : "New orders are waiting in your merchant portal.",
+                tag: "omino-merchant-new-orders",
+              }
+            );
+            notification.onclick = () => {
+              window.focus();
+              notification.close();
+            };
+          }
+        }
+        knownOrderIdsRef.current = nextIds;
+      }
       setMerchant(result.merchant ?? null);
-      setOrders(result.orders ?? []);
+      setOrders(nextOrders);
       setLastUpdated(new Date());
       setError(null);
     } catch (err) {
@@ -110,7 +186,7 @@ export default function MerchantPage() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, playNewOrderAlert]);
 
   useEffect(() => {
     try {
@@ -144,6 +220,9 @@ export default function MerchantPage() {
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.token) throw new Error(result.error ?? "Invalid email or password");
       try { window.sessionStorage.setItem("omino_merchant_token", result.token); } catch {}
+      knownOrderIdsRef.current = new Set();
+      hasInitialOrderSnapshotRef.current = false;
+      setNewOrderIds([]);
       setToken(result.token);
       setMerchant(result.merchant ?? null);
       setPassword("");
@@ -165,6 +244,7 @@ export default function MerchantPage() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "Could not complete this order");
+      setNewOrderIds((current) => current.filter((id) => id !== orderId));
       notify(result.readyForPickup
         ? "Your portion is ready. All stores are ready for rider pickup."
         : "Your portion is ready for rider pickup.");
@@ -193,6 +273,9 @@ export default function MerchantPage() {
     setToken(null);
     setMerchant(null);
     setOrders([]);
+    knownOrderIdsRef.current = new Set();
+    hasInitialOrderSnapshotRef.current = false;
+    setNewOrderIds([]);
     setTab("orders");
     setFilter("pending");
   }
@@ -224,6 +307,7 @@ export default function MerchantPage() {
     });
   }, [filter, pendingOrders, completedOrders, searchQuery, dateFrom, dateTo]);
   const hasOrderFilters = Boolean(searchQuery || dateFrom || dateTo);
+  const newOrderCount = newOrderIds.filter((id) => pendingOrders.some((order) => order.id === id)).length;
   const clearOrderFilters = () => {
     setSearchQuery("");
     setDateFrom("");
@@ -260,7 +344,13 @@ export default function MerchantPage() {
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EFEDFF] text-[#6554D9]"><Store size={21} /></div>
             <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#6554D9]">OMINO MERCHANT</p><h1 className="truncate text-sm font-extrabold">{merchant?.name ?? "Store dashboard"}</h1></div>
           </div>
-          <button type="button" onClick={() => void loadOrders()} disabled={loading} aria-label="Refresh orders" className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E8E5F2] text-[#6554D9]"><RefreshCw size={17} className={loading ? "animate-spin" : ""} /></button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => void enableAlerts()} aria-pressed={alertsEnabled} className={`flex h-10 items-center justify-center gap-2 rounded-xl border px-3 text-[11px] font-extrabold ${alertsEnabled ? "border-[#C9C2FF] bg-[#EFEDFF] text-[#5143B8]" : "border-[#E8E5F2] bg-white text-[#6554D9]"}`}>
+              {alertsEnabled ? <BellRing size={16} /> : <Bell size={16} />}
+              <span className="hidden sm:inline">{alertsEnabled ? "Alerts on" : "Enable alerts"}</span>
+            </button>
+            <button type="button" onClick={() => void loadOrders()} disabled={loading} aria-label="Refresh orders" className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E8E5F2] text-[#6554D9]"><RefreshCw size={17} className={loading ? "animate-spin" : ""} /></button>
+          </div>
         </div>
       </header>
 
@@ -268,7 +358,7 @@ export default function MerchantPage() {
         {error && <div role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">{error}</div>}
         {tab === "orders" ? (
           <>
-            <div className="flex items-end justify-between gap-3"><div><h2 className="text-xl font-black tracking-tight">Orders</h2><p className="mt-1 text-xs text-[#706D83]">Prepare your store items and mark your portion ready.</p></div>{lastUpdated && <p className="text-[10px] text-[#8A8798]">Updated {lastUpdated.toLocaleTimeString()}</p>}</div>
+            <div className="flex items-end justify-between gap-3"><div><h2 className="text-xl font-black tracking-tight">Orders</h2><p className="mt-1 text-xs text-[#706D83]">Prepare your store items and mark your portion ready.</p>{alertsEnabled && <p className="mt-1 text-[10px] font-semibold text-[#6554D9]">New-order alerts are active · checking every 8 seconds</p>}</div>{lastUpdated && <p className="text-[10px] text-[#8A8798]">Updated {lastUpdated.toLocaleTimeString()}</p>}</div>
             <div className="grid grid-cols-2 gap-3">
               <button type="button" onClick={() => setFilter("pending")} className={`rounded-2xl border p-4 text-left ${filter === "pending" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-[#706D83]">Pending</p><p className="mt-1 text-2xl font-black tabular-nums">{pendingOrders.length}</p></button>
               <button type="button" onClick={() => setFilter("completed")} className={`rounded-2xl border p-4 text-left ${filter === "completed" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-[#706D83]">Completed</p><p className="mt-1 text-2xl font-black tabular-nums">{completedOrders.length}</p></button>
@@ -293,7 +383,10 @@ export default function MerchantPage() {
                   <article key={order.id} className="space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-sm">
                     <div className="flex items-start justify-between gap-3">
                       <div><p className="text-[10px] font-black uppercase tracking-wide text-[#8A8798]">Order #{order.id.slice(0, 8)}</p><p className="mt-1 text-sm font-extrabold">{new Date(order.createdAt).toLocaleString()}</p></div>
-                      <span className={`rounded-full px-3 py-1 text-[10px] font-black uppercase ${order.status === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{order.status === "completed" ? "Ready for pickup" : "Pending"}</span>
+                      <div className="flex flex-col items-end gap-1">
+                        {newOrderIds.includes(order.id) && <span className="rounded-full bg-[#6554D9] px-2.5 py-1 text-[9px] font-black uppercase text-white">New</span>}
+                        <span className={`rounded-full px-3 py-1 text-[10px] font-black uppercase ${order.status === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{order.status === "completed" ? "Ready for pickup" : "Pending"}</span>
+                      </div>
                     </div>
                     <div className="rounded-xl bg-[#F8F7FC] p-3">
                       {order.items.map((item) => <div key={item.productId} className="flex items-center justify-between gap-3 py-1.5 text-xs"><div className="min-w-0"><p className="truncate font-bold text-[#29263B]">{item.emoji} {item.name}</p><p className="mt-0.5 text-[10px] text-[#706D83]">{item.unit} · Qty {item.quantity}</p></div><p className="shrink-0 font-extrabold tabular-nums">{formatInr(item.pricePaise * item.quantity)}</p></div>)}
@@ -330,7 +423,7 @@ export default function MerchantPage() {
 
       <nav aria-label="Merchant navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E8E5F2] bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
         <div className="mx-auto grid max-w-3xl grid-cols-2 px-3 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
-          <button type="button" aria-current={tab === "orders" ? "page" : undefined} onClick={() => setTab("orders")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "orders" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83]"}`}><Package size={20} /><span>Orders</span></button>
+          <button type="button" aria-current={tab === "orders" ? "page" : undefined} onClick={() => setTab("orders")} className={`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "orders" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83]"}`}><Package size={20} /><span>Orders</span>{newOrderCount > 0 && <span className="absolute right-[calc(50%-28px)] top-1 min-w-5 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black leading-none text-white">{newOrderCount > 9 ? "9+" : newOrderCount}</span>}</button>
           <button type="button" aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "account" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83]"}`}><UserRound size={20} /><span>Account</span></button>
         </div>
       </nav>
