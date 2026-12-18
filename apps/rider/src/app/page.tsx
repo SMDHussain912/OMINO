@@ -72,6 +72,20 @@ export default function RiderPanelPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+
+  useEffect(() => {
+    if (!savedToken || !("serviceWorker" in navigator)) {
+      setPushEnabled(false);
+      return;
+    }
+    let active = true;
+    void navigator.serviceWorker.getRegistration("/").then((registration) =>
+      registration?.pushManager.getSubscription()
+    ).then((subscription) => {
+      if (active) setPushEnabled(Boolean(subscription));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [savedToken]);
   const prevActiveCountRef = useRef<number | null>(null);
   const ordersRefreshInFlightRef = useRef(false);
   const activeRiderTokenRef = useRef<string | null>(null);
