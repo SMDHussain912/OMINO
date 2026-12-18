@@ -83,9 +83,7 @@ export function ProductCard({
           <View style={styles.etaPill}>
             <Text style={styles.eta}>⏱ 10 MINS</Text>
           </View>
-          {product.inStock && product.stock <= 5 && (
-            <Text style={styles.lowStock}>Only {product.stock}</Text>
-          )}
+
         </View>
 
         <Text numberOfLines={2} style={styles.name}>
@@ -102,11 +100,7 @@ export function ProductCard({
           )}
         </View>
 
-        {!product.inStock ? (
-          <View style={styles.oosBadge}>
-            <Text style={styles.oosText}>Out</Text>
-          </View>
-        ) : qty === 0 ? (
+        {qty === 0 ? (
           <Pressable
             onPress={() => setItemQty(product.id, 1).catch(() => undefined)}
             style={styles.addBtn}
@@ -216,11 +210,7 @@ export function ProductCard({
                   )}
                 </View>
 
-                {!activeProduct.inStock ? (
-                  <View style={styles.oosBadge}>
-                    <Text style={styles.oosText}>Out of stock</Text>
-                  </View>
-                ) : activeQty === 0 ? (
+                {activeQty === 0 ? (
                   <Pressable
                     onPress={() =>
                       setItemQty(activeProduct.id, 1).catch(() => undefined)
