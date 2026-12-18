@@ -122,14 +122,20 @@ after(async () => {
   const riderTestProducts = await db
     .select({ id: products.id })
     .from(products)
-    .where(eq(products.name, "Rider Lifecycle Test Product"));
+    .where(or(
+      eq(products.name, "Rider Lifecycle Test Product"),
+      eq(products.name, "Rider Lifecycle Test Product Two"),
+    ));
   for (const p of riderTestProducts) {
     await db.delete(inventoryMovements).where(eq(inventoryMovements.productId, p.id));
     await db.delete(inventory).where(eq(inventory.productId, p.id));
     await db.delete(products).where(eq(products.id, p.id));
   }
   const testMerchants = await db.select({ id: merchants.id })
-    .from(merchants).where(eq(merchants.name, "Rider Lifecycle Merchant"));
+    .from(merchants).where(or(
+      eq(merchants.name, "Rider Lifecycle Merchant"),
+      eq(merchants.name, "Rider Lifecycle Merchant Two"),
+    ));
   for (const merchant of testMerchants) {
     await db.delete(merchantSessions).where(eq(merchantSessions.merchantId, merchant.id));
     await db.delete(merchants).where(eq(merchants.id, merchant.id));
@@ -1083,6 +1089,38 @@ describe("OMINO API endpoints", () => {
       .set({ merchantId: merchantCreated.merchant.id })
       .where(eq(products.id, riderProduct.id));
 
+    const merchantTwoEmail = `rider.lifecycle.merchant.two-${Date.now()}@example.com`;
+    const merchantTwoCreate = await app.request("/admin/merchants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+      body: JSON.stringify({
+        name: "Rider Lifecycle Merchant Two",
+        phone: "+91 98111 22336",
+        email: merchantTwoEmail,
+        password: "MerchantPass#2026",
+        address: "Kakinada second test store",
+      }),
+    });
+    assert.equal(merchantTwoCreate.status, 201);
+    const merchantTwoCreated = await merchantTwoCreate.json() as { merchant: { id: string } };
+    const secondProductResponse = await app.request("/admin/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+      body: JSON.stringify({
+        name: "Rider Lifecycle Test Product Two",
+        brand: "OMINO",
+        unit: "1 pack",
+        emoji: "S",
+        tint: "#EFEDFF",
+        pricePaise: 4900,
+        mrpPaise: 5900,
+        categoryId: riderCategoryId,
+        merchantId: merchantTwoCreated.merchant.id,
+      }),
+    });
+    assert.equal(secondProductResponse.status, 200);
+    const secondProduct = (await secondProductResponse.json() as { product: { id: string } }).product;
+
     const merchantLogin = await app.request("/merchant/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1090,6 +1128,13 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(merchantLogin.status, 200);
     const merchantSession = await merchantLogin.json() as { token: string };
+    const merchantTwoLogin = await app.request("/merchant/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: merchantTwoEmail, password: "MerchantPass#2026" }),
+    });
+    assert.equal(merchantTwoLogin.status, 200);
+    const merchantTwoSession = await merchantTwoLogin.json() as { token: string };
 
     const riderCartItem = await app.request("/cart", {
       method: "POST",
@@ -1101,6 +1146,16 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ productId: riderProduct.id, quantity: 2 }),
     });
     assert.equal(riderCartItem.status, 200);
+    const secondRiderCartItem = await app.request("/cart", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+        "X-Cart-Id": session.cart.id,
+      },
+      body: JSON.stringify({ productId: secondProduct.id, quantity: 1 }),
+    });
+    assert.equal(secondRiderCartItem.status, 200);
     const riderCheckout = await app.request("/orders", {
       method: "POST",
       headers: checkoutHeaders,
@@ -1192,6 +1247,18 @@ describe("OMINO API endpoints", () => {
     assert.equal(merchantPendingOrder.status, "pending");
     assert.equal(merchantPendingOrder.items.length, 1);
     assert.ok(merchantPendingOrder.merchantSubtotalPaise > 0);
+    const merchantTwoOrdersPending = await app.request("/merchant/orders", {
+      headers: { Authorization: `Bearer ${merchantTwoSession.token}` },
+    });
+    assert.equal(merchantTwoOrdersPending.status, 200);
+    const merchantTwoOrdersPendingBody = await merchantTwoOrdersPending.json() as {
+      orders: { id: string; status: string; items: { productId: string }[] }[];
+    };
+    const merchantTwoPendingOrder = merchantTwoOrdersPendingBody.orders.find((entry) => entry.id === riderOrder.id);
+    assert.ok(merchantTwoPendingOrder);
+    assert.equal(merchantTwoPendingOrder.status, "pending");
+    assert.equal(merchantTwoPendingOrder.items.length, 1);
+    assert.equal(merchantTwoPendingOrder.items[0].productId, secondProduct.id);
 
     const blockedRiderPickup = await app.request(
       `/rider/orders/${riderOrder.id}/status`,
@@ -1212,7 +1279,14 @@ describe("OMINO API endpoints", () => {
     );
     assert.equal(merchantComplete.status, 200);
     const merchantCompleteBody = await merchantComplete.json() as { readyForPickup: boolean };
-    assert.equal(merchantCompleteBody.readyForPickup, true);
+    assert.equal(merchantCompleteBody.readyForPickup, false);
+    const merchantTwoComplete = await app.request(
+      `/merchant/orders/${riderOrder.id}/complete`,
+      { method: "PATCH", headers: { Authorization: `Bearer ${merchantTwoSession.token}` } },
+    );
+    assert.equal(merchantTwoComplete.status, 200);
+    const merchantTwoCompleteBody = await merchantTwoComplete.json() as { readyForPickup: boolean };
+    assert.equal(merchantTwoCompleteBody.readyForPickup, true);
     const duplicateMerchantComplete = await app.request(
       `/merchant/orders/${riderOrder.id}/complete`,
       { method: "PATCH", headers: { Authorization: `Bearer ${merchantSession.token}` } },
@@ -1387,6 +1461,11 @@ describe("OMINO API endpoints", () => {
       headers: { Authorization: `Bearer ${merchantSession.token}` },
     });
     assert.equal(merchantLogout.status, 200);
+    const merchantTwoLogout = await app.request("/merchant/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${merchantTwoSession.token}` },
+    });
+    assert.equal(merchantTwoLogout.status, 200);
     const revokedMerchantOrders = await app.request("/merchant/orders", {
       headers: { Authorization: `Bearer ${merchantSession.token}` },
     });
