@@ -13,12 +13,6 @@ try {
   const migration = await readFile(migrationUrl, "utf8");
   await client.unsafe(migration);
   console.info(`[db] ${filename} applied`);
-  for (const nextFilename of ["0014_custom_request_chat_media.sql", "0015_rider_availability.sql"]) {
-    const nextUrl = new URL(`../../drizzle/${nextFilename}`, import.meta.url);
-    const nextMigration = await readFile(nextUrl, "utf8");
-    await client.unsafe(nextMigration);
-    console.info(`[db] ${nextFilename} applied`);
-  }
 } finally {
   await client.end();
 }
