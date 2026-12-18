@@ -4,7 +4,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import type { CustomRequest, CustomRequestMessage, NearbyRiderMatch } from "@omino/shared";
-import { api } from "@/lib/api";
+import { api, mobileStorage } from "@/lib/api";
 import { useOmino } from "@/context/OminoContext";
 
 const QUICK_PROMPTS = [
@@ -222,7 +222,7 @@ export default function RequestScreen() {
                       {chatMessages.length === 0 ? <Text style={styles.muted}>Start the conversation with your rider.</Text> : chatMessages.map(message => (
                         <View key={message.id} style={[styles.messageBubble, message.senderRole === "customer" ? styles.ownMessage : styles.otherMessage]}>
                           <Text style={styles.messageSender}>{message.senderRole === "customer" ? "You" : "Rider"}</Text>
-                          {message.mediaType === "image" && message.mediaUrl ? <Image source={{ uri: message.mediaUrl }} style={styles.chatImage} resizeMode="contain" /> : null}
+                          {message.mediaType === "image" && message.mediaUrl ? <Image source={{ uri: message.mediaUrl, headers: { Authorization: `Bearer ${mobileStorage.getToken() ?? ""}` } }} style={styles.chatImage} resizeMode="contain" /> : null}
                           {message.mediaType === "audio" && message.mediaUrl ? <Pressable onPress={() => void Linking.openURL(message.mediaUrl!)} style={styles.audioMessage}><Text style={styles.audioMessageText}>▶ Play rider voice message</Text></Pressable> : null}
                           {!!message.message && <Text style={styles.messageText}>{message.message}</Text>}
                           <Text style={styles.messageTime}>{new Date(message.createdAt).toLocaleTimeString()}</Text>
