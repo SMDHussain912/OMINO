@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Check,
   CheckCircle2,
@@ -124,7 +124,7 @@ export default function MerchantPage() {
     return () => window.clearInterval(interval);
   }, [token, loadOrders]);
 
-  async function signIn(event: React.FormEvent<HTMLFormElement>) {
+  async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loginLoading) return;
     setLoginLoading(true);
