@@ -1918,7 +1918,17 @@ app.get("/admin/overview", async (c) => {
       db.select().from(serviceAreas).orderBy(serviceAreas.pincode),
       db.select().from(coupons).orderBy(desc(coupons.createdAt)),
       db.select().from(supportClaims).orderBy(desc(supportClaims.createdAt)),
-      db.select().from(riders).orderBy(desc(riders.createdAt)),
+      db.select({
+        id: riders.id,
+        name: riders.name,
+        phone: riders.phone,
+        vehicle: riders.vehicle,
+        pincode: riders.pincode,
+        rating: riders.rating,
+        isActive: riders.isActive,
+        isOnline: riders.isOnline,
+        createdAt: riders.createdAt,
+      }).from(riders).orderBy(desc(riders.createdAt)),
     ]);
 
   // Serialize independent orders concurrently and reuse the rows already
