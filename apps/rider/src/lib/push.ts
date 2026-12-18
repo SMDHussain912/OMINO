@@ -13,15 +13,15 @@ export async function enableWebPush(token: string, role: "rider" | "merchant"): 
   if (!window.isSecureContext) {
     throw new Error("Push notifications require HTTPS (localhost is allowed for development).");
   }
+  const permission = Notification.permission === "granted"
+    ? "granted"
+    : await Notification.requestPermission();
+  if (permission !== "granted") throw new Error("Allow notifications in your browser settings to continue.");
   const keyResponse = await fetch(`${API_URL}/push/vapid-public-key`, { cache: "no-store" });
   const keyData = await keyResponse.json().catch(() => ({}));
   if (!keyResponse.ok || typeof keyData.publicKey !== "string" || !keyData.publicKey) {
     throw new Error("Push notifications are not configured on the OMINO server yet.");
   }
-  const permission = Notification.permission === "granted"
-    ? "granted"
-    : await Notification.requestPermission();
-  if (permission !== "granted") throw new Error("Allow notifications in your browser settings to continue.");
 
   const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   await navigator.serviceWorker.ready;
