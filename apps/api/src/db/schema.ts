@@ -286,9 +286,7 @@ export const orderItems = pgTable("order_items", {
   emoji: text("emoji").notNull(),
   quantity: integer("quantity").notNull(),
   pricePaise: integer("price_paise").notNull(),
-}, (table) => [
-  uniqueIndex("order_items_order_product_unique").on(table.orderId, table.productId),
-]);
+});
 
 export const merchantOrderFulfillments = pgTable(
   "merchant_order_fulfillments",
