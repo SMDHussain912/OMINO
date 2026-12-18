@@ -24,6 +24,12 @@ export default function RiderPanelPage() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const [mediaUploading, setMediaUploading] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const recordingStartedAtRef = useRef<number>(0);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
   const seenMessageIdsRef = useRef<Record<string, string>>({});
   const unreadPollInFlightRef = useRef(false);
@@ -247,6 +253,72 @@ export default function RiderPanelPage() {
       notify(err instanceof Error ? err.message : "Could not send message");
     } finally {
       setChatSending(false);
+    }
+  }
+
+  async function sendChatMedia(file: Blob, filename: string, durationSeconds = 0) {
+    if (!savedToken || !chatRequest || mediaUploading) return;
+    setMediaUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file, filename);
+      if (durationSeconds > 0) form.append("durationSeconds", String(durationSeconds));
+      const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages/media`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${savedToken}` },
+        body: form,
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json.error ?? "Could not upload media");
+      const latest = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+        headers: { Authorization: `Bearer ${savedToken}` },
+      });
+      const data = await latest.json().catch(() => ({}));
+      if (latest.ok) applyChatMessages(data.messages ?? []);
+      notify(file.type.startsWith("audio/") ? "Voice message sent" : "Photo sent");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not upload media");
+    } finally {
+      setMediaUploading(false);
+    }
+  }
+
+  async function toggleVoiceRecording() {
+    if (recording) {
+      mediaRecorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      notify("Voice recording is not supported by this browser");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordingStreamRef.current = stream;
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks: BlobPart[] = [];
+      recordingStartedAtRef.current = Date.now();
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onerror = () => notify("Voice recording failed. Try again.");
+      recorder.onstop = () => {
+        const duration = Math.min(120, Math.max(1, Math.round((Date.now() - recordingStartedAtRef.current) / 1000)));
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        stream.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        if (blob.size > 0) void sendChatMedia(blob, "voice-message.webm", duration);
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      notify("Microphone permission is required to record a voice message");
     }
   }
 
@@ -695,14 +767,21 @@ export default function RiderPanelPage() {
             <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
               {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">No messages yet. Message the customer with an update.</p> :
                 chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
-                  <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
+                  {msg.mediaType === "image" && msg.mediaUrl ? <a href={msg.mediaUrl} target="_blank" rel="noreferrer"><img src={msg.mediaUrl} alt="Chat attachment" className="mb-2 max-h-64 max-w-full rounded-xl object-contain" /></a> : null}
+                  {msg.mediaType === "audio" && msg.mediaUrl ? <audio controls preload="metadata" src={msg.mediaUrl} className="mb-2 max-w-full" /> : null}
+                  {msg.message ? <p className="whitespace-pre-wrap text-sm">{msg.message}</p> : null}
+                  <p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
                 </div>)}
               <div ref={chatEndRef} />
             </div>
-            <form onSubmit={sendChatMessage} className="flex gap-2 border-t border-[#E8E5F2] p-3">
+            <form onSubmit={sendChatMessage} className="flex items-center gap-2 border-t border-[#E8E5F2] p-3">
               <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message customer…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" />
-              <button disabled={!chatDraft.trim() || chatSending} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button>
+              <button type="button" onClick={() => photoInputRef.current?.click()} disabled={mediaUploading || recording} aria-label="Attach photo" title="Attach photo" className="rounded-xl border border-[#E8E5F2] px-3 py-2 text-lg disabled:opacity-50">📷</button>
+              <button type="button" onClick={() => void toggleVoiceRecording()} disabled={mediaUploading} aria-label={recording ? "Stop recording" : "Record voice message"} title={recording ? "Stop and send recording" : "Record voice message"} className={`rounded-xl px-3 py-2 text-lg disabled:opacity-50 ${recording ? "bg-red-100 text-red-700" : "border border-[#E8E5F2]"}`}>{recording ? "⏹" : "🎙️"}</button>
+              <button disabled={!chatDraft.trim() || chatSending || mediaUploading || recording} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button>
+              <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void sendChatMedia(file, file.name); event.currentTarget.value = ""; }} />
             </form>
+            {(recording || mediaUploading) && <p className="border-t border-[#E8E5F2] px-4 pb-3 text-[11px] font-semibold text-[#6554D9]">{recording ? "● Recording… tap stop to send" : "Uploading attachment…"}</p>}
           </section>
         </div>
       )}
