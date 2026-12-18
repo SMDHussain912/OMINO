@@ -112,7 +112,7 @@ export default function AdminPage() {
 
   const [prodSearch, setProdSearch] = useState("");
   const [showNewProd, setShowNewProd] = useState(false);
-  const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", address: "" });
+  const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", password: "", address: "" });
   const [merchantBusy, setMerchantBusy] = useState(false);
   const [newProd, setNewProd] = useState({
     name: "",
@@ -893,11 +893,12 @@ export default function AdminPage() {
           </section>
         ) : tab === "products" ? (
           <section className="space-y-4">
-            <form onSubmit={async (e) => { e.preventDefault(); setMerchantBusy(true); try { await adminFetch("/admin/merchants", { method: "POST", body: JSON.stringify(newMerchant) }); setNewMerchant({ name: "", phone: "", email: "", address: "" }); notify("Merchant added"); loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not add merchant"); } finally { setMerchantBusy(false); } }} className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-2">
-              <div className="sm:col-span-2"><h2 className="text-sm font-extrabold text-[#14181F]">Merchants</h2><p className="mt-1 text-xs text-[#706D83]">Add stores here, then assign each product to one of them.</p></div>
+            <form onSubmit={async (e) => { e.preventDefault(); setMerchantBusy(true); try { await adminFetch("/admin/merchants", { method: "POST", body: JSON.stringify(newMerchant) }); setNewMerchant({ name: "", phone: "", email: "", password: "", address: "" }); notify("Merchant added"); loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not add merchant"); } finally { setMerchantBusy(false); } }} className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-2">
+              <div className="sm:col-span-2"><h2 className="text-sm font-extrabold text-[#14181F]">Merchants</h2><p className="mt-1 text-xs text-[#706D83]">Add stores here, set their login credentials, then assign products to them.</p></div>
               <input required value={newMerchant.name} onChange={(e) => setNewMerchant((m) => ({ ...m, name: e.target.value }))} placeholder="Merchant name" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input value={newMerchant.phone} onChange={(e) => setNewMerchant((m) => ({ ...m, phone: e.target.value }))} placeholder="Contact phone" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-              <input type="email" value={newMerchant.email} onChange={(e) => setNewMerchant((m) => ({ ...m, email: e.target.value }))} placeholder="Email (optional)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <input required type="email" value={newMerchant.email} onChange={(e) => setNewMerchant((m) => ({ ...m, email: e.target.value }))} placeholder="Merchant login email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <input required type="password" minLength={10} value={newMerchant.password} onChange={(e) => setNewMerchant((m) => ({ ...m, password: e.target.value }))} placeholder="Temporary password (10+ characters)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input value={newMerchant.address} onChange={(e) => setNewMerchant((m) => ({ ...m, address: e.target.value }))} placeholder="Address (optional)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <button disabled={merchantBusy} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantBusy ? "Saving…" : "+ Add Merchant"}</button>
               <div className="sm:col-span-2 flex flex-wrap gap-2">{(data?.merchants ?? []).map((merchant) => <span key={merchant.id} className="rounded-lg bg-[#F4F2FF] px-3 py-1.5 text-xs font-bold text-[#5143B8]">{merchant.name}</span>)}</div>
