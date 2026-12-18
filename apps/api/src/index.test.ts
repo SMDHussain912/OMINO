@@ -817,6 +817,11 @@ describe("OMINO API endpoints", () => {
     });
     const offlineRequestRows = (await offlineRequests.json() as { requests: { id: string }[] }).requests;
     assert.equal(offlineRequestRows.some((row) => row.id === customReqBody.request.id), false);
+    const offlineAcceptAttempt = await app.request(`/rider/requests/${customReqBody.request.id}/accept`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    assert.equal(offlineAcceptAttempt.status, 409);
 
     const availabilityUpdate = await app.request("/rider/availability", {
       method: "PATCH",
