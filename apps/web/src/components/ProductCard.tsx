@@ -78,11 +78,6 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#0C831F]" />
             <span>10 MINS</span>
           </div>
-          {product.inStock && product.stock <= 5 && (
-            <span className="text-[10px] font-bold text-amber-600">
-              Only {product.stock} left
-            </span>
-          )}
         </div>
 
         <h3 className="mt-1.5 line-clamp-2 min-h-[2.25rem] text-[13px] font-semibold leading-[1.3] text-[#1F1F1F]">
@@ -103,11 +98,7 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
           )}
         </div>
 
-        {!product.inStock ? (
-          <span className="rounded-lg border border-zinc-200 bg-zinc-100 px-2 py-1.5 text-[10px] font-bold uppercase text-zinc-500">
-            Out of stock
-          </span>
-        ) : qty === 0 ? (
+        {qty === 0 ? (
           <button
             type="button"
             onClick={() => setItemQty(product.id, 1)}
