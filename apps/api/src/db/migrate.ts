@@ -8,10 +8,15 @@ if (!databaseUrl) {
 
 const client = postgres(databaseUrl, { max: 1 });
 try {
-  const migrationUrl = new URL("../../drizzle/0013_merchants_and_stockless_catalog.sql", import.meta.url);
-  const migration = await readFile(migrationUrl, "utf8");
-  await client.unsafe(migration);
-  console.info("[db] Merchant migration applied");
+  for (const filename of [
+    "0013_merchants_and_stockless_catalog.sql",
+    "0014_custom_request_chat_media.sql",
+  ]) {
+    const migrationUrl = new URL(`../../drizzle/${filename}`, import.meta.url);
+    const migration = await readFile(migrationUrl, "utf8");
+    await client.unsafe(migration);
+    console.info(`[db] ${filename} applied`);
+  }
 } finally {
   await client.end();
 }
