@@ -110,12 +110,6 @@ after(async () => {
   await db.delete(otpChallenges).where(eq(otpChallenges.phone, "9876543211"));
   await db.delete(notifications).where(eq(notifications.title, "Test Broadcast"));
   await db.delete(riders).where(eq(riders.name, "Bulk Rider 1"));
-  const testMerchants = await db.select({ id: merchants.id })
-    .from(merchants).where(eq(merchants.name, "Rider Lifecycle Merchant"));
-  for (const merchant of testMerchants) {
-    await db.delete(merchantSessions).where(eq(merchantSessions.merchantId, merchant.id));
-    await db.delete(merchants).where(eq(merchants.id, merchant.id));
-  }
   const bulkProds = await db
     .select({ id: products.id })
     .from(products)
@@ -133,6 +127,12 @@ after(async () => {
     await db.delete(inventoryMovements).where(eq(inventoryMovements.productId, p.id));
     await db.delete(inventory).where(eq(inventory.productId, p.id));
     await db.delete(products).where(eq(products.id, p.id));
+  }
+  const testMerchants = await db.select({ id: merchants.id })
+    .from(merchants).where(eq(merchants.name, "Rider Lifecycle Merchant"));
+  for (const merchant of testMerchants) {
+    await db.delete(merchantSessions).where(eq(merchantSessions.merchantId, merchant.id));
+    await db.delete(merchants).where(eq(merchants.id, merchant.id));
   }
   } finally {
     // Never leave postgres-js sockets open when cleanup itself fails.
