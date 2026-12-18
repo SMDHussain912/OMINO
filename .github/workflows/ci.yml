@@ -1,4 +1,4 @@
-name: OMINO CI
+name: OMINO CI # stockless catalog and merchant assignment
 
 on:
   push:
