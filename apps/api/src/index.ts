@@ -18,6 +18,7 @@ import {
   adminLoginSchema,
   adminOrderStatusSchema,
   adminProductInputSchema,
+  adminMerchantInputSchema,
   adminProductPatchSchema,
   adminRiderInputSchema,
   adminRiderCreateSchema,
@@ -60,6 +61,7 @@ import {
   customRequestMessages,
   inventory,
   inventoryMovements,
+  merchants,
   suppliers,
   purchaseOrders,
   purchaseOrderItems,
@@ -1396,12 +1398,6 @@ app.post("/orders", async (c) => {
   const cart = await readCart(c.get("cartId"));
   if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
 
-  for (const item of cart.items) {
-    if (!item.product.inStock || item.quantity > item.product.stock) {
-      return c.json({ error: `${item.product.name} is out of stock` }, 409);
-    }
-  }
-
   let bill = calculateBill(
     cart.bill.itemTotalPaise,
     body.couponCode,
@@ -1499,36 +1495,6 @@ app.post("/orders", async (c) => {
       .returning();
 
     for (const item of lockedCart.items) {
-      const updatedInventory = await tx
-        .update(inventory)
-        .set({ quantity: sql`${inventory.quantity} - ${item.quantity}` })
-        .where(
-          and(
-            eq(inventory.productId, item.product.id),
-            gte(inventory.quantity, item.quantity),
-          ),
-        )
-        .returning({ quantity: inventory.quantity });
-
-      if (updatedInventory.length) {
-        const quantityAfter = updatedInventory[0].quantity;
-        await tx.insert(inventoryMovements).values({
-          productId: item.product.id,
-          movementType: "sale",
-          quantityDelta: -item.quantity,
-          quantityBefore: quantityAfter + item.quantity,
-          quantityAfter,
-          reason: `Order ${order.id}`,
-          actorLabel: "Checkout",
-        });
-      }
-
-      if (!updatedInventory.length) {
-        throw Object.assign(new Error(`${item.product.name} is out of stock`), {
-          status: 409,
-        });
-      }
-
       await tx.insert(orderItems).values({
         orderId: order.id,
         productId: item.product.id,
@@ -2455,6 +2421,7 @@ app.get("/admin/overview", async (c) => {
       serviceAreasCount: areaRows.length,
     },
     products: allProducts,
+    merchants: (await db.select().from(merchants).orderBy(merchants.name)).map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
     inventoryMovements: movementRows.map((movement) => ({
       ...movement,
       createdAt: movement.createdAt.toISOString(),
@@ -2519,9 +2486,25 @@ app.post("/admin/categories", async (c) => {
   return c.json({ category: created });
 });
 
+app.get("/admin/merchants", async (c) => {
+  await requireAdmin(c);
+  const rows = await db.select().from(merchants).orderBy(desc(merchants.createdAt));
+  return c.json({ merchants: rows.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })) });
+});
+
+app.post("/admin/merchants", async (c) => {
+  await requireAdmin(c);
+  const body = adminMerchantInputSchema.parse(await c.req.json());
+  const [created] = await db.insert(merchants).values(body).returning();
+  return c.json({ merchant: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
+});
+
 app.post("/admin/products", async (c) => {
   await requireAdmin(c);
   const body = adminProductInputSchema.parse(await c.req.json());
+  const [merchant] = await db.select({ id: merchants.id }).from(merchants)
+    .where(and(eq(merchants.id, body.merchantId), eq(merchants.isActive, true))).limit(1);
+  if (!merchant) return c.json({ error: "Active merchant not found" }, 404);
   const slug = `${body.brand}-${body.name}-${body.unit}-${Date.now().toString(36)}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -2548,11 +2531,11 @@ app.post("/admin/products", async (c) => {
         pricePaise: body.pricePaise,
         mrpPaise: body.mrpPaise,
         categoryId: body.categoryId,
+        merchantId: body.merchantId,
         isBestseller: body.isBestseller,
         isDeal: body.isDeal,
       })
       .returning();
-    await tx.insert(inventory).values({ productId: product.id, quantity: body.stock });
     return product;
   });
 
@@ -2601,15 +2584,12 @@ app.post("/admin/products/bulk", async (c) => {
           pricePaise: item.pricePaise,
           mrpPaise: Math.max(item.mrpPaise, item.pricePaise),
           categoryId,
+          merchantId: (await tx.select({ id: merchants.id }).from(merchants).where(eq(merchants.isActive, true)).limit(1))[0]?.id,
           isBestseller: false,
           isDeal: item.mrpPaise > item.pricePaise,
         })
         .returning({ id: products.id });
 
-      await tx.insert(inventory).values({
-        productId: created.id,
-        quantity: item.stock,
-      });
       createdCount += 1;
     }
   });
