@@ -63,6 +63,11 @@ export const adminMerchantInputSchema = z.object({
   address: z.string().trim().max(240).optional().default(""),
 });
 
+export const adminMerchantCredentialsSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(10).max(128),
+});
+
 export const adminProductInputSchema = z.object({
   name: z.string().trim().min(2).max(80),
   brand: z.string().trim().min(1).max(60),
