@@ -135,7 +135,7 @@ export function Storefront() {
     for (const order of orders) {
       for (const item of order.items) {
         const prod = catalogById.get(item.productId);
-        if (prod && prod.inStock && !seen.has(prod.id)) {
+        if (prod && !seen.has(prod.id)) {
           seen.set(prod.id, prod);
         }
       }
