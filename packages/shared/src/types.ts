@@ -200,7 +200,6 @@ export type AdminStats = {
   totalOrders: number;
   activeOrders: number;
   totalProducts: number;
-  outOfStockCount: number;
   serviceAreasCount: number;
 };
 
