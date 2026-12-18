@@ -164,6 +164,7 @@ export type Order = {
   codCollectedAt?: string | null;
   codCollectedAmountPaise?: number | null;
   codCollectedByRiderId?: string | null;
+  merchantReady?: boolean;
   etaMinutes: number;
   createdAt: string;
   address: Address;
