@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage, type Product } from "@omino/shared";
 import { API_URL } from "@/lib/api";
+import { enableWebPush, disableWebPush } from "@/lib/push";
 import {
   notifyBrowser,
   playChime,
@@ -69,9 +70,31 @@ export default function RiderPanelPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const prevActiveCountRef = useRef<number | null>(null);
   const ordersRefreshInFlightRef = useRef(false);
   const activeRiderTokenRef = useRef<string | null>(null);
+
+  async function togglePushNotifications() {
+    if (!savedToken || pushBusy) return;
+    setPushBusy(true);
+    try {
+      if (pushEnabled) {
+        await disableWebPush(savedToken, "rider");
+        setPushEnabled(false);
+        notify("Background notifications disabled.");
+      } else {
+        await enableWebPush(savedToken, "rider");
+        setPushEnabled(true);
+        notify("Background notifications enabled.");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not update notification settings.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -682,6 +705,11 @@ export default function RiderPanelPage() {
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">GPS sharing</p><p className="mt-1 text-sm font-extrabold">{gpsActive ? "Active" : "Inactive"}</p></div>
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Completed deliveries</p><p className="mt-1 text-sm font-extrabold">{completedCount}</p></div>
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p><p className="mt-1 text-[10px] text-[#706D83]">@ ₹40 per delivery</p></div>
+            </div>
+            <div className="rounded-xl border border-[#E8E5F2] bg-[#F7F6FC] p-3">
+              <p className="text-xs font-extrabold text-[#14181F]">Background notifications</p>
+              <p className="mt-1 text-[11px] text-[#706D83]">Receive delivery and customer chat alerts even when this tab is closed.</p>
+              <button type="button" disabled={pushBusy} onClick={() => void togglePushNotifications()} className="mt-3 rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{pushBusy ? "Updating…" : pushEnabled ? "Disable push notifications" : "Enable push notifications"}</button>
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={availabilityUpdating} onClick={() => void toggleRiderAvailability()} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9] disabled:opacity-50">{availabilityUpdating ? "Updating…" : online ? "Go offline" : "Go online"}</button>
