@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { AudioModule, createAudioPlayer, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
@@ -34,8 +35,13 @@ export default function RequestScreen() {
   const [chatSending, setChatSending] = useState(false);
   const [chatMediaSending, setChatMediaSending] = useState(false);
   const chatPollInFlightRef = useRef<string | null>(null);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(audioRecorder);
+  const audioPlayerRef = useRef<ReturnType<typeof createAudioPlayer> | null>(null);
+  const [playingMessageId, setPlayingMessageId] = useState<string | null>(null);
 
   useEffect(() => setPin(pincode), [pincode]);
+  useEffect(() => () => { audioPlayerRef.current?.remove(); }, []);
   useEffect(() => { if (user?.phone) setContactPhone(user.phone); }, [user?.phone]);
 
   const loadRequests = useCallback(async () => {
@@ -86,6 +92,69 @@ export default function RequestScreen() {
   } catch (e) {
     setError(e instanceof Error ? e.message : "Could not upload photo");
   } finally { setChatMediaSending(false); }
+  }
+
+
+  async function toggleChatRecording() {
+    if (!chatRequestId || chatMediaSending) return;
+    try {
+      if (recorderState.isRecording) {
+        const durationSeconds = Math.min(120, Math.max(1, Math.round(audioRecorder.getStatus().durationMillis / 1000)));
+        await audioRecorder.stop();
+        const uri = audioRecorder.uri;
+        if (!uri) throw new Error("Recording file was not created.");
+        const form = new FormData();
+        form.append("file", {
+          uri,
+          name: "voice-message.m4a",
+          type: "audio/mp4",
+        } as unknown as Blob);
+        form.append("durationSeconds", String(durationSeconds));
+        setChatMediaSending(true);
+        const uploaded = await api.sendCustomRequestMedia(chatRequestId, form);
+        setChatMessages(current => [...current, uploaded.message]);
+        await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+      } else {
+        const permission = await AudioModule.requestRecordingPermissionsAsync();
+        if (!permission.granted) throw new Error("Allow microphone access to record a voice message.");
+        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+        await audioRecorder.prepareToRecordAsync();
+        audioRecorder.record();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not record voice message");
+      if (audioRecorder.getStatus().isRecording) await audioRecorder.stop().catch(() => undefined);
+    } finally {
+      setChatMediaSending(false);
+    }
+  }
+
+  function playChatAudio(message: CustomRequestMessage) {
+    if (!message.mediaUrl) return;
+    try {
+      if (playingMessageId === message.id && audioPlayerRef.current?.playing) {
+        audioPlayerRef.current.pause();
+        setPlayingMessageId(null);
+        return;
+      }
+      audioPlayerRef.current?.remove();
+      const player = createAudioPlayer({
+        uri: message.mediaUrl,
+        headers: { Authorization: `Bearer ${mobileStorage.getToken() ?? ""}` },
+      });
+      audioPlayerRef.current = player;
+      player.addListener("playbackStatusUpdate", status => {
+        if (status.didJustFinish) {
+          player.remove();
+          if (audioPlayerRef.current === player) audioPlayerRef.current = null;
+          setPlayingMessageId(null);
+        }
+      });
+      setPlayingMessageId(message.id);
+      player.play();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not play voice message");
+    }
   }
 
   const chatIsActive = requests.some(item => item.id === chatRequestId && item.status === "accepted");
@@ -223,7 +292,7 @@ export default function RequestScreen() {
                         <View key={message.id} style={[styles.messageBubble, message.senderRole === "customer" ? styles.ownMessage : styles.otherMessage]}>
                           <Text style={styles.messageSender}>{message.senderRole === "customer" ? "You" : "Rider"}</Text>
                           {message.mediaType === "image" && message.mediaUrl ? <Image source={{ uri: message.mediaUrl, headers: { Authorization: `Bearer ${mobileStorage.getToken() ?? ""}` } }} style={styles.chatImage} resizeMode="contain" /> : null}
-                          {message.mediaType === "audio" && message.mediaUrl ? <Pressable onPress={() => void Linking.openURL(message.mediaUrl!)} style={styles.audioMessage}><Text style={styles.audioMessageText}>▶ Play rider voice message</Text></Pressable> : null}
+                          {message.mediaType === "audio" && message.mediaUrl ? <Pressable onPress={() => playChatAudio(message)} style={styles.audioMessage}><Text style={styles.audioMessageText}>{playingMessageId === message.id ? "Ⅱ Pause voice message" : "▶ Play voice message"}</Text></Pressable> : null}
                           {!!message.message && <Text style={styles.messageText}>{message.message}</Text>}
                           <Text style={styles.messageTime}>{new Date(message.createdAt).toLocaleTimeString()}</Text>
                         </View>
@@ -231,8 +300,9 @@ export default function RequestScreen() {
                     </ScrollView>
                     <View style={styles.composer}>
                       <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message your rider…" placeholderTextColor="#8b95a5" style={[styles.input, styles.chatInput]} multiline maxLength={2000} />
-                      <Pressable onPress={() => void sendChatPhoto()} disabled={chatMediaSending} style={[styles.mediaButton, chatMediaSending && styles.disabled]}><Text style={styles.mediaButtonText}>📷</Text></Pressable>
-                      <Pressable onPress={sendChatMessage} disabled={chatSending || chatMediaSending || !chatDraft.trim()} style={[styles.sendButton, (chatSending || chatMediaSending || !chatDraft.trim()) && styles.disabled]}><Text style={styles.primaryText}>{chatSending ? "…" : "Send"}</Text></Pressable>
+                      <Pressable onPress={() => void sendChatPhoto()} disabled={chatMediaSending || recorderState.isRecording} style={[styles.mediaButton, (chatMediaSending || recorderState.isRecording) && styles.disabled]}><Text style={styles.mediaButtonText}>📷</Text></Pressable>
+                      <Pressable onPress={() => void toggleChatRecording()} disabled={chatMediaSending} style={[styles.mediaButton, recorderState.isRecording && styles.recordingButton, chatMediaSending && styles.disabled]}><Text style={styles.mediaButtonText}>{recorderState.isRecording ? "■" : "🎙️"}</Text></Pressable>
+                      <Pressable onPress={sendChatMessage} disabled={chatSending || chatMediaSending || !chatDraft.trim()} style={[styles.sendButton, (chatSending || chatMediaSending || !chatDraft.trim()) && styles.disabled]}><Text style={styles.primaryText}>{recorderState.isRecording ? "Recording…" : chatSending ? "…" : "Send"}</Text></Pressable>
                     </View>
                   </View>}
                 </View>
@@ -269,7 +339,7 @@ const styles = StyleSheet.create({
   messages: { maxHeight: 230 }, messageBubble: { borderRadius: 10, padding: 9, marginBottom: 7, maxWidth: "92%" },
   ownMessage: { backgroundColor: "#E4F5D9", alignSelf: "flex-end" }, otherMessage: { backgroundColor: "#FFFFFF", alignSelf: "flex-start" },
   messageSender: { color: "#6554D9", fontSize: 10, fontWeight: "900", marginBottom: 3 }, messageText: { color: "#14181F", fontSize: 13, lineHeight: 18 },
-  messageTime: { color: "#7A8491", fontSize: 9, marginTop: 4, textAlign: "right" }, chatImage: { width: 220, height: 180, borderRadius: 9, marginBottom: 5 }, audioMessage: { backgroundColor: "#EFEDFF", borderRadius: 9, padding: 10, marginBottom: 5 }, audioMessageText: { color: "#5141C5", fontWeight: "900", fontSize: 12 }, mediaButton: { borderWidth: 1, borderColor: "#DDE2E7", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 11 }, mediaButtonText: { fontSize: 17 }, composer: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
+  messageTime: { color: "#7A8491", fontSize: 9, marginTop: 4, textAlign: "right" }, chatImage: { width: 220, height: 180, borderRadius: 9, marginBottom: 5 }, audioMessage: { backgroundColor: "#EFEDFF", borderRadius: 9, padding: 10, marginBottom: 5 }, audioMessageText: { color: "#5141C5", fontWeight: "900", fontSize: 12 }, mediaButton: { borderWidth: 1, borderColor: "#DDE2E7", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 11 }, recordingButton: { backgroundColor: "#FEE2E2", borderColor: "#DC2626" }, mediaButtonText: { fontSize: 17 }, composer: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
   chatInput: { flex: 1, minHeight: 42, maxHeight: 100, textAlignVertical: "top" }, sendButton: { backgroundColor: "#B6F36B", borderRadius: 10, paddingHorizontal: 15, paddingVertical: 13 },
   error: { color: "#B42318", backgroundColor: "#FEECEB", borderRadius: 10, padding: 12, fontSize: 12 },
 });
