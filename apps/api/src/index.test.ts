@@ -757,7 +757,8 @@ describe("OMINO API endpoints", () => {
       nearbyRiders: { name: string; distanceKm: number }[];
     };
     assert.equal(customReqBody.request.status, "dispatched");
-    assert.ok(customReqBody.nearbyRiders.length >= 3);
+    assert.equal(customReqBody.nearbyRiders.length, 0);
+    assert.equal(customReqBody.request.nearbyRidersCount, 0);
 
     const anonymousCustomRequests = await app.request("/requests");
     assert.equal(anonymousCustomRequests.status, 200);
