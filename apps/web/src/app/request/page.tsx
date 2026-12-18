@@ -8,7 +8,7 @@ import { useOmino } from "@/components/OminoProvider";
 import { OrdersModal } from "@/components/OrdersModal";
 import { PincodeModal } from "@/components/PincodeModal";
 import { WebHeader } from "@/components/WebHeader";
-import { api } from "@/lib/api";
+import { api, storage } from "@/lib/api";
 import { notifyBrowser, playChime, requestNotificationPermission } from "@/lib/sound";
 
 const QUICK_PROMPTS = [
@@ -61,6 +61,13 @@ export default function RequestAnythingPage() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const [chatMediaSending, setChatMediaSending] = useState(false);
+  const [chatRecording, setChatRecording] = useState(false);
+  const chatRecorderRef = useRef<MediaRecorder | null>(null);
+  const chatRecordingStartedAtRef = useRef(0);
+  const chatPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const [chatMediaUrls, setChatMediaUrls] = useState<Record<string, string>>({});
+  const chatMediaUrlsRef = useRef<Record<string, string>>({});
   const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
   const seenMessageIdsRef = useRef<Record<string, string>>({});
   const unreadPollInFlightRef = useRef(false);
@@ -167,6 +174,36 @@ export default function RequestAnythingPage() {
   }, [requests, chatRequest]);
 
   useEffect(() => {
+    if (!chatRequest) return;
+    let cancelled = false;
+    const missingMedia = chatMessages.filter((message) => message.mediaUrl && !chatMediaUrlsRef.current[message.id]);
+    void Promise.all(missingMedia.map(async (message) => {
+      try {
+        const token = storage.getToken();
+        if (!token) return null;
+        const response = await fetch(`/api/requests/${message.requestId}/messages/${message.id}/media`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error("Media unavailable");
+        const objectUrl = URL.createObjectURL(await response.blob());
+        if (cancelled) { URL.revokeObjectURL(objectUrl); return null; }
+        chatMediaUrlsRef.current[message.id] = objectUrl;
+        return [message.id, objectUrl] as const;
+      } catch { return null; }
+    })).then((loaded) => {
+      if (cancelled) return;
+      const entries = loaded.filter((item): item is readonly [string, string] => item !== null);
+      if (entries.length) setChatMediaUrls((current) => ({ ...current, ...Object.fromEntries(entries) }));
+    });
+    return () => { cancelled = true; };
+  }, [chatRequest, chatMessages]);
+
+  useEffect(() => () => {
+    Object.values(chatMediaUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    chatMediaUrlsRef.current = {};
+  }, []);
+
+  useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages]);
 
@@ -210,6 +247,59 @@ export default function RequestAnythingPage() {
       setError(err instanceof Error ? err.message : "Could not send message");
     } finally {
       setChatSending(false);
+    }
+  }
+
+  async function sendChatMedia(file: Blob, filename: string, durationSeconds = 0) {
+    if (!chatRequest || chatMediaSending) return;
+    setChatMediaSending(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file, filename);
+      if (durationSeconds > 0) form.append("durationSeconds", String(durationSeconds));
+      await api.sendCustomRequestMedia(chatRequest.id, form);
+      const result = await api.customRequestMessages(chatRequest.id);
+      applyChatMessages(result.messages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload chat attachment");
+    } finally {
+      setChatMediaSending(false);
+    }
+  }
+
+  async function toggleChatRecording() {
+    if (chatRecording) {
+      chatRecorderRef.current?.stop();
+      setChatRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("Voice recording is not supported by this browser.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks: BlobPart[] = [];
+      chatRecordingStartedAtRef.current = Date.now();
+      recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
+      recorder.onerror = () => setError("Voice recording failed. Try again.");
+      recorder.onstop = () => {
+        const duration = Math.min(120, Math.max(1, Math.round((Date.now() - chatRecordingStartedAtRef.current) / 1000)));
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        stream.getTracks().forEach((track) => track.stop());
+        chatRecorderRef.current = null;
+        if (blob.size) void sendChatMedia(blob, "voice-message.webm", duration);
+      };
+      chatRecorderRef.current = recorder;
+      recorder.start();
+      setChatRecording(true);
+    } catch {
+      setError("Microphone permission is required to record a voice message.");
     }
   }
 
@@ -320,8 +410,9 @@ export default function RequestAnythingPage() {
         </div>
       </main>
       {chatRequest && <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"><section className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl"><header className="flex items-center justify-between border-b border-[#E8E5F2] p-4"><div><h2 className="font-extrabold text-[#19172B]">Chat with {chatRequest.assignedRiderName ?? "your rider"}</h2><p className="text-[11px] text-[#706D83]">Custom request · {chatRequest.id.slice(0,8)}</p></div><button type="button" onClick={closeChat} className="rounded-lg px-3 py-2 text-sm font-bold text-[#706D83]">✕</button></header>
-          <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">{chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">Start the conversation with your rider.</p> : chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "customer" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}><p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "customer" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p></div>)}<div ref={chatEndRef} /></div>
-          <form onSubmit={sendChatMessage} className="flex gap-2 border-t border-[#E8E5F2] p-3"><input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message your rider…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" /><button disabled={!chatDraft.trim() || chatSending} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button></form>
+          <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">{chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">Start the conversation with your rider.</p> : chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "customer" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>{msg.mediaType === "image" && chatMediaUrls[msg.id] ? <a href={chatMediaUrls[msg.id]} target="_blank" rel="noreferrer"><img src={chatMediaUrls[msg.id]} alt="Chat attachment" className="mb-2 max-h-64 max-w-full rounded-xl object-contain" /></a> : null}{msg.mediaType === "audio" && chatMediaUrls[msg.id] ? <audio controls preload="metadata" src={chatMediaUrls[msg.id]} className="mb-2 max-w-full" /> : null}{msg.message ? <p className="whitespace-pre-wrap text-sm">{msg.message}</p> : null}<p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "customer" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p></div>)}<div ref={chatEndRef} /></div>
+          <form onSubmit={sendChatMessage} className="flex items-center gap-2 border-t border-[#E8E5F2] p-3"><input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message your rider…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" /><button type="button" onClick={() => chatPhotoInputRef.current?.click()} disabled={chatMediaSending || chatRecording} aria-label="Attach photo" className="rounded-xl border border-[#E8E5F2] px-3 py-2 text-lg disabled:opacity-50">📷</button><button type="button" onClick={() => void toggleChatRecording()} disabled={chatMediaSending} aria-label={chatRecording ? "Stop recording" : "Record voice message"} className={`rounded-xl px-3 py-2 text-lg disabled:opacity-50 ${chatRecording ? "bg-red-100 text-red-700" : "border border-[#E8E5F2]"}`}>{chatRecording ? "⏹" : "🎙️"}</button><button disabled={!chatDraft.trim() || chatSending || chatMediaSending || chatRecording} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button><input ref={chatPhotoInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void sendChatMedia(file, file.name); event.currentTarget.value = ""; }} /></form>
+          {(chatRecording || chatMediaSending) && <p className="border-t border-[#E8E5F2] px-4 pb-3 text-[11px] font-semibold text-[#6554D9]">{chatRecording ? "● Recording… tap stop to send" : "Uploading attachment…"}</p>}
         </section></div>}
       <MobileBottomBar onOpenCart={() => setCartOpen(true)} />
       <PincodeModal open={pincodeOpen} onClose={() => setPincodeOpen(false)} />
