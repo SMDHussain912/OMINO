@@ -1,7 +1,7 @@
 import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { Category, ComboCrate, Product } from "@omino/shared";
 import { db } from "../db/client";
-import { categories, inventory, products } from "../db/schema";
+import { categories, inventory, merchants, products } from "../db/schema";
 
 export function toProduct(row: {
   id: string;
@@ -18,6 +18,8 @@ export function toProduct(row: {
   mrpPaise: number;
   categoryId: string;
   categoryName: string;
+  merchantId: string;
+  merchantName: string;
   stock: number | null;
 }): Product {
   const stock = row.stock ?? 0;
@@ -37,6 +39,8 @@ export function toProduct(row: {
     inStock: stock > 0,
     categoryId: row.categoryId,
     categoryName: row.categoryName,
+    merchantId: row.merchantId,
+    merchantName: row.merchantName,
   };
 }
 
@@ -55,6 +59,8 @@ const productSelect = {
   mrpPaise: products.mrpPaise,
   categoryId: products.categoryId,
   categoryName: categories.name,
+  merchantId: products.merchantId,
+  merchantName: merchants.name,
   stock: inventory.quantity,
 };
 
@@ -63,6 +69,7 @@ export async function listProducts(where?: ReturnType<typeof eq> | ReturnType<ty
     .select(productSelect)
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
+    .innerJoin(merchants, eq(products.merchantId, merchants.id))
     .leftJoin(inventory, eq(inventory.productId, products.id))
     .where(where);
   return rows.map(toProduct);
@@ -73,6 +80,7 @@ export async function getProduct(id: string) {
     .select(productSelect)
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
+    .innerJoin(merchants, eq(products.merchantId, merchants.id))
     .leftJoin(inventory, eq(inventory.productId, products.id))
     .where(eq(products.id, id))
     .limit(1);
