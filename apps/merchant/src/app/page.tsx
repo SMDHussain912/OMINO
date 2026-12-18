@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { formatInr } from "@omino/shared";
 import { API_URL } from "@/lib/api";
+import { enableWebPush, disableWebPush } from "@/lib/push";
 
 type MerchantProfile = {
   id: string;
@@ -79,6 +80,8 @@ export default function MerchantPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const [newOrderIds, setNewOrderIds] = useState<string[]>([]);
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const hasInitialOrderSnapshotRef = useRef(false);
@@ -127,6 +130,26 @@ export default function MerchantPage() {
       notify("Visual alerts enabled. Sound may be blocked by this browser.");
     }
   }, [notify]);
+
+  async function togglePushNotifications() {
+    if (!token || pushBusy) return;
+    setPushBusy(true);
+    try {
+      if (pushEnabled) {
+        await disableWebPush(token, "merchant");
+        setPushEnabled(false);
+        notify("Background notifications disabled.");
+      } else {
+        await enableWebPush(token, "merchant");
+        setPushEnabled(true);
+        notify("Background notifications enabled.");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not update notification settings.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   const loadOrders = useCallback(async (tokenOverride?: string) => {
     const activeToken = tokenOverride ?? token;
@@ -410,6 +433,11 @@ export default function MerchantPage() {
           <section className="space-y-4">
             <div><h2 className="text-xl font-black tracking-tight">Account</h2><p className="mt-1 text-xs text-[#706D83]">Your merchant account details.</p></div>
             <div className="flex items-center gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]"><Store size={23} /></div><div><p className="text-sm font-extrabold">{merchant?.name ?? "Merchant"}</p><p className="text-xs text-[#706D83]">{merchant?.email}</p></div></div>
+            <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4">
+              <p className="text-sm font-extrabold">Background notifications</p>
+              <p className="mt-1 text-xs text-[#706D83]">Get new-order alerts even when the merchant portal is closed.</p>
+              <button type="button" disabled={pushBusy || !token} onClick={() => void togglePushNotifications()} className="mt-3 rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{pushBusy ? "Updating…" : pushEnabled ? "Disable push notifications" : "Enable push notifications"}</button>
+            </div>
             <div className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 text-sm">
               <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Store name</p><p className="mt-1 font-bold">{merchant?.name || "—"}</p></div>
               <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Login email</p><p className="mt-1 font-bold">{merchant?.email || "—"}</p></div>
