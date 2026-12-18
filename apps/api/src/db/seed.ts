@@ -5,6 +5,7 @@ import {
   cartItems,
   carts,
   categories,
+  inventory,
   merchants,
   orderItems,
   orders,
@@ -277,6 +278,7 @@ async function seed() {
   await db.delete(orders);
   await db.delete(cartItems);
   await db.delete(carts);
+  await db.delete(inventory);
   await db.delete(products);
   await db.delete(categories);
   await db.delete(banners);
@@ -349,7 +351,7 @@ async function seed() {
           })
           .returning();
 
-
+        await db.insert(inventory).values({ productId: product.id, quantity: 24 });
       }
     }
   }
