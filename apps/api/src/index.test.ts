@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import { calculateBill } from "@omino/shared";
 import { db, sql } from "./db/client";
 import {
