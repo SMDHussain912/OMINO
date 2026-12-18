@@ -2911,7 +2911,7 @@ app.post("/requests/:id/messages/media", async (c) => {
   const durationRaw = Number(form.get("durationSeconds") ?? 0);
   const durationSeconds = details.type === "audio" && Number.isFinite(durationRaw)
     ? Math.max(0, Math.min(120, Math.round(durationRaw))) : null;
-  const fileName = `custom-request-${requestId}-${randomToken(24)}.${details.extension}`;
+  const fileName = `custom-request-${requestId}-${randomToken()}.${details.extension}`;
   let mediaFileId: string;
   try {
     mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
@@ -3012,7 +3012,7 @@ app.post("/rider/requests/:id/messages/media", async (c) => {
   const durationRaw = Number(form.get("durationSeconds") ?? 0);
   const durationSeconds = details.type === "audio" && Number.isFinite(durationRaw)
     ? Math.max(0, Math.min(120, Math.round(durationRaw))) : null;
-  const fileName = `custom-request-${requestId}-${randomToken(24)}.${details.extension}`;
+  const fileName = `custom-request-${requestId}-${randomToken()}.${details.extension}`;
   let mediaFileId: string;
   try {
     mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
