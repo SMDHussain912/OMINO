@@ -279,6 +279,11 @@ export type CustomRequestMessage = {
   senderRole: "customer" | "rider";
   senderId: string;
   message: string;
+  mediaType: "text" | "image" | "audio";
+  mediaUrl: string | null;
+  mediaContentType: string | null;
+  mediaSizeBytes: number | null;
+  durationSeconds: number | null;
   readAt: string | null;
   createdAt: string;
 };
