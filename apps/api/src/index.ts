@@ -2043,6 +2043,7 @@ app.patch("/admin/merchants/:id/credentials", async (c) => {
       email: merchants.email, address: merchants.address, isActive: merchants.isActive,
       createdAt: merchants.createdAt,
     });
+  await db.delete(merchantSessions).where(eq(merchantSessions.merchantId, merchantId));
   return c.json({ merchant: { ...updated, createdAt: updated.createdAt.toISOString() } });
 });
 
