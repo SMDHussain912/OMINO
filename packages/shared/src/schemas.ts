@@ -55,6 +55,13 @@ export const updateProfileSchema = z.object({
   name: z.string().trim().min(1).max(60),
 });
 
+export const adminMerchantInputSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  phone: z.string().trim().max(20).optional().default(""),
+  email: z.string().trim().email().max(254).optional().or(z.literal("")).default(""),
+  address: z.string().trim().max(240).optional().default(""),
+});
+
 export const adminProductInputSchema = z.object({
   name: z.string().trim().min(2).max(80),
   brand: z.string().trim().min(1).max(60),
@@ -66,6 +73,7 @@ export const adminProductInputSchema = z.object({
   pricePaise: z.number().int().min(100),
   mrpPaise: z.number().int().min(100),
   categoryId: z.string().uuid(),
+  merchantId: z.string().uuid(),
   stock: z.number().int().min(0).max(10000).default(24),
   isBestseller: z.boolean().optional().default(false),
   isDeal: z.boolean().optional().default(false),
