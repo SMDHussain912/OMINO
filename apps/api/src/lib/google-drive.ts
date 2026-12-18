@@ -100,3 +100,47 @@ export async function downloadDriveImage(fileId: string): Promise<{ bytes: Array
   }
   return { bytes: await response.arrayBuffer(), contentType };
 }
+
+export async function uploadDriveMedia(bytes: Uint8Array, mimeType: string, fileName: string): Promise<string> {
+  const config = driveConfig();
+  const token = await accessToken();
+  const boundary = `omino_drive_media_${randomUUID().replace(/-/g, "")}`;
+  const metadata = JSON.stringify({
+    name: fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120),
+    mimeType,
+    parents: [config.folderId],
+  });
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`),
+    Buffer.from(bytes),
+    Buffer.from(`\r\n--${boundary}--`),
+  ]);
+  const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": `multipart/related; boundary=${boundary}`,
+      "Content-Length": String(body.length),
+    },
+    body,
+  });
+  const result = await response.json().catch(() => ({})) as { id?: string; error?: { message?: string } };
+  if (!response.ok || !result.id) {
+    throw Object.assign(new Error(result.error?.message ?? "Google Drive media upload failed"), { status: 502 });
+  }
+  return result.id;
+}
+
+export async function downloadDriveMedia(fileId: string): Promise<{ bytes: ArrayBuffer; contentType: string }> {
+  const token = await accessToken();
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error("Stored chat media could not be loaded"), { status: 502 });
+  }
+  return {
+    bytes: await response.arrayBuffer(),
+    contentType: response.headers.get("content-type") ?? "application/octet-stream",
+  };
+}
