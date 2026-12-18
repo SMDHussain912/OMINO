@@ -619,18 +619,6 @@ export default function AdminPage() {
     return list;
   }, [data?.products, prodSearch]);
 
-  const filteredInventoryMovements = useMemo(() => {
-    const query = movementSearch.trim().toLowerCase();
-    return (data?.inventoryMovements ?? []).filter((movement) => {
-      if (movementTypeFilter !== "all" && movement.movementType !== movementTypeFilter) {
-        return false;
-      }
-      return !query ||
-        movement.productName.toLowerCase().includes(query) ||
-        movement.reason.toLowerCase().includes(query) ||
-        movement.actorLabel.toLowerCase().includes(query);
-    });
-  }, [data?.inventoryMovements, movementSearch, movementTypeFilter]);
 
 
 
