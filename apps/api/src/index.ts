@@ -416,6 +416,15 @@ app.onError((error, c) => {
     return c.json({ error: "Invalid request" }, 400);
   }
   const status = "status" in error && typeof error.status === "number" ? error.status : 500;
+  if (status >= 500) {
+    // Keep the client response generic, but retain the actual failure in the
+    // API host logs so production 500s can be traced to their route and cause.
+    console.error("[api] Unhandled request error", {
+      method: c.req.method,
+      path: c.req.path,
+      error: error instanceof Error ? error.stack ?? error.message : String(error),
+    });
+  }
   const message =
     status >= 500 && process.env.NODE_ENV === "production"
       ? "Internal server error"
