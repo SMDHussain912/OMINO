@@ -1216,10 +1216,14 @@ describe("OMINO API endpoints", () => {
     const prepaidCheckout = await app.request("/orders", {
       method: "POST",
       headers: checkoutHeaders,
-      body: JSON.stringify({ addressId: address.id, paymentMethod: "wallet" }),
+      body: JSON.stringify({ addressId: address.id, paymentMethod: "cod" }),
     });
     assert.equal(prepaidCheckout.status, 200);
     const { order: prepaidOrder } = await prepaidCheckout.json() as { order: { id: string } };
+    // Model a previously prepaid order; checkout currently exposes COD only.
+    await db.update(orders)
+      .set({ paymentMethod: "wallet" })
+      .where(eq(orders.id, prepaidOrder.id));
     const prepaidAssignment = await app.request(
       `/admin/orders/${prepaidOrder.id}/assign-rider`,
       {
