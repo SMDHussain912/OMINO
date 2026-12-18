@@ -12,6 +12,8 @@ self.addEventListener("push", (event) => {
       tag: typeof payload.tag === "string" ? payload.tag : "omino-update",
       data: { url },
       renotify: true,
+      silent: false,
+      vibrate: [180, 80, 180],
     });
   })());
 });
