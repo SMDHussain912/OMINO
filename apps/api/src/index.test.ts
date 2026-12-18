@@ -1103,6 +1103,15 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(merchantTwoCreate.status, 201);
     const merchantTwoCreated = await merchantTwoCreate.json() as { merchant: { id: string } };
+    const merchantCredentialUpdate = await app.request(
+      `/admin/merchants/${merchantTwoCreated.merchant.id}/credentials`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
+        body: JSON.stringify({ email: merchantTwoEmail, password: "MerchantPass#Updated2026" }),
+      },
+    );
+    assert.equal(merchantCredentialUpdate.status, 200);
     const secondProductResponse = await app.request("/admin/products", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" },
@@ -1131,7 +1140,7 @@ describe("OMINO API endpoints", () => {
     const merchantTwoLogin = await app.request("/merchant/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: merchantTwoEmail, password: "MerchantPass#2026" }),
+      body: JSON.stringify({ email: merchantTwoEmail, password: "MerchantPass#Updated2026" }),
     });
     assert.equal(merchantTwoLogin.status, 200);
     const merchantTwoSession = await merchantTwoLogin.json() as { token: string };
