@@ -23,6 +23,7 @@ import {
   adminRiderInputSchema,
   adminRiderCreateSchema,
   riderLoginSchema,
+  merchantLoginSchema,
   adminServiceAreaInputSchema,
   calculateBill,
   cartItemInputSchema,
@@ -60,6 +61,8 @@ import {
   customRequests,
   customRequestMessages,
   merchants,
+  merchantSessions,
+  merchantOrderFulfillments,
   notifications,
   notificationReads,
   orderItems,
@@ -1502,6 +1505,16 @@ app.post("/orders", async (c) => {
       });
     }
 
+    const merchantRows = await tx.select({ merchantId: products.merchantId })
+      .from(products)
+      .where(inArray(products.id, lockedCart.items.map((item) => item.product.id)));
+    const merchantIds = [...new Set(merchantRows.map((row) => row.merchantId))];
+    if (merchantIds.length) {
+      await tx.insert(merchantOrderFulfillments).values(
+        merchantIds.map((merchantId) => ({ orderId: order.id, merchantId })),
+      );
+    }
+
     await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
     return order.id;
   });
@@ -1912,7 +1925,11 @@ app.get("/admin/overview", async (c) => {
       serviceAreasCount: areaRows.length,
     },
     products: allProducts,
-    merchants: (await db.select().from(merchants).orderBy(merchants.name)).map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
+    merchants: (await db.select({
+      id: merchants.id, name: merchants.name, phone: merchants.phone,
+      email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+      createdAt: merchants.createdAt,
+    }).from(merchants).orderBy(merchants.name)).map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
     orders: serializedOrders,
     categories: cats,
     banners: bannerRows,
@@ -1976,14 +1993,26 @@ app.post("/admin/categories", async (c) => {
 
 app.get("/admin/merchants", async (c) => {
   await requireAdmin(c);
-  const rows = await db.select().from(merchants).orderBy(desc(merchants.createdAt));
+  const rows = await db.select({
+    id: merchants.id, name: merchants.name, phone: merchants.phone,
+    email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+    createdAt: merchants.createdAt,
+  }).from(merchants).orderBy(desc(merchants.createdAt));
   return c.json({ merchants: rows.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })) });
 });
 
 app.post("/admin/merchants", async (c) => {
   await requireAdmin(c);
   const body = adminMerchantInputSchema.parse(await c.req.json());
-  const [created] = await db.insert(merchants).values(body).returning();
+  const { password, ...merchantData } = body;
+  const [created] = await db.insert(merchants).values({
+    ...merchantData,
+    passwordHash: hashPassword(password),
+  }).returning({
+    id: merchants.id, name: merchants.name, phone: merchants.phone,
+    email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+    createdAt: merchants.createdAt,
+  });
   return c.json({ merchant: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
 
@@ -2322,6 +2351,153 @@ app.delete("/admin/service-areas/:id", async (c) => {
 // Delivery Boy / Rider Panel API
 // ---------------------------------------------------------------------------
 
+async function requireMerchant(c: { req: { header: (name: string) => string | undefined } }) {
+  const auth = c.req.header("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) throw Object.assign(new Error("Merchant login required"), { status: 401 });
+  const [session] = await db
+    .select({
+      id: merchants.id, name: merchants.name, email: merchants.email,
+      phone: merchants.phone, address: merchants.address,
+      isActive: merchants.isActive, expiresAt: merchantSessions.expiresAt,
+    })
+    .from(merchantSessions)
+    .innerJoin(merchants, eq(merchantSessions.merchantId, merchants.id))
+    .where(eq(merchantSessions.tokenHash, hashValue(token)))
+    .limit(1);
+  if (!session || !session.isActive || session.expiresAt.getTime() <= Date.now()) {
+    throw Object.assign(new Error("Merchant session expired. Please log in again."), { status: 401 });
+  }
+  return session;
+}
+
+app.post("/merchant/auth/login", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`merchant-login:${ip}`, 10, 60_000);
+  const body = merchantLoginSchema.parse(await c.req.json().catch(() => ({})));
+  const [merchant] = await db.select().from(merchants).where(eq(merchants.email, body.email)).limit(1);
+  if (!merchant || !merchant.isActive || !merchant.passwordHash ||
+      !(await verifyPassword(body.password, merchant.passwordHash))) {
+    return c.json({ error: "Invalid email or password" }, 401);
+  }
+  const token = randomToken();
+  await db.insert(merchantSessions).values({
+    merchantId: merchant.id,
+    tokenHash: hashValue(token),
+    expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000),
+  });
+  return c.json({
+    token,
+    merchant: {
+      id: merchant.id, name: merchant.name, email: merchant.email,
+      phone: merchant.phone, address: merchant.address,
+    },
+  });
+});
+
+app.post("/merchant/auth/logout", async (c) => {
+  const auth = c.req.header("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (token) await db.delete(merchantSessions).where(eq(merchantSessions.tokenHash, hashValue(token)));
+  return c.json({ ok: true });
+});
+
+app.get("/merchant/orders", async (c) => {
+  const merchant = await requireMerchant(c);
+  const rows = await db.select({
+    id: merchantOrderFulfillments.id,
+    orderId: merchantOrderFulfillments.orderId,
+    status: merchantOrderFulfillments.status,
+    completedAt: merchantOrderFulfillments.completedAt,
+    orderCreatedAt: orders.createdAt,
+    paymentMethod: orders.paymentMethod,
+    orderTotalPaise: orders.grandTotalPaise,
+    userId: orders.userId,
+    addressId: orders.addressId,
+    cancelledAt: orders.cancelledAt,
+  })
+    .from(merchantOrderFulfillments)
+    .innerJoin(orders, eq(merchantOrderFulfillments.orderId, orders.id))
+    .where(and(eq(merchantOrderFulfillments.merchantId, merchant.id), isNull(orders.cancelledAt)))
+    .orderBy(desc(orders.createdAt))
+    .limit(100);
+
+  const merchantOrders = [];
+  for (const row of rows) {
+    const items = await db.select({
+      productId: orderItems.productId,
+      name: orderItems.name,
+      unit: orderItems.unit,
+      emoji: orderItems.emoji,
+      quantity: orderItems.quantity,
+      pricePaise: orderItems.pricePaise,
+    })
+      .from(orderItems)
+      .innerJoin(products, eq(orderItems.productId, products.id))
+      .where(and(eq(orderItems.orderId, row.orderId), eq(products.merchantId, merchant.id)));
+    const [customer] = await db.select({ name: users.name, phone: users.phone })
+      .from(users).where(eq(users.id, row.userId)).limit(1);
+    const [address] = await db.select({
+      label: addresses.label, line1: addresses.line1, line2: addresses.line2,
+      landmark: addresses.landmark, pincode: addresses.pincode, city: addresses.city,
+    }).from(addresses).where(eq(addresses.id, row.addressId)).limit(1);
+    merchantOrders.push({
+      id: row.orderId,
+      status: row.status,
+      createdAt: row.orderCreatedAt.toISOString(),
+      completedAt: row.completedAt?.toISOString() ?? null,
+      paymentMethod: row.paymentMethod,
+      orderTotalPaise: row.orderTotalPaise,
+      merchantSubtotalPaise: items.reduce((total, item) => total + item.pricePaise * item.quantity, 0),
+      customerName: customer?.name ?? null,
+      customerPhone: customer?.phone ?? "",
+      address: address ?? null,
+      items,
+    });
+  }
+  return c.json({
+    merchant: { id: merchant.id, name: merchant.name, email: merchant.email, phone: merchant.phone, address: merchant.address },
+    orders: merchantOrders,
+  });
+});
+
+app.patch("/merchant/orders/:id/complete", async (c) => {
+  const merchant = await requireMerchant(c);
+  const orderId = c.req.param("id");
+  const [updated] = await db.update(merchantOrderFulfillments)
+    .set({ status: "completed", completedAt: new Date() })
+    .where(and(
+      eq(merchantOrderFulfillments.orderId, orderId),
+      eq(merchantOrderFulfillments.merchantId, merchant.id),
+      eq(merchantOrderFulfillments.status, "pending"),
+    ))
+    .returning();
+  if (!updated) {
+    const [existing] = await db.select({ id: merchantOrderFulfillments.id, status: merchantOrderFulfillments.status })
+      .from(merchantOrderFulfillments)
+      .where(and(eq(merchantOrderFulfillments.orderId, orderId), eq(merchantOrderFulfillments.merchantId, merchant.id)))
+      .limit(1);
+    if (!existing) return c.json({ error: "Merchant order not found" }, 404);
+    return c.json({ error: "This merchant order is already completed" }, 409);
+  }
+  const portions = await db.select({ status: merchantOrderFulfillments.status })
+    .from(merchantOrderFulfillments)
+    .where(eq(merchantOrderFulfillments.orderId, orderId));
+  const readyForPickup = portions.length > 0 && portions.every((portion) => portion.status === "completed");
+  const [order] = await db.select({ userId: orders.userId })
+    .from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (order) await pushNotificationSafely({
+    userId: order.userId,
+    title: readyForPickup ? "All store items are ready" : "A store has prepared its items",
+    body: readyForPickup
+      ? "All merchants have completed their portions. Your rider can now pick up the order."
+      : `${merchant.name} has prepared its portion of your order.`,
+    type: "order",
+    orderId,
+  });
+  return c.json({ ok: true, readyForPickup, completedAt: updated.completedAt?.toISOString() ?? null });
+});
+
 async function requireRider(c: { req: { header: (name: string) => string | undefined } }) {
   const auth = c.req.header("authorization");
   const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -2382,7 +2558,11 @@ app.get("/rider/orders", async (c) => {
     if (!order) continue;
     const [customer] = await db.select({ phone: users.phone, name: users.name })
       .from(users).where(eq(users.id, row.userId)).limit(1);
-    serialized.push({ ...order, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
+    const portions = await db.select({ status: merchantOrderFulfillments.status })
+      .from(merchantOrderFulfillments)
+      .where(eq(merchantOrderFulfillments.orderId, row.id));
+    const merchantReady = portions.length === 0 || portions.every((portion) => portion.status === "completed");
+    serialized.push({ ...order, merchantReady, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
   }
   return c.json({ orders: serialized, isOnline: rider.isOnline });
 });
@@ -2401,6 +2581,14 @@ app.patch("/rider/orders/:id/status", async (c) => {
     .where(and(eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id)))
     .limit(1);
   if (!row) return c.json({ error: "Assigned order not found" }, 404);
+  if (body.status === "out_for_delivery") {
+    const portions = await db.select({ status: merchantOrderFulfillments.status })
+      .from(merchantOrderFulfillments)
+      .where(eq(merchantOrderFulfillments.orderId, row.id));
+    if (portions.some((portion) => portion.status !== "completed")) {
+      return c.json({ error: "Waiting for all merchants to prepare their order portions" }, 409);
+    }
+  }
   if (body.status === "delivered" && row.paymentMethod === "cod" && rawBody.cashCollected !== true) {
     return c.json({ error: "Confirm that the full Cash on Delivery amount was collected first." }, 400);
   }
