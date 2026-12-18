@@ -53,38 +53,40 @@ export default function RequestScreen() {
     if (!user) { setRequests([]); return; }
     void loadRequests();
     const timer = setInterval(() => void loadRequests(), 8000);
-    async function sendChatPhoto() {
-    if (!chatRequestId || chatMediaSending) return;
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) { setError("Allow photo library access to attach an image."); return; }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: false,
-      quality: 0.85,
-    });
-    if (result.canceled || !result.assets[0]) return;
-    const asset = result.assets[0];
-    if (asset.fileSize && asset.fileSize > 8 * 1024 * 1024) {
-      setError("Choose an image smaller than 8 MB.");
-      return;
-    }
-    setChatMediaSending(true); setError("");
-    try {
-      const form = new FormData();
-      form.append("file", {
-        uri: asset.uri,
-        name: asset.fileName ?? "chat-photo.jpg",
-        type: asset.mimeType ?? "image/jpeg",
-      } as unknown as Blob);
-      const uploaded = await api.sendCustomRequestMedia(chatRequestId, form);
-      setChatMessages(current => [...current, uploaded.message]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not upload photo");
-    } finally { setChatMediaSending(false); }
-  }
+
 
   return () => clearInterval(timer);
   }, [user?.id, loadRequests]);
+
+  async function sendChatPhoto() {
+  if (!chatRequestId || chatMediaSending) return;
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) { setError("Allow photo library access to attach an image."); return; }
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ["images"],
+    allowsEditing: false,
+    quality: 0.85,
+  });
+  if (result.canceled || !result.assets[0]) return;
+  const asset = result.assets[0];
+  if (asset.fileSize && asset.fileSize > 8 * 1024 * 1024) {
+    setError("Choose an image smaller than 8 MB.");
+    return;
+  }
+  setChatMediaSending(true); setError("");
+  try {
+    const form = new FormData();
+    form.append("file", {
+      uri: asset.uri,
+      name: asset.fileName ?? "chat-photo.jpg",
+      type: asset.mimeType ?? "image/jpeg",
+    } as unknown as Blob);
+    const uploaded = await api.sendCustomRequestMedia(chatRequestId, form);
+    setChatMessages(current => [...current, uploaded.message]);
+  } catch (e) {
+    setError(e instanceof Error ? e.message : "Could not upload photo");
+  } finally { setChatMediaSending(false); }
+  }
 
   const chatIsActive = requests.some(item => item.id === chatRequestId && item.status === "accepted");
   useEffect(() => {
