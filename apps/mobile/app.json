@@ -25,6 +25,7 @@
     },
     "plugins": [
       "expo-router",
+      ["expo-audio", { "microphonePermission": "Allow OMINO to record voice messages." }],
       [
         "expo-location",
         {
