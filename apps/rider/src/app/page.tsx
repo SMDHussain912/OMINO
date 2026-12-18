@@ -526,10 +526,12 @@ export default function RiderPanelPage() {
     }
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        const target = activeDeliveries[0];
-        if (target) {
-          void pushGps(target.id, pos.coords.latitude, pos.coords.longitude);
-        }
+        const { latitude, longitude } = pos.coords;
+        void Promise.all(
+          activeDeliveries
+            .filter((order) => order.status === "out_for_delivery")
+            .map((order) => pushGps(order.id, latitude, longitude)),
+        );
       },
       () => {},
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
@@ -722,10 +724,11 @@ export default function RiderPanelPage() {
                     {req.status === "dispatched" && (
                       <button
                         type="button"
+                        disabled={!online}
                         onClick={() => void updateCustomRequest(req.id, "accept")}
-                        className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F]"
+                        className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F] disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        ✅ Accept Request
+                        {online ? "✅ Accept Request" : "Go online to accept"}
                       </button>
                     )}
                     {req.status === "accepted" && (
@@ -827,29 +830,34 @@ export default function RiderPanelPage() {
                     </button>
                   </div>
 
-                  <div className="flex gap-2">
-                    {order.status !== "out_for_delivery" && (
+                  <div className="flex flex-wrap gap-2">
+                    {order.status === "placed" && (
+                      <span className="rounded-xl bg-zinc-100 px-4 py-2 text-xs font-bold text-zinc-600">
+                        Waiting for merchant to prepare
+                      </span>
+                    )}
+                    {order.status === "packing" && (
                       <button
                         type="button"
-                        onClick={() =>
-                          updateStatus(order.id, "out_for_delivery")
-                        }
+                        onClick={() => void updateStatus(order.id, "out_for_delivery")}
                         className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-white"
                       >
                         📦 Pick Up Crate
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const amount = order.bill.grandTotalPaise;
-                        const confirmed = order.paymentMethod !== "cod" || window.confirm(`Confirm you received ₹${(amount / 100).toFixed(2)} in cash from the customer? This records the full COD collection.`);
-                        if (confirmed) void updateStatus(order.id, "delivered", order.paymentMethod === "cod");
-                      }}
-                      className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
-                    >
-                      {order.paymentMethod === "cod" ? `💵 Collect ₹${(order.bill.grandTotalPaise / 100).toFixed(2)} & Deliver` : "✅ Mark Delivered"}
-                    </button>
+                    {order.status === "out_for_delivery" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const amount = order.bill.grandTotalPaise;
+                          const confirmed = order.paymentMethod !== "cod" || window.confirm(`Confirm you received ₹${(amount / 100).toFixed(2)} in cash from the customer? This records the full COD collection.`);
+                          if (confirmed) void updateStatus(order.id, "delivered", order.paymentMethod === "cod");
+                        }}
+                        className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
+                      >
+                        {order.paymentMethod === "cod" ? `💵 Collect ₹${(order.bill.grandTotalPaise / 100).toFixed(2)} & Deliver` : "✅ Mark Delivered"}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
