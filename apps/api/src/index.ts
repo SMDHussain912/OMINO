@@ -2553,6 +2553,9 @@ app.post("/admin/products/bulk", async (c) => {
   if (!fallbackCategoryId) {
     return c.json({ error: "No categories found to attach products" }, 400);
   }
+  const [defaultMerchant] = await db.select({ id: merchants.id }).from(merchants)
+    .where(eq(merchants.isActive, true)).orderBy(merchants.createdAt).limit(1);
+  if (!defaultMerchant) return c.json({ error: "Add an active merchant before importing products" }, 400);
 
   let createdCount = 0;
   await db.transaction(async (tx) => {
@@ -2584,7 +2587,7 @@ app.post("/admin/products/bulk", async (c) => {
           pricePaise: item.pricePaise,
           mrpPaise: Math.max(item.mrpPaise, item.pricePaise),
           categoryId,
-          merchantId: (await tx.select({ id: merchants.id }).from(merchants).where(eq(merchants.isActive, true)).limit(1))[0]?.id,
+          merchantId: defaultMerchant.id,
           isBestseller: false,
           isDeal: item.mrpPaise > item.pricePaise,
         })
@@ -3615,7 +3618,7 @@ if (process.env.NODE_ENV !== "test") {
         .values({
           pincode: "533001",
           city: "Kakinada",
-          storeName: "OMINO Kakinada Hub",
+          storeName: "OMINO Kakinada",
           etaMinutes: 10,
         })
         .onConflictDoUpdate({
