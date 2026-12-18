@@ -16,6 +16,7 @@ export default function RiderPanelPage() {
   const [loginLoading, setLoginLoading] = useState(false);
   const [savedToken, setSavedToken] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
+  const [availabilityUpdating, setAvailabilityUpdating] = useState(false);
   const [gpsActive, setGpsActive] = useState(false);
   const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
@@ -400,7 +401,8 @@ export default function RiderPanelPage() {
   }
 
   async function toggleRiderAvailability() {
-    if (!savedToken) return;
+    if (!savedToken || availabilityUpdating) return;
+    setAvailabilityUpdating(true);
     const nextOnline = !online;
     try {
       const response = await fetch(`${API_URL}/rider/availability`, {
@@ -414,6 +416,8 @@ export default function RiderPanelPage() {
       notify(result.isOnline ? "You are now online and can receive custom requests" : "You are now offline");
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not update availability");
+    } finally {
+      setAvailabilityUpdating(false);
     }
   }
 
@@ -549,14 +553,15 @@ export default function RiderPanelPage() {
             </span>
             <button
               type="button"
-              onClick={() => setOnline((v) => !v)}
+              onClick={() => void toggleRiderAvailability()}
+              disabled={availabilityUpdating}
               className={`rounded-full px-3 py-1 text-xs font-extrabold ${
                 online
                   ? "bg-emerald-100 text-emerald-800"
                   : "bg-zinc-200 text-zinc-600"
               }`}
             >
-              {online ? "● Online" : "○ Offline"}
+              {availabilityUpdating ? "Updating…" : online ? "● Online" : "○ Offline"}
             </button>
             {lastGps && (
               <span className="hidden rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-[#706D83] sm:inline-block">
