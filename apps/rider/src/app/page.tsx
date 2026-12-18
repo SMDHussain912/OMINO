@@ -36,6 +36,7 @@ export default function RiderPanelPage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordingStartedAtRef = useRef<number>(0);
+  const recordingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
   const seenMessageIdsRef = useRef<Record<string, string>>({});
@@ -229,6 +230,10 @@ export default function RiderPanelPage() {
   }, [savedToken, chatRequest, chatMessages]);
 
   useEffect(() => () => {
+    if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
+    recordingTimeoutRef.current = null;
+    mediaRecorderRef.current?.stop();
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
     Object.values(chatMediaUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     chatMediaUrlsRef.current = {};
   }, []);
@@ -363,6 +368,8 @@ export default function RiderPanelPage() {
 
   async function toggleVoiceRecording() {
     if (recording) {
+      if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
+      recordingTimeoutRef.current = null;
       mediaRecorderRef.current?.stop();
       setRecording(false);
       return;
@@ -385,6 +392,8 @@ export default function RiderPanelPage() {
       };
       recorder.onerror = () => notify("Voice recording failed. Try again.");
       recorder.onstop = () => {
+        if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
+        recordingTimeoutRef.current = null;
         const duration = Math.min(120, Math.max(1, Math.round((Date.now() - recordingStartedAtRef.current) / 1000)));
         const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
         stream.getTracks().forEach((track) => track.stop());
@@ -394,6 +403,13 @@ export default function RiderPanelPage() {
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
+      recordingTimeoutRef.current = setTimeout(() => {
+        if (recorder.state === "recording") {
+          recorder.stop();
+          setRecording(false);
+          notify("Voice message reached the 120-second limit and was sent");
+        }
+      }, 120_000);
       setRecording(true);
     } catch {
       notify("Microphone permission is required to record a voice message");
