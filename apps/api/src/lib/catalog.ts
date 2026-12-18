@@ -1,7 +1,7 @@
 import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { Category, ComboCrate, Product } from "@omino/shared";
 import { db } from "../db/client";
-import { categories, inventory, merchants, products } from "../db/schema";
+import { categories, merchants, products } from "../db/schema";
 
 export function toProduct(row: {
   id: string;
@@ -20,9 +20,7 @@ export function toProduct(row: {
   categoryName: string;
   merchantId: string;
   merchantName: string;
-  stock: number | null;
 }): Product {
-  const stock = 999;
   return {
     id: row.id,
     slug: row.slug,
@@ -35,8 +33,6 @@ export function toProduct(row: {
     imageUrl: row.imageDriveFileId || row.imageDataUrl ? `/products/${row.id}/image` : `/art/${row.slug}.svg`,
     pricePaise: row.pricePaise,
     mrpPaise: row.mrpPaise,
-    stock,
-    inStock: stock > 0,
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     merchantId: row.merchantId,
@@ -61,7 +57,6 @@ const productSelect = {
   categoryName: categories.name,
   merchantId: products.merchantId,
   merchantName: merchants.name,
-  stock: inventory.quantity,
 };
 
 export async function listProducts(where?: ReturnType<typeof eq> | ReturnType<typeof and>) {
@@ -70,7 +65,6 @@ export async function listProducts(where?: ReturnType<typeof eq> | ReturnType<ty
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
     .innerJoin(merchants, eq(products.merchantId, merchants.id))
-    .leftJoin(inventory, eq(inventory.productId, products.id))
     .where(where);
   return rows.map(toProduct);
 }
@@ -81,7 +75,6 @@ export async function getProduct(id: string) {
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
     .innerJoin(merchants, eq(products.merchantId, merchants.id))
-    .leftJoin(inventory, eq(inventory.productId, products.id))
     .where(eq(products.id, id))
     .limit(1);
   if (!row) return null;
@@ -94,7 +87,6 @@ export async function getProduct(id: string) {
       unit: `${s.name.split(" ")[0]} · ${s.unit}`,
       pricePaise: s.pricePaise,
       mrpPaise: s.mrpPaise,
-      inStock: s.inStock,
     }));
   }
   return product;
@@ -103,7 +95,7 @@ export async function getProduct(id: string) {
 export async function comboCrates(): Promise<ComboCrate[]> {
   const all = await listProducts();
   const findByName = (name: string) =>
-    all.find((p) => p.name.toLowerCase().includes(name.toLowerCase()) && p.inStock);
+    all.find((p) => p.name.toLowerCase().includes(name.toLowerCase()));
 
   const defs = [
     {
