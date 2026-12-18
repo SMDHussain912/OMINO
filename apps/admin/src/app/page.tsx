@@ -6,6 +6,7 @@ import {
   discountPercent,
   formatInr,
   type AdminOrder,
+  type AdminServiceArea,
   type Merchant,
   type AdminStats,
   type Banner,
@@ -115,6 +116,7 @@ type OverviewPayload = {
   orders: AdminOrder[];
   categories: Category[];
   banners: Banner[];
+  serviceAreas: AdminServiceArea[];
   merchants: Merchant[];
   coupons?: DynamicCoupon[];
   claims?: SupportClaim[];
