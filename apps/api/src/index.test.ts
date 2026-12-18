@@ -808,8 +808,32 @@ describe("OMINO API endpoints", () => {
       body: JSON.stringify({ email: "suresh.rider@example.com", password: "SureshRider#2026" }),
     });
     assert.equal(riderLogin.status, 200);
-    const riderSession = (await riderLogin.json()) as { token: string; rider: { id: string } };
+    const riderSession = (await riderLogin.json()) as { token: string; rider: { id: string; isOnline: boolean } };
     assert.equal(riderSession.rider.id, createdRider.id);
+    assert.equal(riderSession.rider.isOnline, false);
+    const offlineRequests = await app.request("/rider/requests", {
+      headers: { Authorization: `Bearer ${riderSession.token}` },
+    });
+    const offlineRequestRows = (await offlineRequests.json() as { requests: { id: string }[] }).requests;
+    assert.equal(offlineRequestRows.some((row) => row.id === customReqBody.request.id), false);
+
+    const availabilityUpdate = await app.request("/rider/availability", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${riderSession.token}` },
+      body: JSON.stringify({ isOnline: true }),
+    });
+    assert.equal(availabilityUpdate.status, 200);
+    assert.equal((await availabilityUpdate.json() as { isOnline: boolean }).isOnline, true);
+
+    const liveBroadcast = await app.request("/requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+      body: JSON.stringify({ description: "Please pick up a parcel", pincode: "533001", contactPhone: "+91 98765 43210" }),
+    });
+    assert.equal(liveBroadcast.status, 200);
+    const liveBroadcastBody = await liveBroadcast.json() as { nearbyRiders: { name: string }[] };
+    assert.ok(liveBroadcastBody.nearbyRiders.some((rider) => rider.name === "Suresh P."));
+
     const dispatchedRequests = await app.request("/rider/requests", {
       headers: { Authorization: `Bearer ${riderSession.token}` },
     });
