@@ -214,11 +214,7 @@ export function ProductModal({
               )}
             </div>
 
-            {!product.inStock ? (
-              <span className="rounded-xl bg-zinc-100 px-4 py-2 text-xs font-bold text-zinc-500">
-                Out of stock
-              </span>
-            ) : qty === 0 ? (
+            {qty === 0 ? (
               <button
                 type="button"
                 onClick={() => setItemQty(product.id, 1)}
@@ -382,15 +378,13 @@ export function ProductModal({
                           </div>
                         </div>
                       </button>
-                      {item.inStock && (
-                        <button
-                          type="button"
-                          onClick={() => setItemQty(item.id, relQty + 1)}
-                          className="shrink-0 rounded-lg border border-[#0C831F] bg-[#ECFDF3] px-2 py-1 text-[11px] font-extrabold text-[#0C831F] hover:bg-[#0C831F] hover:text-white"
-                        >
-                          {relQty > 0 ? `+ (${relQty})` : "+"}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setItemQty(item.id, relQty + 1)}
+                        className="shrink-0 rounded-lg border border-[#0C831F] bg-[#ECFDF3] px-2 py-1 text-[11px] font-extrabold text-[#0C831F] hover:bg-[#0C831F] hover:text-white"
+                      >
+                        {relQty > 0 ? `+ (${relQty})` : "+"}
+                      </button>
                     </div>
                   );
                 })}
