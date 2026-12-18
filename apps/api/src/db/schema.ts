@@ -4,6 +4,7 @@ import {
   check,
   doublePrecision,
   integer,
+  index,
   pgTable,
   text,
   timestamp,
@@ -315,6 +316,7 @@ export const pushSubscriptions = pgTable(
   },
   (table) => [
     check("push_subscriptions_actor_type_check", sql`${table.actorType} in ('rider', 'merchant')`),
+    index("push_subscriptions_actor_idx").on(table.actorType, table.actorId),
   ],
 );
 
