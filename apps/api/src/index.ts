@@ -2598,7 +2598,7 @@ app.post("/admin/products/bulk", async (c) => {
 });
 
 app.patch("/admin/products/:id", async (c) => {
-  const admin = await requireAdmin(c);
+  await requireAdmin(c);
   const productId = c.req.param("id");
   const body = adminProductPatchSchema.parse(await c.req.json());
   const existing = await getProduct(productId);
@@ -2631,33 +2631,7 @@ app.patch("/admin/products/:id", async (c) => {
       .where(eq(products.id, productId));
   }
 
-  const stock = body.stock;
-  if (stock !== undefined) {
-    await db.transaction(async (tx) => {
-      // Serialize absolute stock adjustments with checkout decrements.
-      await tx.execute(sql`SELECT product_id FROM inventory WHERE product_id = ${productId} FOR UPDATE`);
-      const [current] = await tx.select().from(inventory)
-        .where(eq(inventory.productId, productId)).limit(1);
-      const previousQuantity = current?.quantity ?? 0;
-      await tx.insert(inventory)
-        .values({ productId, quantity: stock })
-        .onConflictDoUpdate({
-          target: inventory.productId,
-          set: { quantity: stock },
-        });
-      if (previousQuantity !== stock) {
-        await tx.insert(inventoryMovements).values({
-          productId,
-          movementType: stock > previousQuantity ? "restock" : "adjustment",
-          quantityDelta: stock - previousQuantity,
-          quantityBefore: previousQuantity,
-          quantityAfter: stock,
-          reason: stock > previousQuantity ? "Admin stock increase" : "Admin stock adjustment",
-          actorLabel: admin?.name ?? "Admin",
-        });
-      }
-    });
-  }
+
 
   return c.json({ product: await getProduct(productId) });
 });
@@ -2672,7 +2646,7 @@ app.delete("/admin/products/:id", async (c) => {
     .limit(1);
   if (used) {
     return c.json(
-      { error: "Cannot delete product with existing orders; set stock to 0 instead." },
+      { error: "Cannot delete a product that already appears in an order." },
       409,
     );
   }
