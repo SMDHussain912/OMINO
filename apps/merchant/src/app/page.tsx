@@ -5,6 +5,9 @@ import {
   Check,
   CheckCircle2,
   Clock3,
+  Search,
+  CalendarDays,
+  X,
   Loader2,
   LogOut,
   MapPin,
@@ -64,6 +67,9 @@ export default function MerchantPage() {
   const [orders, setOrders] = useState<MerchantOrder[]>([]);
   const [tab, setTab] = useState<Tab>("orders");
   const [filter, setFilter] = useState<OrderFilter>("pending");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [loading, setLoading] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [completingId, setCompletingId] = useState<string | null>(null);
@@ -193,7 +199,36 @@ export default function MerchantPage() {
 
   const pendingOrders = useMemo(() => orders.filter((order) => order.status === "pending"), [orders]);
   const completedOrders = useMemo(() => orders.filter((order) => order.status === "completed"), [orders]);
-  const visibleOrders = filter === "pending" ? pendingOrders : completedOrders;
+  const visibleOrders = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return (filter === "pending" ? pendingOrders : completedOrders).filter((order) => {
+      const searchable = [
+        order.id,
+        order.customerName ?? "",
+        order.customerPhone,
+        ...order.items.map((item) => item.name),
+      ].join(" ").toLocaleLowerCase();
+      if (query && !searchable.includes(query)) return false;
+      const orderDate = new Date(order.createdAt);
+      if (dateFrom) {
+        const [year, month, day] = dateFrom.split("-").map(Number);
+        const start = new Date(year, month - 1, day);
+        if (orderDate < start) return false;
+      }
+      if (dateTo) {
+        const [year, month, day] = dateTo.split("-").map(Number);
+        const endExclusive = new Date(year, month - 1, day + 1);
+        if (orderDate >= endExclusive) return false;
+      }
+      return true;
+    });
+  }, [filter, pendingOrders, completedOrders, searchQuery, dateFrom, dateTo]);
+  const hasOrderFilters = Boolean(searchQuery || dateFrom || dateTo);
+  const clearOrderFilters = () => {
+    setSearchQuery("");
+    setDateFrom("");
+    setDateTo("");
+  };
 
   if (!token) {
     return (
@@ -238,8 +273,20 @@ export default function MerchantPage() {
               <button type="button" onClick={() => setFilter("pending")} className={`rounded-2xl border p-4 text-left ${filter === "pending" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-[#706D83]">Pending</p><p className="mt-1 text-2xl font-black tabular-nums">{pendingOrders.length}</p></button>
               <button type="button" onClick={() => setFilter("completed")} className={`rounded-2xl border p-4 text-left ${filter === "completed" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-[#706D83]">Completed</p><p className="mt-1 text-2xl font-black tabular-nums">{completedOrders.length}</p></button>
             </div>
+            <section aria-label="Search and filter orders" className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-3">
+              <label className="flex items-center gap-2 rounded-xl border border-[#E8E5F2] px-3 py-2.5 focus-within:border-[#6554D9]">
+                <Search size={17} className="shrink-0 text-[#8A8798]" />
+                <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search order, customer, phone or product" aria-label="Search orders" className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[#A19EAD]" />
+                {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search" className="rounded-lg p-1 text-[#8A8798]"><X size={15} /></button>}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#8A8798]"><CalendarDays size={12} /> From</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} aria-label="Orders from date" className="w-full min-w-0 rounded-xl border border-[#E8E5F2] px-2 py-2 text-xs text-[#454256] outline-none focus:border-[#6554D9]" /></label>
+                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#8A8798]"><CalendarDays size={12} /> To</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} aria-label="Orders to date" className="w-full min-w-0 rounded-xl border border-[#E8E5F2] px-2 py-2 text-xs text-[#454256] outline-none focus:border-[#6554D9]" /></label>
+              </div>
+              {hasOrderFilters && <div className="flex items-center justify-between gap-2"><p className="text-[10px] font-semibold text-[#706D83]">{visibleOrders.length} matching {visibleOrders.length === 1 ? "order" : "orders"}</p><button type="button" onClick={clearOrderFilters} className="text-[10px] font-extrabold text-[#6554D9]">Clear filters</button></div>}
+            </section>
             {loading && orders.length === 0 ? <div className="h-36 animate-pulse rounded-2xl bg-zinc-200" /> : visibleOrders.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#D9D5E8] bg-white px-6 py-12 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]">{filter === "pending" ? <Clock3 size={23} /> : <CheckCircle2 size={23} />}</div><h3 className="mt-3 text-sm font-extrabold">{filter === "pending" ? "No pending orders" : "No completed orders yet"}</h3><p className="mt-1 text-xs text-[#706D83]">{filter === "pending" ? "New orders for your store will appear here." : "Orders you mark ready will appear here."}</p></div>
+              <div className="rounded-2xl border border-dashed border-[#D9D5E8] bg-white px-6 py-12 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]">{filter === "pending" ? <Clock3 size={23} /> : <CheckCircle2 size={23} />}</div><h3 className="mt-3 text-sm font-extrabold">{hasOrderFilters ? "No matching orders" : filter === "pending" ? "No pending orders" : "No completed orders yet"}</h3><p className="mt-1 text-xs text-[#706D83]">{hasOrderFilters ? "Try another search or date range." : filter === "pending" ? "New orders for your store will appear here." : "Orders you mark ready will appear here."}</p></div>
             ) : (
               <div className="space-y-3">
                 {visibleOrders.map((order) => (
