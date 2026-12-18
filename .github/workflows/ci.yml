@@ -118,5 +118,8 @@ jobs:
       - name: Typecheck rider app
         run: pnpm --filter @omino/rider typecheck
 
+      - name: Typecheck merchant app
+        run: pnpm --filter @omino/merchant typecheck
+
       - name: Typecheck mobile app
         run: pnpm --filter @omino/mobile typecheck
