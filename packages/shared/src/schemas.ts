@@ -58,7 +58,8 @@ export const updateProfileSchema = z.object({
 export const adminMerchantInputSchema = z.object({
   name: z.string().trim().min(2).max(100),
   phone: z.string().trim().max(20).optional().default(""),
-  email: z.string().trim().email().max(254).optional().or(z.literal("")).default(""),
+  email: emailSchema,
+  password: z.string().min(10).max(128),
   address: z.string().trim().max(240).optional().default(""),
 });
 
