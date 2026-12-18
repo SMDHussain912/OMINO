@@ -97,8 +97,17 @@ export const merchants = pgTable("merchants", {
   name: text("name").notNull(),
   phone: text("phone").notNull().default(""),
   email: text("email").notNull().default(""),
+  passwordHash: text("password_hash"),
   address: text("address").notNull().default(""),
   isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const merchantSessions = pgTable("merchant_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  merchantId: uuid("merchant_id").notNull().references(() => merchants.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -275,6 +284,19 @@ export const orderItems = pgTable("order_items", {
   quantity: integer("quantity").notNull(),
   pricePaise: integer("price_paise").notNull(),
 });
+
+export const merchantOrderFulfillments = pgTable(
+  "merchant_order_fulfillments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+    merchantId: uuid("merchant_id").notNull().references(() => merchants.id),
+    status: text("status").notNull().default("pending"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("merchant_order_fulfillments_order_merchant_unique").on(table.orderId, table.merchantId)],
+);
 
 export const notifications = pgTable("notifications", {
   id: uuid("id").defaultRandom().primaryKey(),
