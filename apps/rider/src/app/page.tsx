@@ -232,7 +232,10 @@ export default function RiderPanelPage() {
   useEffect(() => () => {
     if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
     recordingTimeoutRef.current = null;
-    mediaRecorderRef.current?.stop();
+    if (mediaRecorderRef.current) {
+      mediaRecorderRef.current.onstop = null;
+      mediaRecorderRef.current.stop();
+    }
     recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
     Object.values(chatMediaUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     chatMediaUrlsRef.current = {};
@@ -653,13 +656,13 @@ export default function RiderPanelPage() {
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Availability</p><p className="mt-1 text-sm font-extrabold">{online ? "Online" : "Offline"}</p></div>
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">GPS sharing</p><p className="mt-1 text-sm font-extrabold">{gpsActive ? "Active" : "Inactive"}</p></div>
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Completed deliveries</p><p className="mt-1 text-sm font-extrabold">{completedCount}</p></div>
-              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p></div>
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p><p className="mt-1 text-[10px] text-[#706D83]">@ ₹40 per delivery</p></div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void toggleRiderAvailability()} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{online ? "Go offline" : "Go online"}</button>
+              <button type="button" disabled={availabilityUpdating} onClick={() => void toggleRiderAvailability()} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9] disabled:opacity-50">{availabilityUpdating ? "Updating…" : online ? "Go offline" : "Go online"}</button>
               <button type="button" onClick={() => setGpsActive((value) => !value)} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{gpsActive ? "Stop GPS sharing" : "Start GPS sharing"}</button>
             </div>
-            <p className="text-[11px] leading-relaxed text-[#706D83]">Payout is an estimate based on completed deliveries, not a verified settlement report.</p>
+            <p className="text-[11px] leading-relaxed text-[#706D83]">Payout is only an estimate at ₹40 per delivered order. It is not a verified settlement report.</p>
             <button type="button" onClick={() => {
               try { window.sessionStorage.removeItem("omino_rider_token"); } catch {}
               if (savedToken) void fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${savedToken}` } });
