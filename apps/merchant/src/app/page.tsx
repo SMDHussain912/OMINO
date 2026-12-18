@@ -177,7 +177,7 @@ export default function MerchantPage() {
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
         if (response.status === 401) {
-          window.sessionStorage.removeItem("omino_merchant_token");
+          window.localStorage.removeItem("omino_merchant_token"); window.sessionStorage.removeItem("omino_merchant_token");
           setToken(null);
           setMerchant(null);
           setOrders([]);
@@ -227,7 +227,8 @@ export default function MerchantPage() {
 
   useEffect(() => {
     try {
-      const stored = window.sessionStorage.getItem("omino_merchant_token");
+      const stored = window.localStorage.getItem("omino_merchant_token") ?? window.sessionStorage.getItem("omino_merchant_token");
+      if (stored) window.localStorage.setItem("omino_merchant_token", stored);
       if (stored) {
         setToken(stored);
         void loadOrders(stored);
@@ -256,7 +257,7 @@ export default function MerchantPage() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.token) throw new Error(result.error ?? "Invalid email or password");
-      try { window.sessionStorage.setItem("omino_merchant_token", result.token); } catch {}
+      try { window.localStorage.setItem("omino_merchant_token", result.token); } catch {}
       knownOrderIdsRef.current = new Set();
       hasInitialOrderSnapshotRef.current = false;
       setNewOrderIds([]);
