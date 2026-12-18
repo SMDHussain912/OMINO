@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import type { CustomRequest, CustomRequestMessage, NearbyRiderMatch } from "@omino/shared";
@@ -31,6 +32,7 @@ export default function RequestScreen() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const [chatMediaSending, setChatMediaSending] = useState(false);
   const chatPollInFlightRef = useRef<string | null>(null);
 
   useEffect(() => setPin(pincode), [pincode]);
@@ -51,7 +53,37 @@ export default function RequestScreen() {
     if (!user) { setRequests([]); return; }
     void loadRequests();
     const timer = setInterval(() => void loadRequests(), 8000);
-    return () => clearInterval(timer);
+    async function sendChatPhoto() {
+    if (!chatRequestId || chatMediaSending) return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) { setError("Allow photo library access to attach an image."); return; }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: false,
+      quality: 0.85,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    if (asset.fileSize && asset.fileSize > 8 * 1024 * 1024) {
+      setError("Choose an image smaller than 8 MB.");
+      return;
+    }
+    setChatMediaSending(true); setError("");
+    try {
+      const form = new FormData();
+      form.append("file", {
+        uri: asset.uri,
+        name: asset.fileName ?? "chat-photo.jpg",
+        type: asset.mimeType ?? "image/jpeg",
+      } as unknown as Blob);
+      const uploaded = await api.sendCustomRequestMedia(chatRequestId, form);
+      setChatMessages(current => [...current, uploaded.message]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not upload photo");
+    } finally { setChatMediaSending(false); }
+  }
+
+  return () => clearInterval(timer);
   }, [user?.id, loadRequests]);
 
   const chatIsActive = requests.some(item => item.id === chatRequestId && item.status === "accepted");
@@ -188,14 +220,17 @@ export default function RequestScreen() {
                       {chatMessages.length === 0 ? <Text style={styles.muted}>Start the conversation with your rider.</Text> : chatMessages.map(message => (
                         <View key={message.id} style={[styles.messageBubble, message.senderRole === "customer" ? styles.ownMessage : styles.otherMessage]}>
                           <Text style={styles.messageSender}>{message.senderRole === "customer" ? "You" : "Rider"}</Text>
-                          <Text style={styles.messageText}>{message.message}</Text>
+                          {message.mediaType === "image" && message.mediaUrl ? <Image source={{ uri: message.mediaUrl }} style={styles.chatImage} resizeMode="contain" /> : null}
+                          {message.mediaType === "audio" && message.mediaUrl ? <Pressable onPress={() => void Linking.openURL(message.mediaUrl!)} style={styles.audioMessage}><Text style={styles.audioMessageText}>▶ Play rider voice message</Text></Pressable> : null}
+                          {!!message.message && <Text style={styles.messageText}>{message.message}</Text>}
                           <Text style={styles.messageTime}>{new Date(message.createdAt).toLocaleTimeString()}</Text>
                         </View>
                       ))}
                     </ScrollView>
                     <View style={styles.composer}>
                       <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message your rider…" placeholderTextColor="#8b95a5" style={[styles.input, styles.chatInput]} multiline maxLength={2000} />
-                      <Pressable onPress={sendChatMessage} disabled={chatSending || !chatDraft.trim()} style={[styles.sendButton, (chatSending || !chatDraft.trim()) && styles.disabled]}><Text style={styles.primaryText}>{chatSending ? "…" : "Send"}</Text></Pressable>
+                      <Pressable onPress={() => void sendChatPhoto()} disabled={chatMediaSending} style={[styles.mediaButton, chatMediaSending && styles.disabled]}><Text style={styles.mediaButtonText}>📷</Text></Pressable>
+                      <Pressable onPress={sendChatMessage} disabled={chatSending || chatMediaSending || !chatDraft.trim()} style={[styles.sendButton, (chatSending || chatMediaSending || !chatDraft.trim()) && styles.disabled]}><Text style={styles.primaryText}>{chatSending ? "…" : "Send"}</Text></Pressable>
                     </View>
                   </View>}
                 </View>
@@ -232,7 +267,7 @@ const styles = StyleSheet.create({
   messages: { maxHeight: 230 }, messageBubble: { borderRadius: 10, padding: 9, marginBottom: 7, maxWidth: "92%" },
   ownMessage: { backgroundColor: "#E4F5D9", alignSelf: "flex-end" }, otherMessage: { backgroundColor: "#FFFFFF", alignSelf: "flex-start" },
   messageSender: { color: "#6554D9", fontSize: 10, fontWeight: "900", marginBottom: 3 }, messageText: { color: "#14181F", fontSize: 13, lineHeight: 18 },
-  messageTime: { color: "#7A8491", fontSize: 9, marginTop: 4, textAlign: "right" }, composer: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
+  messageTime: { color: "#7A8491", fontSize: 9, marginTop: 4, textAlign: "right" }, chatImage: { width: 220, height: 180, borderRadius: 9, marginBottom: 5 }, audioMessage: { backgroundColor: "#EFEDFF", borderRadius: 9, padding: 10, marginBottom: 5 }, audioMessageText: { color: "#5141C5", fontWeight: "900", fontSize: 12 }, mediaButton: { borderWidth: 1, borderColor: "#DDE2E7", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 11 }, mediaButtonText: { fontSize: 17 }, composer: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
   chatInput: { flex: 1, minHeight: 42, maxHeight: 100, textAlignVertical: "top" }, sendButton: { backgroundColor: "#B6F36B", borderRadius: 10, paddingHorizontal: 15, paddingVertical: 13 },
   error: { color: "#B42318", backgroundColor: "#FEECEB", borderRadius: 10, padding: 12, fontSize: 12 },
 });
