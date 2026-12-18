@@ -1,0 +1,293 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  CheckCircle2,
+  Clock3,
+  Loader2,
+  LogOut,
+  MapPin,
+  Package,
+  Phone,
+  RefreshCw,
+  Store,
+  UserRound,
+} from "lucide-react";
+import { formatInr } from "@omino/shared";
+import { API_URL } from "@/lib/api";
+
+type MerchantProfile = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+};
+
+type MerchantOrder = {
+  id: string;
+  status: "pending" | "completed";
+  createdAt: string;
+  completedAt: string | null;
+  paymentMethod: string;
+  orderTotalPaise: number;
+  merchantSubtotalPaise: number;
+  customerName: string | null;
+  customerPhone: string;
+  address: {
+    label: string;
+    line1: string;
+    line2: string;
+    landmark: string;
+    pincode: string;
+    city: string;
+  } | null;
+  items: {
+    productId: string;
+    name: string;
+    unit: string;
+    emoji: string;
+    quantity: number;
+    pricePaise: number;
+  }[];
+};
+
+type Tab = "orders" | "account";
+type OrderFilter = "pending" | "completed";
+
+export default function MerchantPage() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [token, setToken] = useState<string | null>(null);
+  const [merchant, setMerchant] = useState<MerchantProfile | null>(null);
+  const [orders, setOrders] = useState<MerchantOrder[]>([]);
+  const [tab, setTab] = useState<Tab>("orders");
+  const [filter, setFilter] = useState<OrderFilter>("pending");
+  const [loading, setLoading] = useState(false);
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast((current) => current === message ? null : current), 3000);
+  }, []);
+
+  const loadOrders = useCallback(async (tokenOverride?: string) => {
+    const activeToken = tokenOverride ?? token;
+    if (!activeToken) return;
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/merchant/orders`, {
+        headers: { Authorization: `Bearer ${activeToken}` },
+        cache: "no-store",
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 401) {
+          window.sessionStorage.removeItem("omino_merchant_token");
+          setToken(null);
+          setMerchant(null);
+          setOrders([]);
+        }
+        throw new Error(result.error ?? "Could not load merchant orders");
+      }
+      setMerchant(result.merchant ?? null);
+      setOrders(result.orders ?? []);
+      setLastUpdated(new Date());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load orders");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    try {
+      const stored = window.sessionStorage.getItem("omino_merchant_token");
+      if (stored) {
+        setToken(stored);
+        void loadOrders(stored);
+      }
+    } catch {
+      // Storage may be disabled in private browsing.
+    }
+  }, [loadOrders]);
+
+  useEffect(() => {
+    if (!token) return;
+    const interval = window.setInterval(() => void loadOrders(), 8000);
+    return () => window.clearInterval(interval);
+  }, [token, loadOrders]);
+
+  async function signIn(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loginLoading) return;
+    setLoginLoading(true);
+    setError(null);
+    try {
+      const response = await fetch(`${API_URL}/merchant/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.token) throw new Error(result.error ?? "Invalid email or password");
+      try { window.sessionStorage.setItem("omino_merchant_token", result.token); } catch {}
+      setToken(result.token);
+      setMerchant(result.merchant ?? null);
+      setPassword("");
+      await loadOrders(result.token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sign in");
+    } finally {
+      setLoginLoading(false);
+    }
+  }
+
+  async function completeOrder(orderId: string) {
+    if (!token || completingId) return;
+    setCompletingId(orderId);
+    try {
+      const response = await fetch(`${API_URL}/merchant/orders/${orderId}/complete`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not complete this order");
+      notify(result.readyForPickup
+        ? "Your portion is ready. All stores are ready for rider pickup."
+        : "Your portion is ready for rider pickup.");
+      await loadOrders();
+      setFilter("completed");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not complete order");
+    } finally {
+      setCompletingId(null);
+    }
+  }
+
+  async function signOut() {
+    const activeToken = token;
+    try {
+      if (activeToken) {
+        await fetch(`${API_URL}/merchant/auth/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${activeToken}` },
+        });
+      }
+    } catch {
+      // Clear local credentials even if the network is unavailable.
+    }
+    try { window.sessionStorage.removeItem("omino_merchant_token"); } catch {}
+    setToken(null);
+    setMerchant(null);
+    setOrders([]);
+    setTab("orders");
+    setFilter("pending");
+  }
+
+  const pendingOrders = useMemo(() => orders.filter((order) => order.status === "pending"), [orders]);
+  const completedOrders = useMemo(() => orders.filter((order) => order.status === "completed"), [orders]);
+  const visibleOrders = filter === "pending" ? pendingOrders : completedOrders;
+
+  if (!token) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
+        <section className="w-full max-w-md rounded-3xl border border-[#E8E5F2] bg-white p-6 shadow-xl sm:p-8">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]"><Store size={24} /></div>
+            <div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#6554D9]">OMINO</p><p className="text-lg font-extrabold">Merchant Portal</p></div>
+          </div>
+          <h1 className="mt-8 text-2xl font-black tracking-tight">Store sign in</h1>
+          <p className="mt-2 text-sm leading-6 text-[#706D83]">Sign in with the email and temporary password provided by your OMINO administrator.</p>
+          <form onSubmit={signIn} className="mt-6 space-y-3">
+            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Email</span><input required type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="store@example.com" className="w-full rounded-xl border border-[#E8E5F2] px-4 py-3 text-sm outline-none focus:border-[#6554D9]" /></label>
+            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Password</span><input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" className="w-full rounded-xl border border-[#E8E5F2] px-4 py-3 text-sm outline-none focus:border-[#6554D9]" /></label>
+            {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
+            <button disabled={loginLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6554D9] px-4 py-3.5 text-sm font-extrabold text-white hover:bg-[#5143B8]">{loginLoading ? <Loader2 className="animate-spin" size={17} /> : <Store size={17} />}{loginLoading ? "Signing in…" : "Sign in to store"}</button>
+          </form>
+          <p className="mt-5 text-center text-[11px] text-[#8A8798]">Need access? Contact your OMINO administrator.</p>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-screen pb-24">
+      <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EFEDFF] text-[#6554D9]"><Store size={21} /></div>
+            <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#6554D9]">OMINO MERCHANT</p><h1 className="truncate text-sm font-extrabold">{merchant?.name ?? "Store dashboard"}</h1></div>
+          </div>
+          <button type="button" onClick={() => void loadOrders()} disabled={loading} aria-label="Refresh orders" className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E8E5F2] text-[#6554D9]"><RefreshCw size={17} className={loading ? "animate-spin" : ""} /></button>
+        </div>
+      </header>
+
+      <section className="mx-auto max-w-3xl space-y-4 px-4 py-5">
+        {error && <div role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">{error}</div>}
+        {tab === "orders" ? (
+          <>
+            <div className="flex items-end justify-between gap-3"><div><h2 className="text-xl font-black tracking-tight">Orders</h2><p className="mt-1 text-xs text-[#706D83]">Prepare your store items and mark your portion ready.</p></div>{lastUpdated && <p className="text-[10px] text-[#8A8798]">Updated {lastUpdated.toLocaleTimeString()}</p>}</div>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => setFilter("pending")} className={`rounded-2xl border p-4 text-left ${filter === "pending" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-[#706D83]">Pending</p><p className="mt-1 text-2xl font-black tabular-nums">{pendingOrders.length}</p></button>
+              <button type="button" onClick={() => setFilter("completed")} className={`rounded-2xl border p-4 text-left ${filter === "completed" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-[#706D83]">Completed</p><p className="mt-1 text-2xl font-black tabular-nums">{completedOrders.length}</p></button>
+            </div>
+            {loading && orders.length === 0 ? <div className="h-36 animate-pulse rounded-2xl bg-zinc-200" /> : visibleOrders.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D9D5E8] bg-white px-6 py-12 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]">{filter === "pending" ? <Clock3 size={23} /> : <CheckCircle2 size={23} />}</div><h3 className="mt-3 text-sm font-extrabold">{filter === "pending" ? "No pending orders" : "No completed orders yet"}</h3><p className="mt-1 text-xs text-[#706D83]">{filter === "pending" ? "New orders for your store will appear here." : "Orders you mark ready will appear here."}</p></div>
+            ) : (
+              <div className="space-y-3">
+                {visibleOrders.map((order) => (
+                  <article key={order.id} className="space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div><p className="text-[10px] font-black uppercase tracking-wide text-[#8A8798]">Order #{order.id.slice(0, 8)}</p><p className="mt-1 text-sm font-extrabold">{new Date(order.createdAt).toLocaleString()}</p></div>
+                      <span className={`rounded-full px-3 py-1 text-[10px] font-black uppercase ${order.status === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{order.status === "completed" ? "Ready for pickup" : "Pending"}</span>
+                    </div>
+                    <div className="rounded-xl bg-[#F8F7FC] p-3">
+                      {order.items.map((item) => <div key={item.productId} className="flex items-center justify-between gap-3 py-1.5 text-xs"><div className="min-w-0"><p className="truncate font-bold text-[#29263B]">{item.emoji} {item.name}</p><p className="mt-0.5 text-[10px] text-[#706D83]">{item.unit} · Qty {item.quantity}</p></div><p className="shrink-0 font-extrabold tabular-nums">{formatInr(item.pricePaise * item.quantity)}</p></div>)}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-xl border border-[#E8E5F2] p-3"><p className="text-[10px] font-bold uppercase text-[#8A8798]">Your portion</p><p className="mt-1 text-sm font-black tabular-nums">{formatInr(order.merchantSubtotalPaise)}</p></div>
+                      <div className="rounded-xl border border-[#E8E5F2] p-3"><p className="text-[10px] font-bold uppercase text-[#8A8798]">Payment</p><p className="mt-1 text-sm font-black uppercase">{order.paymentMethod}</p></div>
+                    </div>
+                    <div className="space-y-1.5 text-xs text-[#555267]">
+                      <p className="flex items-center gap-2 font-bold"><UserRound size={14} className="text-[#6554D9]" />{order.customerName || "OMINO customer"}</p>
+                      {order.customerPhone && <a href={`tel:${order.customerPhone}`} className="flex items-center gap-2 font-semibold text-[#6554D9]"><Phone size={14} />{order.customerPhone}</a>}
+                      {order.address && <p className="flex items-start gap-2"><MapPin size={14} className="mt-0.5 shrink-0 text-[#6554D9]" /><span>{order.address.label}: {order.address.line1}{order.address.line2 ? `, ${order.address.line2}` : ""}{order.address.landmark ? `, ${order.address.landmark}` : ""}, {order.address.city} - {order.address.pincode}</span></p>}
+                    </div>
+                    {order.status === "pending" ? <button type="button" disabled={completingId !== null} onClick={() => void completeOrder(order.id)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6554D9] px-4 py-3 text-xs font-extrabold text-white hover:bg-[#5143B8]">{completingId === order.id ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {completingId === order.id ? "Updating…" : "Mark my portion completed"}</button> : <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-3 text-xs font-bold text-emerald-800"><CheckCircle2 size={16} />Your portion is ready for rider pickup{order.completedAt ? ` · ${new Date(order.completedAt).toLocaleTimeString()}` : ""}</div>}
+                  </article>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <section className="space-y-4">
+            <div><h2 className="text-xl font-black tracking-tight">Account</h2><p className="mt-1 text-xs text-[#706D83]">Your merchant account details.</p></div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]"><Store size={23} /></div><div><p className="text-sm font-extrabold">{merchant?.name ?? "Merchant"}</p><p className="text-xs text-[#706D83]">{merchant?.email}</p></div></div>
+            <div className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 text-sm">
+              <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Store name</p><p className="mt-1 font-bold">{merchant?.name || "—"}</p></div>
+              <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Login email</p><p className="mt-1 font-bold">{merchant?.email || "—"}</p></div>
+              <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Contact phone</p><p className="mt-1 font-bold">{merchant?.phone || "Not provided"}</p></div>
+              <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Store address</p><p className="mt-1 font-bold">{merchant?.address || "Not provided"}</p></div>
+            </div>
+            <button type="button" onClick={() => void signOut()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-100 bg-white px-4 py-3 text-xs font-extrabold text-red-700"><LogOut size={16} /> Sign out</button>
+          </section>
+        )}
+      </section>
+
+      <nav aria-label="Merchant navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E8E5F2] bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
+        <div className="mx-auto grid max-w-3xl grid-cols-2 px-3 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
+          <button type="button" aria-current={tab === "orders" ? "page" : undefined} onClick={() => setTab("orders")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "orders" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83]"}`}><Package size={20} /><span>Orders</span></button>
+          <button type="button" aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "account" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83]"}`}><UserRound size={20} /><span>Account</span></button>
+        </div>
+      </nav>
+      {toast && <div role="status" className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#17152B] px-4 py-3 text-xs font-bold text-white shadow-xl">{toast}</div>}
+    </main>
+  );
+}
