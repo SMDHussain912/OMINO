@@ -39,7 +39,7 @@ export class ApiError extends Error {
 export function createApiClient(options: ClientOptions) {
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
-    headers.set("Content-Type", "application/json");
+    if (!(typeof FormData !== "undefined" && init.body instanceof FormData)) headers.set("Content-Type", "application/json");
     const token = options.getToken ? await options.getToken() : null;
     const cartId = options.getCartId ? await options.getCartId() : null;
     if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -153,6 +153,10 @@ export function createApiClient(options: ClientOptions) {
       request<{ messages: CustomRequestMessage[] }>(`/requests/${id}/messages`),
     markCustomRequestMessagesRead: (id: string) =>
       request<{ ok: boolean; readAt: string }>(`/requests/${id}/messages/read`, { method: "POST" }),
+    sendCustomRequestMedia: (id: string, body: FormData) =>
+      request<{ message: CustomRequestMessage }>(`/requests/${id}/messages/media`, {
+        method: "POST", body,
+      }),
     sendCustomRequestMessage: (id: string, message: string) =>
       request<{ message: CustomRequestMessage }>(`/requests/${id}/messages`, {
         method: "POST", body: JSON.stringify({ message }),
