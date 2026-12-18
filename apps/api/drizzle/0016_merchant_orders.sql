@@ -20,3 +20,9 @@ CREATE TABLE IF NOT EXISTS merchant_order_fulfillments (
 
 CREATE UNIQUE INDEX IF NOT EXISTS merchant_order_fulfillments_order_merchant_unique
   ON merchant_order_fulfillments(order_id, merchant_id);
+
+INSERT INTO merchant_order_fulfillments (order_id, merchant_id)
+SELECT DISTINCT oi.order_id, p.merchant_id
+FROM order_items oi
+INNER JOIN products p ON p.id = oi.product_id
+ON CONFLICT (order_id, merchant_id) DO NOTHING;
