@@ -27,6 +27,7 @@ type AdminTab =
   | "orders"
   | "products"
   | "riders"
+  | "merchants"
   | "coupons"
   | "claims"
   | "notifications"
@@ -93,6 +94,8 @@ export default function AdminPage() {
     role: string;
   } | null>(null);
   const [tab, setTab] = useState<AdminTab>("orders");
+  const [navOpen, setNavOpen] = useState(false);
+  const [merchantSearch, setMerchantSearch] = useState("");
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [orderPage, setOrderPage] = useState(0);
@@ -739,50 +742,24 @@ export default function AdminPage() {
           </section>
         )}
 
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
+        <div className="rounded-2xl border border-[#E8E5F2] bg-white p-3 shadow-xs">
+          <div className="flex items-center justify-between gap-3">
+            <div><p className="text-xs font-extrabold text-[#14181F]">Admin navigation</p><p className="mt-0.5 text-[11px] text-[#706D83]">Current section: {tab.charAt(0).toUpperCase() + tab.slice(1)}</p></div>
+            <button type="button" aria-expanded={navOpen} onClick={() => setNavOpen((open) => !open)} className="rounded-xl border border-[#DCD6FF] bg-[#F4F2FF] px-4 py-2 text-xs font-extrabold text-[#5143B8]">{navOpen ? "Close menu" : "☰ Menu"}</button>
+          </div>
+          {navOpen && <nav aria-label="Admin sections" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {([
               { id: "orders", label: `Orders (${orderTotal})` },
-              {
-                id: "products",
-                label: `Products (${data?.products.length ?? 0})`,
-              },
-              {
-                id: "riders",
-                label: `Riders (${data?.riders?.length ?? 0})`,
-              },
-              {
-                id: "coupons",
-                label: `Coupons (${data?.coupons?.length ?? 0})`,
-              },
-              {
-                id: "claims",
-                label: `Claims (${data?.claims?.filter((c) => c.status === "open").length ?? 0})`,
-              },
-              {
-                id: "notifications",
-                label: "Broadcasts",
-              },
-              {
-                id: "banners",
-                label: `Banners (${data?.banners.length ?? 0})`,
-              },
+              { id: "products", label: `Products (${data?.products.length ?? 0})` },
+              { id: "merchants", label: `Merchants (${data?.merchants.length ?? 0})` },
+              { id: "riders", label: `Riders (${data?.riders?.length ?? 0})` },
+              { id: "coupons", label: `Coupons (${data?.coupons?.length ?? 0})` },
+              { id: "claims", label: `Claims (${data?.claims?.filter((c) => c.status === "open").length ?? 0})` },
+              { id: "notifications", label: "Broadcasts" },
+              { id: "banners", label: `Banners (${data?.banners.length ?? 0})` },
               { id: "refunds", label: `Refunds (${refunds.length})` },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
-                tab === t.id
-                  ? "bg-[#6554D9] text-white shadow-xs"
-                  : "border border-[#E8E5F2] bg-white text-[#706D83] hover:bg-zinc-50"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+            ] as const).map((item) => <button key={item.id} type="button" onClick={() => { setTab(item.id); setNavOpen(false); }} className={`rounded-xl px-3 py-3 text-left text-xs font-extrabold transition ${tab === item.id ? "bg-[#6554D9] text-white shadow-xs" : "border border-[#E8E5F2] bg-white text-[#706D83] hover:bg-[#F8F7FF]"}`}>{item.label}</button>)}
+          </nav>}
         </div>
 
         {loading && !data ? (
@@ -893,7 +870,7 @@ export default function AdminPage() {
               </div>
             </div>
           </section>
-        ) : tab === "products" ? (
+        ) : tab === "merchants" ? (
           <section className="space-y-4">
             <form onSubmit={async (e) => { e.preventDefault(); setMerchantBusy(true); try { await adminFetch("/admin/merchants", { method: "POST", body: JSON.stringify(newMerchant) }); setNewMerchant({ name: "", phone: "", email: "", password: "", address: "" }); notify("Merchant added"); loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not add merchant"); } finally { setMerchantBusy(false); } }} className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-2">
               <div className="sm:col-span-2"><h2 className="text-sm font-extrabold text-[#14181F]">Merchants</h2><p className="mt-1 text-xs text-[#706D83]">Add stores here, set their login credentials, then assign products to them.</p></div>
@@ -914,6 +891,17 @@ export default function AdminPage() {
                 <button type="button" disabled={merchantAccessBusy || !/^\S+@\S+\.\S+$/.test(merchantAccess.email) || merchantAccess.password.length < 10} onClick={async () => { setMerchantAccessBusy(true); try { await adminFetch(`/admin/merchants/${merchantAccess.merchantId}/credentials`, { method: "PATCH", body: JSON.stringify({ email: merchantAccess.email, password: merchantAccess.password }) }); notify("Merchant login credentials saved"); setMerchantAccess((current) => ({ ...current, password: "" })); await loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not save merchant login"); } finally { setMerchantAccessBusy(false); } }} className="rounded-xl bg-[#5143B8] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantAccessBusy ? "Saving…" : "Save merchant login"}</button>
               </div>}
             </form>
+            <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4">
+              <h2 className="text-sm font-extrabold text-[#14181F]">Registered merchants</h2>
+              <input type="search" value={merchantSearch} onChange={(event) => setMerchantSearch(event.target.value)} placeholder="Search merchant name, email or phone..." className="mt-3 w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-[#6554D9]" />
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {(data?.merchants ?? []).filter((merchant) => { const query = merchantSearch.trim().toLowerCase(); return !query || [merchant.name, merchant.email ?? "", merchant.phone ?? ""].some((value) => value.toLowerCase().includes(query)); }).map((merchant) => <div key={merchant.id} className="rounded-xl border border-[#E8E5F2] p-3"><div className="text-sm font-extrabold text-[#14181F]">{merchant.name}</div><div className="mt-1 text-[11px] text-[#706D83]">{merchant.email || "No login email"} · {merchant.phone || "No phone"}</div><span className={`mt-2 inline-flex rounded-full px-2 py-1 text-[10px] font-bold ${merchant.isActive ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-600"}`}>{merchant.isActive ? "Active" : "Inactive"}</span></div>)}
+              </div>
+            </div>
+          </section>
+        ) : tab === "products" ? (
+          <section className="space-y-4">
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex w-full flex-wrap items-center gap-2">
                 <input
@@ -1034,15 +1022,13 @@ export default function AdminPage() {
                   placeholder="MRP (₹)"
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 />
-                <select
-                  required
-                  value={newProd.merchantId}
-                  onChange={(e) => setNewProd((p) => ({ ...p, merchantId: e.target.value }))}
-                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
-                >
-                  <option value="">Choose merchant</option>
-                  {(data?.merchants ?? []).filter((merchant) => merchant.isActive).map((merchant) => <option key={merchant.id} value={merchant.id}>{merchant.name}</option>)}
-                </select>
+                <div className="space-y-1">
+                  <input type="search" value={merchantSearch} onChange={(e) => setMerchantSearch(e.target.value)} placeholder="Search merchants..." className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" aria-label="Search merchants" />
+                  <select required value={newProd.merchantId} onChange={(e) => setNewProd((p) => ({ ...p, merchantId: e.target.value }))} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs">
+                    <option value="">Choose merchant</option>
+                    {(data?.merchants ?? []).filter((merchant) => merchant.isActive && (!merchantSearch.trim() || merchant.name.toLowerCase().includes(merchantSearch.trim().toLowerCase()) || (merchant.email ?? "").toLowerCase().includes(merchantSearch.trim().toLowerCase()))).map((merchant) => <option key={merchant.id} value={merchant.id}>{merchant.name}{merchant.email ? ` · ${merchant.email}` : ""}</option>)}
+                  </select>
+                </div>
                 <select
                   value={newProd.categoryId}
                   onChange={(e) =>
@@ -1188,20 +1174,14 @@ export default function AdminPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await adminFetch("/admin/riders", {
-                  method: "POST",
-                  body: JSON.stringify(newRider),
-                });
-                setNewRider({
-                  name: "",
-                  phone: "",
-                  email: "",
-                  password: "",
-                  vehicle: "EV Scooter · KA-01-EV-1010",
-                  pincode: "560034",
-                });
-                notify("Added delivery partner");
-                loadOverview();
+                try {
+                  await adminFetch("/admin/riders", { method: "POST", body: JSON.stringify(newRider) });
+                  setNewRider({ name: "", phone: "", email: "", password: "", vehicle: "EV Scooter · KA-01-EV-1010", pincode: "560034" });
+                  notify("Added delivery partner");
+                  await loadOverview();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : "Could not add rider");
+                }
               }}
               className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-3"
             >
