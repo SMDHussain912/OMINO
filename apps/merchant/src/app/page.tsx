@@ -82,6 +82,20 @@ export default function MerchantPage() {
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+
+  useEffect(() => {
+    if (!token || !("serviceWorker" in navigator)) {
+      setPushEnabled(false);
+      return;
+    }
+    let active = true;
+    void navigator.serviceWorker.getRegistration("/").then((registration) =>
+      registration?.pushManager.getSubscription()
+    ).then((subscription) => {
+      if (active) setPushEnabled(Boolean(subscription));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [token]);
   const [newOrderIds, setNewOrderIds] = useState<string[]>([]);
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const hasInitialOrderSnapshotRef = useRef(false);
