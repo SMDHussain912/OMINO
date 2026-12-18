@@ -2802,6 +2802,9 @@ app.get("/rider/requests", async (c) => {
 
 app.patch("/rider/requests/:id/accept", async (c) => {
   const rider = await requireRider(c);
+  if (!rider.isOnline) {
+    return c.json({ error: "Go online before accepting new custom requests" }, 409);
+  }
   const id = c.req.param("id");
   const [updated] = await db.update(customRequests)
     .set({ status: "accepted", assignedRiderName: rider.name, assignedRiderPhone: rider.phone })
