@@ -74,7 +74,6 @@ export const adminProductInputSchema = z.object({
   mrpPaise: z.number().int().min(100),
   categoryId: z.string().uuid(),
   merchantId: z.string().uuid(),
-  stock: z.number().int().min(0).max(10000).default(24),
   isBestseller: z.boolean().optional().default(false),
   isDeal: z.boolean().optional().default(false),
 });
@@ -82,7 +81,6 @@ export const adminProductInputSchema = z.object({
 export const adminProductPatchSchema = z.object({
   pricePaise: z.number().int().min(100).optional(),
   mrpPaise: z.number().int().min(100).optional(),
-  stock: z.number().int().min(0).max(10000).optional(),
   isBestseller: z.boolean().optional(),
   isDeal: z.boolean().optional(),
   imageDataUrl: z.string().max(1_500_000).nullable().optional(),
@@ -186,7 +184,6 @@ export const adminBulkProductsSchema = z.object({
         tint: z.string().trim().min(4).max(20).default("#ECFDF3"),
         pricePaise: z.number().int().min(100),
         mrpPaise: z.number().int().min(100),
-        stock: z.number().int().min(0).max(10000).default(20),
         categoryId: z.string().uuid().optional(),
         categoryHint: z.string().trim().optional(),
       }),
