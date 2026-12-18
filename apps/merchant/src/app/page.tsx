@@ -226,15 +226,15 @@ export default function MerchantPage() {
   }, [token, playNewOrderAlert]);
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem("omino_merchant_token") ?? window.sessionStorage.getItem("omino_merchant_token");
-      if (stored) window.localStorage.setItem("omino_merchant_token", stored);
-      if (stored) {
-        setToken(stored);
-        void loadOrders(stored);
-      }
-    } catch {
-      // Storage may be disabled in private browsing.
+    let stored: string | null = null;
+    try { stored = window.localStorage.getItem("omino_merchant_token"); } catch {}
+    if (!stored) {
+      try { stored = window.sessionStorage.getItem("omino_merchant_token"); } catch {}
+    }
+    if (stored) {
+      try { window.localStorage.setItem("omino_merchant_token", stored); } catch {}
+      setToken(stored);
+      void loadOrders(stored);
     }
   }, [loadOrders]);
 
@@ -299,6 +299,7 @@ export default function MerchantPage() {
     const activeToken = token;
     try {
       if (activeToken) {
+        await disableWebPush(activeToken, "merchant").catch(() => {});
         await fetch(`${API_URL}/merchant/auth/logout`, {
           method: "POST",
           headers: { Authorization: `Bearer ${activeToken}` },
@@ -307,7 +308,7 @@ export default function MerchantPage() {
     } catch {
       // Clear local credentials even if the network is unavailable.
     }
-    try { window.sessionStorage.removeItem("omino_merchant_token"); } catch {}
+    try { window.localStorage.removeItem("omino_merchant_token"); window.sessionStorage.removeItem("omino_merchant_token"); } catch {}
     setToken(null);
     setMerchant(null);
     setOrders([]);
