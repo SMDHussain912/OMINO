@@ -313,6 +313,9 @@ export const pushSubscriptions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
+  (table) => [
+    check("push_subscriptions_actor_type_check", sql`${table.actorType} in ('rider', 'merchant')`),
+  ],
 );
 
 export const notifications = pgTable("notifications", {
