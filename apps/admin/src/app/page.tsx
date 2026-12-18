@@ -113,6 +113,8 @@ export default function AdminPage() {
   const [prodSearch, setProdSearch] = useState("");
   const [showNewProd, setShowNewProd] = useState(false);
   const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", password: "", address: "" });
+  const [merchantAccess, setMerchantAccess] = useState({ merchantId: "", email: "", password: "" });
+  const [merchantAccessBusy, setMerchantAccessBusy] = useState(false);
   const [merchantBusy, setMerchantBusy] = useState(false);
   const [newProd, setNewProd] = useState({
     name: "",
@@ -901,7 +903,16 @@ export default function AdminPage() {
               <input required type="password" minLength={10} value={newMerchant.password} onChange={(e) => setNewMerchant((m) => ({ ...m, password: e.target.value }))} placeholder="Temporary password (10+ characters)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input value={newMerchant.address} onChange={(e) => setNewMerchant((m) => ({ ...m, address: e.target.value }))} placeholder="Address (optional)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <button disabled={merchantBusy} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantBusy ? "Saving…" : "+ Add Merchant"}</button>
-              <div className="sm:col-span-2 flex flex-wrap gap-2">{(data?.merchants ?? []).map((merchant) => <span key={merchant.id} className="rounded-lg bg-[#F4F2FF] px-3 py-1.5 text-xs font-bold text-[#5143B8]">{merchant.name}</span>)}</div>
+              <div className="sm:col-span-2 space-y-2">
+                <p className="text-[11px] font-extrabold text-[#706D83]">Existing stores · select one to set or reset its login</p>
+                <div className="flex flex-wrap gap-2">{(data?.merchants ?? []).map((merchant) => <button type="button" key={merchant.id} onClick={() => setMerchantAccess({ merchantId: merchant.id, email: merchant.email ?? "", password: "" })} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${merchantAccess.merchantId === merchant.id ? "bg-[#6554D9] text-white" : "bg-[#F4F2FF] text-[#5143B8]"}`}>{merchant.name}{merchant.email ? ` · ${merchant.email}` : " · Login not set"}</button>)}</div>
+              </div>
+              {merchantAccess.merchantId && <form onSubmit={async (event) => { event.preventDefault(); setMerchantAccessBusy(true); try { await adminFetch(`/admin/merchants/${merchantAccess.merchantId}/credentials`, { method: "PATCH", body: JSON.stringify({ email: merchantAccess.email, password: merchantAccess.password }) }); notify("Merchant login credentials saved"); setMerchantAccess((current) => ({ ...current, password: "" })); await loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not save merchant login"); } finally { setMerchantAccessBusy(false); } }} className="sm:col-span-2 grid gap-2 rounded-xl border border-[#DCD6FF] bg-[#F8F7FF] p-3 sm:grid-cols-2">
+                <p className="sm:col-span-2 text-xs font-extrabold text-[#5143B8]">Set login credentials for selected store</p>
+                <input required type="email" value={merchantAccess.email} onChange={(event) => setMerchantAccess((current) => ({ ...current, email: event.target.value }))} placeholder="Login email" className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
+                <input required type="password" minLength={10} value={merchantAccess.password} onChange={(event) => setMerchantAccess((current) => ({ ...current, password: event.target.value }))} placeholder="New password (10+ characters)" className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
+                <button disabled={merchantAccessBusy} className="rounded-xl bg-[#5143B8] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantAccessBusy ? "Saving…" : "Save merchant login"}</button>
+              </form>}
             </form>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex w-full flex-wrap items-center gap-2">
