@@ -360,7 +360,12 @@ export const customRequestMessages = pgTable("custom_request_messages", {
   requestId: uuid("request_id").notNull().references(() => customRequests.id, { onDelete: "cascade" }),
   senderRole: text("sender_role").notNull(),
   senderId: uuid("sender_id").notNull(),
-  message: text("message").notNull(),
+  message: text("message").notNull().default(""),
+  mediaType: text("media_type").notNull().default("text"),
+  mediaObjectKey: text("media_object_key"),
+  mediaContentType: text("media_content_type"),
+  mediaSizeBytes: integer("media_size_bytes"),
+  durationSeconds: integer("duration_seconds"),
   readAt: timestamp("read_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
