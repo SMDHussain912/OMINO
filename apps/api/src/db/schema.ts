@@ -92,6 +92,16 @@ export const categories = pgTable("categories", {
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
+export const merchants = pgTable("merchants", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  phone: text("phone").notNull().default(""),
+  email: text("email").notNull().default(""),
+  address: text("address").notNull().default(""),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const products = pgTable("products", {
   id: uuid("id").defaultRandom().primaryKey(),
   slug: text("slug").notNull().unique(),
@@ -105,6 +115,7 @@ export const products = pgTable("products", {
   imageDriveFileId: text("image_drive_file_id"),
   pricePaise: integer("price_paise").notNull(),
   mrpPaise: integer("mrp_paise").notNull(),
+  merchantId: uuid("merchant_id").notNull().references(() => merchants.id),
   categoryId: uuid("category_id")
     .notNull()
     .references(() => categories.id),
