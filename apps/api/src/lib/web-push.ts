@@ -1,12 +1,82 @@
-import { createECDH, createPrivateKey, sign } from "node:crypto";
+import {
+  createCipheriv,
+  createECDH,
+  createHmac,
+  createPrivateKey,
+  randomBytes,
+  sign,
+} from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { pushSubscriptions } from "../db/schema";
 
 type PushActor = "rider" | "merchant";
+type PushPayload = { title: string; body: string; url?: string; tag?: string };
 
 function base64Url(value: Buffer | string): string {
   return Buffer.from(value).toString("base64url");
+}
+
+function fromBase64Url(value: string): Buffer {
+  return Buffer.from(value, "base64url");
+}
+
+function hmac(key: Buffer, value: Buffer): Buffer {
+  return createHmac("sha256", key).update(value).digest();
+}
+
+function hkdfExpand(prk: Buffer, info: Buffer, length: number): Buffer {
+  const blocks: Buffer[] = [];
+  let previous = Buffer.alloc(0);
+  for (let counter = 1; Buffer.concat(blocks).length < length; counter += 1) {
+    previous = hmac(prk, Buffer.concat([previous, info, Buffer.from([counter])]));
+    blocks.push(previous);
+  }
+  return Buffer.concat(blocks).subarray(0, length);
+}
+
+function encryptPushPayload(
+  payload: PushPayload,
+  userPublicKey: Buffer,
+  authSecret: Buffer,
+): Buffer {
+  const ephemeral = createECDH("prime256v1");
+  ephemeral.generateKeys();
+  const serverPublicKey = ephemeral.getPublicKey(undefined, "uncompressed");
+  const sharedSecret = ephemeral.computeSecret(userPublicKey);
+
+  const authPrk = hmac(authSecret, sharedSecret);
+  const keyInfo = Buffer.concat([
+    Buffer.from("WebPush: info\0", "utf8"),
+    userPublicKey,
+    serverPublicKey,
+  ]);
+  const inputKeyMaterial = hkdfExpand(authPrk, keyInfo, 32);
+
+  const salt = randomBytes(16);
+  const contentPrk = hmac(salt, inputKeyMaterial);
+  const contentKey = hkdfExpand(contentPrk, Buffer.from("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = hkdfExpand(contentPrk, Buffer.from("Content-Encoding: nonce\0"), 12);
+
+  const plaintext = Buffer.concat([
+    Buffer.from(JSON.stringify(payload), "utf8"),
+    Buffer.from([2]),
+  ]);
+  if (plaintext.length + 16 > 4096) {
+    throw new Error("Push notification payload is too large");
+  }
+  const cipher = createCipheriv("aes-128-gcm", contentKey, nonce);
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
+
+  const recordSize = Buffer.alloc(4);
+  recordSize.writeUInt32BE(4096);
+  return Buffer.concat([
+    salt,
+    recordSize,
+    Buffer.from([serverPublicKey.length]),
+    serverPublicKey,
+    encrypted,
+  ]);
 }
 
 export function getVapidPublicKey(): string | null {
@@ -28,7 +98,7 @@ function createVapidToken(endpoint: string): string | null {
   const unsigned = `${header}.${claims}`;
 
   const ecdh = createECDH("prime256v1");
-  ecdh.setPrivateKey(Buffer.from(privateKey, "base64url"));
+  ecdh.setPrivateKey(fromBase64Url(privateKey));
   const publicPoint = ecdh.getPublicKey(undefined, "uncompressed");
   const jwk = {
     kty: "EC",
@@ -48,6 +118,10 @@ function createVapidToken(endpoint: string): string | null {
 export async function sendPushToActor(
   actorType: PushActor,
   actorId: string,
+  payload: PushPayload = {
+    title: "OMINO update",
+    body: "You have a new update. Open OMINO to view it.",
+  },
 ): Promise<void> {
   const publicKey = getVapidPublicKey();
   if (!publicKey || !process.env.VAPID_PRIVATE_KEY) return;
@@ -55,22 +129,33 @@ export async function sendPushToActor(
   const subscriptions = await db.select({
     id: pushSubscriptions.id,
     endpoint: pushSubscriptions.endpoint,
+    p256dh: pushSubscriptions.p256dh,
+    auth: pushSubscriptions.auth,
   }).from(pushSubscriptions).where(and(
     eq(pushSubscriptions.actorType, actorType),
     eq(pushSubscriptions.actorId, actorId),
   ));
 
   await Promise.allSettled(subscriptions.map(async (subscription) => {
+    if (!subscription.p256dh || !subscription.auth) return;
     const token = createVapidToken(subscription.endpoint);
     if (!token) return;
     try {
+      const body = encryptPushPayload(
+        payload,
+        fromBase64Url(subscription.p256dh),
+        fromBase64Url(subscription.auth),
+      );
       const response = await fetch(subscription.endpoint, {
         method: "POST",
         headers: {
           Authorization: `vapid t=${token}, k=${publicKey}`,
+          "Content-Encoding": "aes128gcm",
+          "Content-Type": "application/octet-stream",
           TTL: "60",
           Urgency: "high",
         },
+        body,
         signal: AbortSignal.timeout(7000),
       });
       if (response.status === 404 || response.status === 410) {
