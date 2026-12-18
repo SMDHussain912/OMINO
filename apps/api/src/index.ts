@@ -3243,7 +3243,7 @@ app.post("/requests/:id/messages", async (c) => {
   }).returning();
   const [assignedRider] = await db.select({ id: riders.id })
     .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
-  if (assignedRider) await sendPushToActor("rider", assignedRider.id);
+  if (assignedRider) await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a photo or voice message.", url: "/", tag: "omino-rider-chat" });
   return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
 
