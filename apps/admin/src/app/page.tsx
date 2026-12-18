@@ -911,6 +911,7 @@ export default function AdminPage() {
                   placeholder="Search products by name, brand, or category..."
                   className="w-full min-w-[220px] max-w-md flex-1 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm focus:border-[#6554D9] focus:outline-none"
                 />
+                </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
