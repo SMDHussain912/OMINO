@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage } from "@omino/shared";
+import { formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage, type Product } from "@omino/shared";
 import { API_URL } from "@/lib/api";
 import {
   notifyBrowser,
@@ -25,6 +25,12 @@ export default function RiderPanelPage() {
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
   const [mediaUploading, setMediaUploading] = useState(false);
+  const [chatMediaUrls, setChatMediaUrls] = useState<Record<string, string>>({});
+  const chatMediaUrlsRef = useRef<Record<string, string>>({});
+  const [productFinderOpen, setProductFinderOpen] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
+  const [chatProducts, setChatProducts] = useState<Product[]>([]);
+  const [productSearchLoading, setProductSearchLoading] = useState(false);
   const [recording, setRecording] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
@@ -198,6 +204,34 @@ export default function RiderPanelPage() {
   }, [savedToken, online, customRequests, chatRequest]);
 
   useEffect(() => {
+    if (!savedToken || !chatRequest) return;
+    let cancelled = false;
+    const missingMedia = chatMessages.filter((message) => message.mediaUrl && !chatMediaUrlsRef.current[message.id]);
+    void Promise.all(missingMedia.map(async (message) => {
+      try {
+        const response = await fetch(message.mediaUrl!, { headers: { Authorization: `Bearer ${savedToken}` } });
+        if (!response.ok) throw new Error("Media unavailable");
+        const objectUrl = URL.createObjectURL(await response.blob());
+        if (cancelled) { URL.revokeObjectURL(objectUrl); return null; }
+        chatMediaUrlsRef.current[message.id] = objectUrl;
+        return [message.id, objectUrl] as const;
+      } catch {
+        return null;
+      }
+    })).then((loaded) => {
+      if (cancelled) return;
+      const entries = loaded.filter((item): item is readonly [string, string] => item !== null);
+      if (entries.length) setChatMediaUrls((current) => ({ ...current, ...Object.fromEntries(entries) }));
+    });
+    return () => { cancelled = true; };
+  }, [savedToken, chatRequest, chatMessages]);
+
+  useEffect(() => () => {
+    Object.values(chatMediaUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    chatMediaUrlsRef.current = {};
+  }, []);
+
+  useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages]);
 
@@ -280,6 +314,48 @@ export default function RiderPanelPage() {
       notify(err instanceof Error ? err.message : "Could not upload media");
     } finally {
       setMediaUploading(false);
+    }
+  }
+
+  async function searchChatProducts() {
+    const query = productQuery.trim();
+    if (!query || productSearchLoading) return;
+    setProductSearchLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/search?q=${encodeURIComponent(query)}`);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not search products");
+      setChatProducts((result.products ?? []).slice(0, 8));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Product search failed");
+    } finally {
+      setProductSearchLoading(false);
+    }
+  }
+
+  async function sendProductSuggestion(product: Product) {
+    if (!savedToken || !chatRequest || chatSending) return;
+    const mrp = product.mrpPaise > product.pricePaise ? ` (MRP ${formatInr(product.mrpPaise)})` : "";
+    const message = `🛍️ OMINO product suggestion\\n${product.emoji} ${product.name} · ${product.brand}\\nPack: ${product.unit}\\nPrice: ${formatInr(product.pricePaise)}${mrp}\\nPlease confirm if you want this item.`;
+    setChatSending(true);
+    try {
+      const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` },
+        body: JSON.stringify({ message }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not send product suggestion");
+      const latest = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+        headers: { Authorization: `Bearer ${savedToken}` },
+      });
+      const data = await latest.json().catch(() => ({}));
+      if (latest.ok) applyChatMessages(data.messages ?? []);
+      notify("Product and price sent to customer");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not send product suggestion");
+    } finally {
+      setChatSending(false);
     }
   }
 
@@ -767,12 +843,35 @@ export default function RiderPanelPage() {
             <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
               {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">No messages yet. Message the customer with an update.</p> :
                 chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
-                  {msg.mediaType === "image" && msg.mediaUrl ? <a href={msg.mediaUrl} target="_blank" rel="noreferrer"><img src={msg.mediaUrl} alt="Chat attachment" className="mb-2 max-h-64 max-w-full rounded-xl object-contain" /></a> : null}
-                  {msg.mediaType === "audio" && msg.mediaUrl ? <audio controls preload="metadata" src={msg.mediaUrl} className="mb-2 max-w-full" /> : null}
+                  {msg.mediaType === "image" && msg.mediaUrl ? <a href={chatMediaUrls[msg.id] ?? undefined} target="_blank" rel="noreferrer"><img src={chatMediaUrls[msg.id] ?? ""} alt="Chat attachment" className="mb-2 max-h-64 max-w-full rounded-xl object-contain" /></a> : null}
+                  {msg.mediaType === "audio" && msg.mediaUrl ? <audio controls preload="metadata" src={chatMediaUrls[msg.id]} className="mb-2 max-w-full" /> : null}
                   {msg.message ? <p className="whitespace-pre-wrap text-sm">{msg.message}</p> : null}
                   <p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
                 </div>)}
               <div ref={chatEndRef} />
+            </div>
+            <div className="border-t border-[#E8E5F2] px-3 pt-3">
+              <button type="button" onClick={() => setProductFinderOpen((open) => !open)} className="text-xs font-extrabold text-[#6554D9]">
+                {productFinderOpen ? "− Hide product suggestions" : "+ Share a product and price"}
+              </button>
+              {productFinderOpen && <div className="mt-2 space-y-2">
+                <form onSubmit={(event) => { event.preventDefault(); void searchChatProducts(); }} className="flex gap-2">
+                  <input value={productQuery} onChange={(event) => setProductQuery(event.target.value)} placeholder="Search OMINO products…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-xs outline-none focus:border-[#6554D9]" />
+                  <button type="submit" disabled={!productQuery.trim() || productSearchLoading} className="rounded-xl bg-[#EFEDFF] px-3 py-2 text-xs font-extrabold text-[#6554D9] disabled:opacity-50">{productSearchLoading ? "…" : "Search"}</button>
+                </form>
+                {chatProducts.length > 0 && <div className="max-h-48 space-y-2 overflow-y-auto">
+                  {chatProducts.map((product) => <div key={product.id} className="flex items-center gap-2 rounded-xl border border-[#E8E5F2] p-2">
+                    <img src={product.imageUrl?.startsWith("http") ? product.imageUrl : `${API_URL}${product.imageUrl ?? ""}`} alt="" className="h-12 w-12 rounded-lg bg-[#F7F6FC] object-contain" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-extrabold text-[#19172B]">{product.emoji} {product.name}</p>
+                      <p className="truncate text-[10px] text-[#706D83]">{product.brand} · {product.unit}</p>
+                      <p className="text-xs font-black text-[#0C831F]">{formatInr(product.pricePaise)} {product.mrpPaise > product.pricePaise && <span className="ml-1 font-normal text-[#8A879A] line-through">{formatInr(product.mrpPaise)}</span>}</p>
+                    </div>
+                    <button type="button" onClick={() => void sendProductSuggestion(product)} disabled={chatSending} className="rounded-lg bg-[#6554D9] px-2.5 py-2 text-[10px] font-extrabold text-white disabled:opacity-50">Send</button>
+                  </div>)}
+                </div>}
+                {!productSearchLoading && productQuery.trim() && chatProducts.length === 0 && <p className="text-[10px] text-[#706D83]">No matching products yet. Try another name.</p>}
+              </div>}
             </div>
             <form onSubmit={sendChatMessage} className="flex items-center gap-2 border-t border-[#E8E5F2] p-3">
               <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message customer…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" />
