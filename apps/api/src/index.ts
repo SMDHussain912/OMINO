@@ -1926,6 +1926,7 @@ app.get("/admin/overview", async (c) => {
       pincode: r.pincode,
       rating: r.rating,
       isActive: r.isActive,
+      isOnline: r.isOnline,
       createdAt: r.createdAt.toISOString(),
     })),
     claims: claimRows.map((cl) => ({
@@ -2328,7 +2329,7 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   const [session] = await db
     .select({
       id: riders.id, name: riders.name, phone: riders.phone, vehicle: riders.vehicle,
-      pincode: riders.pincode, isActive: riders.isActive, expiresAt: riderSessions.expiresAt,
+      pincode: riders.pincode, isActive: riders.isActive, isOnline: riders.isOnline, expiresAt: riderSessions.expiresAt,
     })
     .from(riderSessions)
     .innerJoin(riders, eq(riderSessions.riderId, riders.id))
@@ -2348,8 +2349,22 @@ app.post("/rider/auth/login", async (c) => {
   if (!rider || !rider.isActive || !rider.passwordHash || !(await verifyPassword(body.password, rider.passwordHash))) return c.json({ error: "Invalid email or password" }, 401);
   const token = randomToken();
   await db.insert(riderSessions).values({ riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000) });
-  return c.json({ token, rider: { id: rider.id, name: rider.name, email: rider.email, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode } });
+  return c.json({ token, rider: { id: rider.id, name: rider.name, email: rider.email, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode, isOnline: rider.isOnline } });
 });
+app.patch("/rider/availability", async (c) => {
+  const rider = await requireRider(c);
+  const body = await c.req.json().catch(() => ({}));
+  if (typeof body.isOnline !== "boolean") {
+    return c.json({ error: "isOnline must be a boolean" }, 400);
+  }
+  const [updated] = await db.update(riders)
+    .set({ isOnline: body.isOnline })
+    .where(and(eq(riders.id, rider.id), eq(riders.isActive, true)))
+    .returning({ isOnline: riders.isOnline });
+  if (!updated) return c.json({ error: "Rider account is inactive" }, 403);
+  return c.json({ isOnline: updated.isOnline });
+});
+
 app.post("/rider/auth/logout", async (c) => {
   const auth = c.req.header("authorization");
   const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -2369,7 +2384,7 @@ app.get("/rider/orders", async (c) => {
       .from(users).where(eq(users.id, row.userId)).limit(1);
     serialized.push({ ...order, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
   }
-  return c.json({ orders: serialized });
+  return c.json({ orders: serialized, isOnline: rider.isOnline });
 });
 
 app.patch("/rider/orders/:id/status", async (c) => {
@@ -2674,7 +2689,7 @@ async function scanNearbyRiders(pincode: string) {
   const dbRiders = await db
     .select()
     .from(riders)
-    .where(eq(riders.isActive, true))
+    .where(and(eq(riders.isActive, true), eq(riders.isOnline, true)))
     .orderBy(desc(riders.createdAt));
 
   const defaultFleet = [
@@ -3100,7 +3115,7 @@ app.post("/admin/riders", async (c) => {
   await requireAdmin(c);
   const body = adminRiderCreateSchema.parse(await c.req.json());
   const [created] = await db.insert(riders).values({ name: body.name, phone: body.phone, email: body.email, passwordHash: await hashPassword(body.password), vehicle: body.vehicle, pincode: body.pincode, isActive: true }).returning();
-  return c.json({ rider: { id: created.id, name: created.name, phone: created.phone, email: created.email, vehicle: created.vehicle, pincode: created.pincode, rating: created.rating, isActive: created.isActive, createdAt: created.createdAt.toISOString() } });
+  return c.json({ rider: { id: created.id, name: created.name, phone: created.phone, email: created.email, vehicle: created.vehicle, pincode: created.pincode, rating: created.rating, isActive: created.isActive, isOnline: created.isOnline, createdAt: created.createdAt.toISOString() } });
 });
 app.post("/admin/riders/bulk", async (c) => {
   await requireAdmin(c);
@@ -3147,6 +3162,7 @@ app.patch("/admin/riders/:id", async (c) => {
       pincode: updated.pincode,
       rating: updated.rating,
       isActive: updated.isActive,
+      isOnline: updated.isOnline,
       createdAt: updated.createdAt.toISOString(),
     },
   });
