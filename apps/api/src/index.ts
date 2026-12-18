@@ -1494,10 +1494,18 @@ app.post("/orders", async (c) => {
       })
       .returning();
 
+    const merchantRows = await tx.select({
+      productId: products.id,
+      merchantId: products.merchantId,
+    })
+      .from(products)
+      .where(inArray(products.id, lockedCart.items.map((item) => item.product.id)));
+    const merchantIdByProduct = new Map(merchantRows.map((row) => [row.productId, row.merchantId]));
     for (const item of lockedCart.items) {
       await tx.insert(orderItems).values({
         orderId: order.id,
         productId: item.product.id,
+        merchantId: merchantIdByProduct.get(item.product.id) ?? null,
         name: item.product.name,
         unit: item.product.unit,
         emoji: item.product.emoji,
@@ -1506,9 +1514,6 @@ app.post("/orders", async (c) => {
       });
     }
 
-    const merchantRows = await tx.select({ merchantId: products.merchantId })
-      .from(products)
-      .where(inArray(products.id, lockedCart.items.map((item) => item.product.id)));
     const merchantIds = [...new Set(merchantRows.map((row) => row.merchantId))];
     if (merchantIds.length) {
       await tx.insert(merchantOrderFulfillments).values(
@@ -2458,8 +2463,7 @@ app.get("/merchant/orders", async (c) => {
       pricePaise: orderItems.pricePaise,
     })
       .from(orderItems)
-      .innerJoin(products, eq(orderItems.productId, products.id))
-      .where(and(eq(orderItems.orderId, row.orderId), eq(products.merchantId, merchant.id)));
+      .where(and(eq(orderItems.orderId, row.orderId), eq(orderItems.merchantId, merchant.id)));
     const [customer] = await db.select({ name: users.name, phone: users.phone })
       .from(users).where(eq(users.id, row.userId)).limit(1);
     const [address] = await db.select({
