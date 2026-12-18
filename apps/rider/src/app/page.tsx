@@ -134,7 +134,7 @@ export default function RiderPanelPage() {
       ]);
       if (res.status === 401 || reqRes.status === 401) {
         activeRiderTokenRef.current = null;
-        try { window.sessionStorage.removeItem("omino_rider_token"); } catch {}
+        try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
         setSavedToken(null);
         setGpsActive(false);
         notify("Your rider session expired. Please sign in again.");
@@ -182,7 +182,8 @@ export default function RiderPanelPage() {
 
   useEffect(() => {
     try {
-      const k = window.sessionStorage.getItem("omino_rider_token");
+      const k = window.localStorage.getItem("omino_rider_token") ?? window.sessionStorage.getItem("omino_rider_token");
+        if (k) window.localStorage.setItem("omino_rider_token", k);
       if (k) {
         activeRiderTokenRef.current = k;
         setSavedToken(k);
@@ -491,7 +492,7 @@ export default function RiderPanelPage() {
       const res = await fetch(`${API_URL}/rider/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), password }) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.token) throw new Error(json.error ?? "Invalid email or password");
-      try { window.sessionStorage.setItem("omino_rider_token", json.token); } catch {
+      try { window.localStorage.setItem("omino_rider_token", json.token); } catch {
         // Keep the authenticated session in memory when browser storage is unavailable.
       }
       activeRiderTokenRef.current = json.token; setSavedToken(json.token); setOnline(Boolean(json.rider?.isOnline));
