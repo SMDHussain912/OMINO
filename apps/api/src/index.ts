@@ -3217,7 +3217,7 @@ app.get("/rider/requests/:id/messages/:messageId/media", async (c) => {
   try {
     const media = await getChatMedia(message.mediaObjectKey);
     return new Response(media.bytes, { headers: {
-      "Content-Type": media.contentType,
+      "Content-Type": message.mediaContentType ?? media.contentType,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     } });
