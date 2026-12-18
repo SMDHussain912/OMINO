@@ -85,6 +85,10 @@ export default function AdminPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [showRiderPassword, setShowRiderPassword] = useState(false);
+  const [showRiderPasswordConfirm, setShowRiderPasswordConfirm] = useState(false);
+  const [riderPasswordConfirm, setRiderPasswordConfirm] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -154,6 +158,13 @@ export default function AdminPage() {
     maxDiscountRupees: "60",
     minOrderRupees: "199",
   });
+
+  useEffect(() => {
+    try { setDarkMode(window.localStorage.getItem("omino_admin_dark_mode") === "true"); } catch {}
+  }, []);
+  useEffect(() => {
+    try { window.localStorage.setItem("omino_admin_dark_mode", String(darkMode)); } catch {}
+  }, [darkMode]);
 
   const [newRider, setNewRider] = useState({
     name: "",
@@ -629,7 +640,9 @@ export default function AdminPage() {
 
   if (!adminToken) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F6FC] p-4">
+      <div className={`omino-admin-shell flex min-h-screen items-center justify-center p-4 ${darkMode ? "omino-admin-dark bg-[#0B0B14] text-white" : "bg-[#F7F6FC] text-[#14181F]"}`}>
+        <style>{".omino-admin-dark input,.omino-admin-dark select,.omino-admin-dark textarea{background:#171725!important;color:#f4f2ff!important;border-color:#38364b!important}.omino-admin-dark input::placeholder,.omino-admin-dark textarea::placeholder{color:#aaa6bd!important}.omino-admin-dark .bg-white{background:#171725!important}.omino-admin-dark .border-zinc-200,.omino-admin-dark .border-zinc-300{border-color:#38364b!important}.omino-admin-dark .text-zinc-600{color:#f4f2ff!important}"}</style>
+        <button type="button" onClick={() => setDarkMode((value) => !value)} className="absolute right-4 top-4 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold">{darkMode ? "☀ Light mode" : "☾ Dark mode"}</button>
         <div className="w-full max-w-md rounded-2xl border border-[#E8E5F2] bg-white p-6 shadow-lg">
           <div className="flex items-center justify-between">
             <span className="rounded-xl bg-[#17152B] px-3 py-1.5 text-lg font-black tracking-tight text-white">
@@ -675,7 +688,8 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F6FC] text-[#14181F]">
+    <div className={`omino-admin-shell min-h-screen ${darkMode ? "omino-admin-dark bg-[#0B0B14] text-white" : "bg-[#F7F6FC] text-[#14181F]"}`}>
+      <style>{".omino-admin-dark input,.omino-admin-dark select,.omino-admin-dark textarea{background:#171725!important;color:#f4f2ff!important;border-color:#38364b!important}.omino-admin-dark input::placeholder,.omino-admin-dark textarea::placeholder{color:#aaa6bd!important}.omino-admin-dark .bg-white{background:#171725!important}.omino-admin-dark .border-zinc-200,.omino-admin-dark .border-zinc-300{border-color:#38364b!important}.omino-admin-dark .text-zinc-600{color:#f4f2ff!important}"}</style>
       <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
@@ -689,6 +703,7 @@ export default function AdminPage() {
             )}
           </div>
           <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setDarkMode((value) => !value)} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold">{darkMode ? "☀ Light" : "☾ Dark"}</button>
             <button
               type="button"
               onClick={() => loadOverview()}
@@ -1175,8 +1190,15 @@ export default function AdminPage() {
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
+                  if (newRider.password !== riderPasswordConfirm) {
+                    notify("Passwords do not match");
+                    return;
+                  }
                   await adminFetch("/admin/riders", { method: "POST", body: JSON.stringify(newRider) });
                   setNewRider({ name: "", phone: "", email: "", password: "", vehicle: "EV Scooter · KA-01-EV-1010", pincode: "560034" });
+                  setRiderPasswordConfirm("");
+                  setShowRiderPassword(false);
+                  setShowRiderPasswordConfirm(false);
                   notify("Added delivery partner");
                   await loadOverview();
                 } catch (err) {
@@ -1204,7 +1226,15 @@ export default function AdminPage() {
                 className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
               />
               <input required type="email" value={newRider.email} onChange={(e) => setNewRider((r) => ({ ...r, email: e.target.value }))} placeholder="Rider email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-              <input required type="password" minLength={10} value={newRider.password} onChange={(e) => setNewRider((r) => ({ ...r, password: e.target.value }))} placeholder="Initial password (10+ chars)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <div className="flex min-w-0 gap-2">
+                <input required type={showRiderPassword ? "text" : "password"} minLength={10} value={newRider.password} onChange={(e) => setNewRider((r) => ({ ...r, password: e.target.value }))} placeholder="Initial password (10+ chars)" autoComplete="new-password" className="min-w-0 flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                <button type="button" onClick={() => setShowRiderPassword((value) => !value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#6554D9]">{showRiderPassword ? "Hide" : "Show"}</button>
+              </div>
+              <div className="flex min-w-0 gap-2">
+                <input required type={showRiderPasswordConfirm ? "text" : "password"} minLength={10} value={riderPasswordConfirm} onChange={(e) => setRiderPasswordConfirm(e.target.value)} placeholder="Confirm password" autoComplete="new-password" className="min-w-0 flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                <button type="button" onClick={() => setShowRiderPasswordConfirm((value) => !value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#6554D9]">{showRiderPasswordConfirm ? "Hide" : "Show"}</button>
+              </div>
+              {riderPasswordConfirm && newRider.password !== riderPasswordConfirm && <p className="text-xs font-semibold text-red-600 sm:col-span-2 lg:col-span-3">Passwords do not match.</p>}
               <input
                 required
                 value={newRider.vehicle}
