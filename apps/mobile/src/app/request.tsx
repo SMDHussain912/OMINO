@@ -41,7 +41,18 @@ export default function RequestScreen() {
   const [playingMessageId, setPlayingMessageId] = useState<string | null>(null);
 
   useEffect(() => setPin(pincode), [pincode]);
-  useEffect(() => () => { audioPlayerRef.current?.remove(); }, []);
+  useEffect(() => () => {
+    if (audioRecorder.getStatus().isRecording) void audioRecorder.stop();
+    audioPlayerRef.current?.remove();
+  }, [audioRecorder]);
+  useEffect(() => {
+    if (recorderState.isRecording && recorderState.durationMillis >= 120_000) {
+      void toggleChatRecording();
+    }
+  }, [recorderState.isRecording, recorderState.durationMillis]);
+  useEffect(() => {
+    if (!chatRequestId && recorderState.isRecording) void audioRecorder.stop();
+  }, [chatRequestId, recorderState.isRecording, audioRecorder]);
   useEffect(() => { if (user?.phone) setContactPhone(user.phone); }, [user?.phone]);
 
   const loadRequests = useCallback(async () => {
