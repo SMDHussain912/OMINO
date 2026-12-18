@@ -412,14 +412,12 @@ describe("OMINO API endpoints", () => {
           tint: "#ECFDF3",
           pricePaise: 9900,
           mrpPaise: 12000,
-          stock: 20,
           categoryId: catId,
         }),
       });
       assert.equal(createProdRes.status, 200);
       product = ((await createProdRes.json()) as { product: { id: string } }).product;
     }
-    // Give the race test a small, deterministic stock level.
     const raceStockSetup = await app.request(`/admin/products/${product.id}`, {
       method: "PATCH",
       headers: {
@@ -432,8 +430,9 @@ describe("OMINO API endpoints", () => {
 
     const initialProductRes = await app.request(`/products/${product.id}`);
     assert.equal(initialProductRes.status, 200);
-    const initialProductData = (await initialProductRes.json()) as { product: { stock: number } };
-    const initialProductStock = initialProductData.product.stock;
+    const initialProductData = (await initialProductRes.json()) as { product: Record<string, unknown> };
+    assert.equal("stock" in initialProductData.product, false);
+    assert.equal("inStock" in initialProductData.product, false);
 
     const cartRes = await app.request("/cart", {
       method: "POST",
@@ -458,8 +457,6 @@ describe("OMINO API endpoints", () => {
       Authorization: `Bearer ${session.token}`,
       "X-Cart-Id": session.cart.id,
     };
-    // Two simultaneous checkout submissions for the same full-stock cart
-    // must never create two orders or drive inventory below zero.
     const checkoutResponses = await Promise.all([
       app.request("/orders", {
         method: "POST",
@@ -488,8 +485,8 @@ describe("OMINO API endpoints", () => {
     };
     const soldOutProduct = await app.request(`/products/${product.id}`);
     assert.equal(soldOutProduct.status, 200);
-    const soldOutData = await soldOutProduct.json() as { product: { stock: number } };
-    assert.equal(soldOutData.product.stock, 999);
+    const soldOutData = await soldOutProduct.json() as { product: Record<string, unknown> };
+    assert.equal("stock" in soldOutData.product, false);
     assert.ok(order.id);
     assert.equal(order.paymentStatus, "pending");
     assert.ok(order.tracking);
@@ -504,7 +501,6 @@ describe("OMINO API endpoints", () => {
     });
     assert.equal(gpsRes.status, 401);
 
-    // Concurrent cancellation attempts must restore inventory exactly once.
     const cancelResponses = await Promise.all([
       app.request(`/orders/${order.id}/cancel`, {
         method: "POST",
@@ -527,9 +523,9 @@ describe("OMINO API endpoints", () => {
     const restoredProduct = await app.request(`/products/${product.id}`);
     assert.equal(restoredProduct.status, 200);
     const restoredProductData = (await restoredProduct.json()) as {
-      product: { stock: number };
+      product: Record<string, unknown>;
     };
-    assert.equal(restoredProductData.product.stock, initialProductStock);
+    assert.equal("stock" in restoredProductData.product, false);
 
     const adminUnauth = await app.request("/admin/overview");
     assert.equal(adminUnauth.status, 401);
