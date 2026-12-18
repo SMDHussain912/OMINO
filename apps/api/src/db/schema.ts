@@ -380,7 +380,7 @@ export const riders = pgTable("riders", {
   pincode: text("pincode").notNull(),
   rating: text("rating").notNull().default("4.9★"),
   isActive: boolean("is_active").notNull().default(true),
-  isOnline: boolean("is_online").notNull().default(true),
+  isOnline: boolean("is_online").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
