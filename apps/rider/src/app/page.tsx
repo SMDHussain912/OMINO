@@ -51,7 +51,7 @@ export default function RiderPanelPage() {
     lastChatMessageIdRef.current = null;
     setChatDraft("");
   };
-  const [riderTab, setRiderTab] = useState<"orders" | "requests">("orders");
+  const [riderTab, setRiderTab] = useState<"orders" | "requests" | "account">("orders");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -479,9 +479,45 @@ export default function RiderPanelPage() {
             ⚡ Custom Requests (
             {customRequests.filter((r) => r.status !== "completed").length})
           </button>
+          <button
+            type="button"
+            onClick={() => setRiderTab("account")}
+            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:flex-none sm:px-4 ${
+              riderTab === "account"
+                ? "bg-[#6554D9] text-white"
+                : "border border-[#E8E5F2] bg-white text-[#706D83]"
+            }`}
+          >
+            👤 Account
+          </button>
         </div>
 
-        {riderTab === "requests" ? (
+        {riderTab === "account" ? (
+          <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
+            <div>
+              <h2 className="text-base font-extrabold text-[#14181F]">Rider account</h2>
+              <p className="mt-1 text-xs text-[#706D83]">Manage availability and review delivery activity.</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Availability</p><p className="mt-1 text-sm font-extrabold">{online ? "Online" : "Offline"}</p></div>
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">GPS sharing</p><p className="mt-1 text-sm font-extrabold">{gpsActive ? "Active" : "Inactive"}</p></div>
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Completed deliveries</p><p className="mt-1 text-sm font-extrabold">{completedCount}</p></div>
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p></div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setOnline((value) => !value)} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{online ? "Go offline" : "Go online"}</button>
+              <button type="button" onClick={() => setGpsActive((value) => !value)} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{gpsActive ? "Stop GPS sharing" : "Start GPS sharing"}</button>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#706D83]">Payout is an estimate based on completed deliveries, not a verified settlement report.</p>
+            <button type="button" onClick={() => {
+              try { window.sessionStorage.removeItem("omino_rider_token"); } catch {}
+              if (savedToken) void fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${savedToken}` } });
+              activeRiderTokenRef.current = null;
+              setSavedToken(null);
+              closeChat();
+            }} className="w-full rounded-xl bg-[#17152B] px-4 py-3 text-xs font-extrabold text-white">Sign out</button>
+          </section>
+        ) : riderTab === "requests" ? (
           customRequests.length === 0 ? (
             <div className="rounded-2xl border border-[#E8E5F2] bg-white p-10 text-center">
               <div className="text-4xl">⚡</div>
