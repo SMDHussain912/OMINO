@@ -48,7 +48,7 @@ const catalog: Record<
         { name: "Potato", brand: "Farmcart", unit: "1 kg", emoji: "🥔", price: 32, mrp: 40 },
         { name: "Coriander", brand: "Farmcart", unit: "100 g", emoji: "🌿", price: 12, mrp: 16 },
         { name: "Spinach", brand: "Farmcart", unit: "250 g", emoji: "🥬", price: 22, mrp: 28 },
-        { name: "Capsicum Green", brand: "Farmcart", unit: "250 g", emoji: "🫑", price: 36, mrp: 44, stock: 0 },
+        { name: "Capsicum Green", brand: "Farmcart", unit: "250 g", emoji: "🫑", price: 36, mrp: 44 },
       ],
     },
   },
