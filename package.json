@@ -8,6 +8,7 @@
     "dev:api": "pnpm --filter @omino/api dev",
     "dev:web": "pnpm --filter @omino/web dev",
     "dev:mobile": "pnpm --filter @omino/mobile dev",
+    "dev:rider": "pnpm --filter @omino/rider dev",
     "dev:merchant": "pnpm --filter @omino/merchant dev",
     "db:push": "pnpm --filter @omino/api db:push",
     "db:seed": "pnpm --filter @omino/api db:seed",
