@@ -181,16 +181,16 @@ export default function RiderPanelPage() {
   }, [savedToken]);
 
   useEffect(() => {
-    try {
-      const k = window.localStorage.getItem("omino_rider_token") ?? window.sessionStorage.getItem("omino_rider_token");
-        if (k) window.localStorage.setItem("omino_rider_token", k);
-      if (k) {
-        activeRiderTokenRef.current = k;
-        setSavedToken(k);
-        loadOrders(k);
-      }
-    } catch {
-      // ignore
+    let k: string | null = null;
+    try { k = window.localStorage.getItem("omino_rider_token"); } catch {}
+    if (!k) {
+      try { k = window.sessionStorage.getItem("omino_rider_token"); } catch {}
+    }
+    if (k) {
+      try { window.localStorage.setItem("omino_rider_token", k); } catch {}
+      activeRiderTokenRef.current = k;
+      setSavedToken(k);
+      loadOrders(k);
     }
   }, [loadOrders]);
 
@@ -654,15 +654,14 @@ export default function RiderPanelPage() {
             <button
               type="button"
               onClick={() => {
-                try {
-                  window.sessionStorage.removeItem("omino_rider_token");
-                } catch {}
                 if (savedToken) {
+                  void disableWebPush(savedToken, "rider").catch(() => {});
                   void fetch(`${API_URL}/rider/auth/logout`, {
                     method: "POST",
                     headers: { Authorization: `Bearer ${savedToken}` },
                   });
                 }
+                try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
                 activeRiderTokenRef.current = null;
                 setGpsActive(false);
                 setSavedToken(null);
@@ -732,8 +731,11 @@ export default function RiderPanelPage() {
             </div>
             <p className="text-[11px] leading-relaxed text-[#706D83]">Payout is only an estimate at ₹40 per delivered order. It is not a verified settlement report.</p>
             <button type="button" onClick={() => {
-              try { window.sessionStorage.removeItem("omino_rider_token"); } catch {}
-              if (savedToken) void fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${savedToken}` } });
+              if (savedToken) {
+                void disableWebPush(savedToken, "rider").catch(() => {});
+                void fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${savedToken}` } });
+              }
+              try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
               activeRiderTokenRef.current = null;
               setSavedToken(null);
               closeChat();
