@@ -1,6 +1,10 @@
 ALTER TABLE merchants
   ADD COLUMN IF NOT EXISTS password_hash text;
 
+CREATE UNIQUE INDEX IF NOT EXISTS merchants_email_unique
+  ON merchants(email)
+  WHERE email <> '';
+
 CREATE TABLE IF NOT EXISTS merchant_sessions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   merchant_id uuid NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
