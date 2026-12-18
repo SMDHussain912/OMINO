@@ -43,6 +43,8 @@ export type ProductVariant = {
   inStock: boolean;
 };
 
+export type Merchant = { id: string; name: string; phone: string; email: string; address: string; isActive: boolean; createdAt: string };
+
 export type Product = {
   id: string;
   slug: string;
@@ -59,6 +61,8 @@ export type Product = {
   inStock: boolean;
   categoryId: string;
   categoryName: string;
+  merchantId?: string;
+  merchantName?: string;
   variants?: ProductVariant[];
 };
 
