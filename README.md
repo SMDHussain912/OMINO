@@ -76,7 +76,7 @@ Deploy the customer web, admin web, and rider web as separate applications with 
 Set `ALLOWED_ORIGINS` on the API to a comma-separated allowlist of the exact HTTPS origins used by the customer web, admin web, and rider web deployments. Example (replace these hostnames with the real deployed domains):
 
 ```env
-ALLOWED_ORIGINS=https://shop.example.com,https://admin.example.com,https://rider.example.com
+ALLOWED_ORIGINS=https://shop.example.com,https://admin.example.com,https://rider.example.com,https://merchant.example.com
 ```
 
 In production, the API denies browser CORS access when this allowlist is missing or an origin is not listed. Native mobile requests do not rely on browser CORS. Use HTTPS for all three web apps and the API, keep admin/rider credentials out of client bundles, and use individual accounts rather than sharing login credentials. Configure production OTP delivery before allowing real customer or rider sign-in; development OTP fallbacks are not production authentication.
