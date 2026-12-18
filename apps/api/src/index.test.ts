@@ -1322,6 +1322,24 @@ describe("OMINO API endpoints", () => {
     );
     assert.equal(riderPickup.status, 200);
 
+    const riderLocationUpdate = await app.request(
+      `/rider/orders/${riderOrder.id}/location`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ lat: 12.9501, lng: 77.6402 }),
+      },
+    );
+    assert.equal(riderLocationUpdate.status, 200);
+    const riderLocationBody = await riderLocationUpdate.json() as {
+      order: { tracking: { riderCoords: { lat: number; lng: number } } };
+    };
+    assert.equal(riderLocationBody.order.tracking.riderCoords.lat, 12.9501);
+    assert.equal(riderLocationBody.order.tracking.riderCoords.lng, 77.6402);
+
     const reassignDuringDelivery = await app.request(
       `/admin/orders/${riderOrder.id}/assign-rider`,
       {
