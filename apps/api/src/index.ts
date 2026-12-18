@@ -19,6 +19,7 @@ import {
   adminOrderStatusSchema,
   adminProductInputSchema,
   adminMerchantInputSchema,
+  adminMerchantCredentialsSchema,
   adminProductPatchSchema,
   adminRiderInputSchema,
   adminRiderCreateSchema,
@@ -2004,6 +2005,9 @@ app.get("/admin/merchants", async (c) => {
 app.post("/admin/merchants", async (c) => {
   await requireAdmin(c);
   const body = adminMerchantInputSchema.parse(await c.req.json());
+  const [existingEmail] = await db.select({ id: merchants.id }).from(merchants)
+    .where(eq(merchants.email, body.email)).limit(1);
+  if (existingEmail) return c.json({ error: "A merchant already uses this email" }, 409);
   const { password, ...merchantData } = body;
   const [created] = await db.insert(merchants).values({
     ...merchantData,
@@ -2014,6 +2018,27 @@ app.post("/admin/merchants", async (c) => {
     createdAt: merchants.createdAt,
   });
   return c.json({ merchant: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
+});
+
+app.patch("/admin/merchants/:id/credentials", async (c) => {
+  await requireAdmin(c);
+  const merchantId = c.req.param("id");
+  const body = adminMerchantCredentialsSchema.parse(await c.req.json());
+  const [merchant] = await db.select({ id: merchants.id })
+    .from(merchants).where(eq(merchants.id, merchantId)).limit(1);
+  if (!merchant) return c.json({ error: "Merchant not found" }, 404);
+  const [existingEmail] = await db.select({ id: merchants.id }).from(merchants)
+    .where(and(eq(merchants.email, body.email), sql`${merchants.id} <> ${merchantId}`)).limit(1);
+  if (existingEmail) return c.json({ error: "A merchant already uses this email" }, 409);
+  const [updated] = await db.update(merchants)
+    .set({ email: body.email, passwordHash: hashPassword(body.password) })
+    .where(eq(merchants.id, merchantId))
+    .returning({
+      id: merchants.id, name: merchants.name, phone: merchants.phone,
+      email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+      createdAt: merchants.createdAt,
+    });
+  return c.json({ merchant: { ...updated, createdAt: updated.createdAt.toISOString() } });
 });
 
 app.post("/admin/products", async (c) => {
