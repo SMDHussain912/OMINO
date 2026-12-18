@@ -73,7 +73,7 @@ export const adminProductInputSchema = z.object({
   pricePaise: z.number().int().min(100),
   mrpPaise: z.number().int().min(100),
   categoryId: z.string().uuid(),
-  merchantId: z.string().uuid(),
+  merchantId: z.string().uuid().optional(),
   isBestseller: z.boolean().optional().default(false),
   isDeal: z.boolean().optional().default(false),
 });
