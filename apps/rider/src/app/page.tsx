@@ -95,6 +95,14 @@ export default function RiderPanelPage() {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
+      if (res.status === 401 || reqRes.status === 401) {
+        activeRiderTokenRef.current = null;
+        try { window.sessionStorage.removeItem("omino_rider_token"); } catch {}
+        setSavedToken(null);
+        setGpsActive(false);
+        notify("Your rider session expired. Please sign in again.");
+        return;
+      }
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "Failed to load deliveries");
       if (!reqRes.ok) {
@@ -446,7 +454,9 @@ export default function RiderPanelPage() {
       const res = await fetch(`${API_URL}/rider/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), password }) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.token) throw new Error(json.error ?? "Invalid email or password");
-      window.sessionStorage.setItem("omino_rider_token", json.token);
+      try { window.sessionStorage.setItem("omino_rider_token", json.token); } catch {
+        // Keep the authenticated session in memory when browser storage is unavailable.
+      }
       activeRiderTokenRef.current = json.token; setSavedToken(json.token); setOnline(Boolean(json.rider?.isOnline));
       void requestNotificationPermission(); await loadOrders(json.token);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to sign in"); }
@@ -464,10 +474,7 @@ export default function RiderPanelPage() {
         },
         body: JSON.stringify({ lat, lng }),
       });
-      if (res.ok) {
-        setLastGps({ lat, lng });
-        notify(`📡 GPS broadcast (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
-      }
+      if (res.ok) setLastGps({ lat, lng });
     },
     [savedToken, notify],
   );
@@ -516,28 +523,43 @@ export default function RiderPanelPage() {
       ),
     [orders],
   );
+  const activeDeliveryIds = useMemo(
+    () => activeDeliveries.filter((order) => order.status === "out_for_delivery").map((order) => order.id).join(","),
+    [activeDeliveries],
+  );
   const completedCount = orders.filter((o) => o.status === "delivered").length;
   const earningsPaise = completedCount * 4000;
 
   useEffect(() => {
-    if (!gpsActive || !savedToken || activeDeliveries.length === 0) return;
+    if (!gpsActive || !savedToken || !activeDeliveryIds) return;
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setGpsActive(false);
+      notify("GPS is not supported by this browser.");
       return;
     }
+    if (!window.isSecureContext) {
+      setGpsActive(false);
+      notify("GPS requires HTTPS (or localhost). Open the secure Rider app URL.");
+      return;
+    }
+    const orderIds = activeDeliveryIds.split(",");
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
-        void Promise.all(
-          activeDeliveries
-            .filter((order) => order.status === "out_for_delivery")
-            .map((order) => pushGps(order.id, latitude, longitude)),
-        );
+        void Promise.all(orderIds.map((orderId) => pushGps(orderId, latitude, longitude)));
       },
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
+      (error) => {
+        setGpsActive(false);
+        notify(error.code === error.PERMISSION_DENIED
+          ? "Location permission denied. Allow location access and try again."
+          : error.code === error.TIMEOUT
+            ? "GPS timed out. Check location services and try again."
+            : "Could not read your location. Check device location services.");
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [gpsActive, savedToken, activeDeliveries, pushGps]);
+  }, [gpsActive, savedToken, activeDeliveryIds, pushGps, notify]);
 
   if (!savedToken) {
     return (
@@ -604,6 +626,7 @@ export default function RiderPanelPage() {
                   });
                 }
                 activeRiderTokenRef.current = null;
+                setGpsActive(false);
                 setSavedToken(null);
               }}
               className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-bold"
