@@ -6,7 +6,6 @@ import {
   discountPercent,
   formatInr,
   type AdminOrder,
-  type AdminServiceArea,
   type Merchant,
   type AdminStats,
   type Banner,
@@ -27,13 +26,11 @@ import {
 type AdminTab =
   | "orders"
   | "products"
-  | "procurement"
   | "riders"
   | "coupons"
   | "claims"
   | "notifications"
   | "banners"
-  | "areas"
   | "refunds";
 
 type RefundLedgerRow = {
@@ -63,60 +60,12 @@ type RefundLedgerRow = {
   customerName: string | null;
 };
 
-type InventoryMovement = {
-  id: string;
-  productId: string;
-  productName: string;
-  movementType: string;
-  quantityDelta: number;
-  quantityBefore: number;
-  quantityAfter: number;
-  reason: string;
-  actorLabel: string;
-  createdAt: string;
-};
-
-type InventoryForecastPayload = {
-  lookbackDays: number;
-  targetCoverDays: number;
-  generatedAt: string;
-  products: {
-    productId: string; name: string; stock: number; soldLast30Days: number;
-    averageDailySales: number; daysRemaining: number | null; recommendedReorder: number;
-    status: "out_of_stock" | "critical" | "reorder" | "plan" | "healthy";
-  }[];
-  summary: { outOfStock: number; critical: number; reorder: number; recommendedUnits: number };
-};
-
-type ProcurementPayload = {
-  suppliers: { id: string; name: string; contactName: string; phone: string; email: string; address: string; isActive: boolean }[];
-  purchaseOrders: {
-    id: string; supplierId: string; supplierName: string; status: string; reference: string;
-    notes: string; totalCostPaise: number; createdAt: string; receivedAt: string | null;
-    items: { id: string; productId: string; productName: string; unit: string; quantityOrdered: number; quantityReceived: number; unitCostPaise: number }[];
-  }[];
-};
-
-type InventoryAnalyticsPayload = {
-  movementCount: number;
-  sold: number;
-  restocked: number;
-  returned: number;
-  adjustmentCount: number;
-  adjustmentUnits: number;
-  daily: { date: string; sold: number; restocked: number }[];
-  topSelling: { name: string; quantity: number }[];
-  topRestocked: { name: string; quantity: number }[];
-};
-
 type OverviewPayload = {
   stats: AdminStats;
-  inventoryMovements?: InventoryMovement[];
   products: Product[];
   orders: AdminOrder[];
   categories: Category[];
   banners: Banner[];
-  serviceAreas: AdminServiceArea[];
   merchants: Merchant[];
   coupons?: DynamicCoupon[];
   claims?: SupportClaim[];
@@ -162,33 +111,6 @@ export default function AdminPage() {
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
 
   const [prodSearch, setProdSearch] = useState("");
-  const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
-  const [movementSearch, setMovementSearch] = useState("");
-  const [movementTypeFilter, setMovementTypeFilter] = useState("all");
-  const [movementFrom, setMovementFrom] = useState("");
-  const [movementTo, setMovementTo] = useState("");
-  const [movementPage, setMovementPage] = useState(0);
-  const [inventoryHistory, setInventoryHistory] = useState<InventoryMovement[]>([]);
-  const [inventoryHistoryTotal, setInventoryHistoryTotal] = useState(0);
-  const [inventoryHistoryLoading, setInventoryHistoryLoading] = useState(false);
-  const [inventoryHistoryError, setInventoryHistoryError] = useState<string | null>(null);
-  const [inventoryAnalytics, setInventoryAnalytics] = useState<InventoryAnalyticsPayload | null>(null);
-  const [inventoryForecast, setInventoryForecast] = useState<InventoryForecastPayload | null>(null);
-  const [inventoryForecastLoading, setInventoryForecastLoading] = useState(false);
-  const [inventoryForecastError, setInventoryForecastError] = useState<string | null>(null);
-  const [procurement, setProcurement] = useState<ProcurementPayload>({ suppliers: [], purchaseOrders: [] });
-  const [procurementLoading, setProcurementLoading] = useState(false);
-  const [procurementError, setProcurementError] = useState<string | null>(null);
-  const [supplierForm, setSupplierForm] = useState({ name: "", contactName: "", phone: "", email: "", address: "" });
-  const [supplierEditingId, setSupplierEditingId] = useState<string | null>(null);
-  const [purchaseDraft, setPurchaseDraft] = useState({
-    supplierId: "", reference: "", notes: "",
-    items: [{ productId: "", quantity: "10", unitCostRupees: "0" }],
-  });
-  const [procurementBusy, setProcurementBusy] = useState(false);
-  const [receiveQuantities, setReceiveQuantities] = useState<Record<string, string>>({});
-  const [inventoryAnalyticsLoading, setInventoryAnalyticsLoading] = useState(false);
-  const [inventoryAnalyticsError, setInventoryAnalyticsError] = useState<string | null>(null);
   const [showNewProd, setShowNewProd] = useState(false);
   const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", address: "" });
   const [merchantBusy, setMerchantBusy] = useState(false);
@@ -200,7 +122,6 @@ export default function AdminPage() {
     tint: "#EFEDFF",
     priceRupees: "49",
     mrpRupees: "59",
-    stock: "24",
     merchantId: "",
     categoryId: "",
     imageDataUrl: null as string | null,
@@ -211,13 +132,6 @@ export default function AdminPage() {
     subtitle: "",
     tint: "#1f4d3a",
     emoji: "🧺",
-  });
-
-  const [newArea, setNewArea] = useState({
-    pincode: "",
-    city: "Bengaluru",
-    storeName: "",
-    etaMinutes: "10",
   });
 
   const [broadcast, setBroadcast] = useState({
@@ -250,7 +164,6 @@ export default function AdminPage() {
     priceRupees: string;
     mrpRupees: string;
     discountPct: string;
-    stock: string;
     isBestseller: boolean;
     isDeal: boolean;
     imageDataUrl?: string | null;
@@ -293,54 +206,11 @@ export default function AdminPage() {
       priceRupees: String(price),
       mrpRupees: String(mrp),
       discountPct: String(pct),
-      stock: String(p.stock),
       isBestseller: false,
       isDeal: p.mrpPaise > p.pricePaise,
       imageDataUrl: undefined,
     });
   };
-
-  async function downloadInventoryMovementsCsv() {
-    try {
-      const params = new URLSearchParams({
-        type: movementTypeFilter, search: movementSearch.trim(), from: movementFrom,
-        to: movementTo, limit: "500", offset: "0",
-      });
-      const first = await adminFetch<{ movements: InventoryMovement[]; total: number }>(
-        `/admin/inventory/movements?${params.toString()}`,
-      );
-      const allRows = [...first.movements];
-      for (let offset = allRows.length; offset < first.total; offset += 500) {
-        params.set("offset", String(offset));
-        const page = await adminFetch<{ movements: InventoryMovement[] }>(
-          `/admin/inventory/movements?${params.toString()}`,
-        );
-        allRows.push(...page.movements);
-      }
-      const rows = [
-        ["Movement ID", "Product ID", "Product", "Action", "Quantity change", "Quantity before", "Quantity after", "Reason", "Actor", "Created at"],
-        ...allRows.map((movement) => [
-          movement.id, movement.productId, movement.productName, movement.movementType,
-          movement.quantityDelta, movement.quantityBefore, movement.quantityAfter,
-          movement.reason, movement.actorLabel, movement.createdAt,
-        ]),
-      ];
-      const escapeCsv = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
-      const csv = "\uFEFF" + rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `omino-inventory-activity-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      notify(`Exported ${allRows.length} inventory records`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Could not export inventory history");
-    }
-  }
 
   function downloadSampleProductsXlsx() {
     const ws = XLSX.utils.json_to_sheet([
@@ -352,7 +222,6 @@ export default function AdminPage() {
         tint: "#FFF8E1",
         priceRupees: 149,
         mrpRupees: 199,
-        stock: 30,
         category: "dairy",
       },
       {
@@ -363,7 +232,6 @@ export default function AdminPage() {
         tint: "#FCE8EC",
         priceRupees: 30,
         mrpRupees: 35,
-        stock: 50,
         category: "pain-fever",
       },
     ]);
@@ -421,7 +289,6 @@ export default function AdminPage() {
             tint: String(r.tint ?? r.Tint ?? "#EFEDFF").trim() || "#EFEDFF",
             pricePaise: Math.max(100, Math.round(priceRupees * 100)),
             mrpPaise: Math.max(100, Math.round(mrpRupees * 100)),
-            stock: Math.max(0, Math.round(Number(r.stock ?? r.Stock ?? 20))),
             categoryHint: String(
               r.category ?? r.Category ?? r.categorySlug ?? "",
             ).trim(),
@@ -587,96 +454,6 @@ export default function AdminPage() {
     }
   }, [adminFetch, notify]);
 
-  const loadInventoryHistory = useCallback(async () => {
-    setInventoryHistoryLoading(true);
-    setInventoryHistoryError(null);
-    try {
-      const params = new URLSearchParams({
-        type: movementTypeFilter, search: movementSearch.trim(),
-        from: movementFrom, to: movementTo, limit: "100",
-        offset: String(movementPage * 100),
-      });
-      const result = await adminFetch<{ movements: InventoryMovement[]; total: number }>(
-        `/admin/inventory/movements?${params.toString()}`,
-      );
-      setInventoryHistory(result.movements);
-      setInventoryHistoryTotal(result.total);
-    } catch (err) {
-      setInventoryHistoryError(err instanceof Error ? err.message : "Could not load inventory history");
-    } finally {
-      setInventoryHistoryLoading(false);
-    }
-  }, [adminFetch, movementFrom, movementPage, movementSearch, movementTo, movementTypeFilter]);
-
-  useEffect(() => {
-    if (adminToken && tab === "products") void loadInventoryHistory();
-  }, [adminToken, tab, loadInventoryHistory]);
-
-  const loadInventoryAnalytics = useCallback(async () => {
-    setInventoryAnalyticsLoading(true);
-    setInventoryAnalyticsError(null);
-    try {
-      const params = new URLSearchParams({ from: movementFrom, to: movementTo });
-      const result = await adminFetch<InventoryAnalyticsPayload>(`/admin/inventory/analytics?${params.toString()}`);
-      setInventoryAnalytics(result);
-    } catch (err) {
-      setInventoryAnalyticsError(err instanceof Error ? err.message : "Could not load inventory analytics");
-    } finally {
-      setInventoryAnalyticsLoading(false);
-    }
-  }, [adminFetch, movementFrom, movementTo]);
-
-  useEffect(() => {
-    if (adminToken && tab === "products") void loadInventoryAnalytics();
-  }, [adminToken, tab, loadInventoryAnalytics]);
-
-  const loadInventoryForecast = useCallback(async () => {
-    setInventoryForecastLoading(true);
-    setInventoryForecastError(null);
-    try {
-      const result = await adminFetch<InventoryForecastPayload>("/admin/inventory/forecast");
-      setInventoryForecast(result);
-    } catch (err) {
-      setInventoryForecastError(err instanceof Error ? err.message : "Could not load inventory forecast");
-    } finally {
-      setInventoryForecastLoading(false);
-    }
-  }, [adminFetch]);
-
-  useEffect(() => {
-    if (adminToken && tab === "products") void loadInventoryForecast();
-  }, [adminToken, tab, loadInventoryForecast]);
-
-  const loadProcurement = useCallback(async () => {
-    setProcurementLoading(true);
-    setProcurementError(null);
-    try {
-      const result = await adminFetch<ProcurementPayload>("/admin/procurement");
-      setProcurement(result);
-      setPurchaseDraft((previous) => ({
-        ...previous,
-        supplierId: previous.supplierId || result.suppliers[0]?.id || "",
-      }));
-    } catch (err) {
-      setProcurementError(err instanceof Error ? err.message : "Could not load procurement data");
-    } finally {
-      setProcurementLoading(false);
-    }
-  }, [adminFetch]);
-
-  useEffect(() => {
-    const firstProductId = data?.products[0]?.id;
-    if (!firstProductId) return;
-    setPurchaseDraft((previous) => ({
-      ...previous,
-      items: previous.items.map((item) => ({ ...item, productId: item.productId || firstProductId })),
-    }));
-  }, [data?.products]);
-
-  useEffect(() => {
-    if (adminToken && tab === "procurement") void loadProcurement();
-  }, [adminToken, tab, loadProcurement]);
-
   const loadRefunds = useCallback(async () => {
     setRefundsLoading(true);
     setRefundsError(null);
@@ -770,99 +547,6 @@ export default function AdminPage() {
     return () => clearInterval(timer);
   }, [adminToken, tab, orderPage, loadOrders]);
 
-  async function handleCreateSupplier(e: React.FormEvent) {
-    e.preventDefault(); setProcurementBusy(true);
-    try {
-      await adminFetch(supplierEditingId ? `/admin/suppliers/${supplierEditingId}` : "/admin/suppliers", {
-        method: supplierEditingId ? "PATCH" : "POST",
-        body: JSON.stringify(supplierForm),
-      });
-      setSupplierForm({ name: "", contactName: "", phone: "", email: "", address: "" });
-      setSupplierEditingId(null);
-      notify(supplierEditingId ? "Supplier updated" : "Supplier created");
-      await loadProcurement();
-    } catch (err) { notify(err instanceof Error ? err.message : "Could not save supplier"); }
-    finally { setProcurementBusy(false); }
-  }
-
-  async function toggleSupplierActive(supplier: ProcurementPayload["suppliers"][number]) {
-    setProcurementBusy(true);
-    try {
-      await adminFetch(`/admin/suppliers/${supplier.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isActive: !supplier.isActive }),
-      });
-      if (purchaseDraft.supplierId === supplier.id && supplier.isActive) {
-        setPurchaseDraft((previous) => ({ ...previous, supplierId: "" }));
-      }
-      notify(supplier.isActive ? "Supplier deactivated; purchase history retained" : "Supplier reactivated");
-      await loadProcurement();
-    } catch (err) { notify(err instanceof Error ? err.message : "Could not update supplier status"); }
-    finally { setProcurementBusy(false); }
-  }
-
-  async function handleCreatePurchaseOrder(e: React.FormEvent) {
-    e.preventDefault(); setProcurementBusy(true);
-    try {
-      const items = purchaseDraft.items.map((item) => ({
-        productId: item.productId, quantity: Number(item.quantity),
-        unitCostPaise: Math.round(Number(item.unitCostRupees) * 100),
-      }));
-      await adminFetch("/admin/purchase-orders", { method: "POST", body: JSON.stringify({
-        supplierId: purchaseDraft.supplierId, reference: purchaseDraft.reference,
-        notes: purchaseDraft.notes, items,
-      }) });
-      setPurchaseDraft((previous) => ({ ...previous, reference: "", notes: "",
-        items: [{ productId: data?.products[0]?.id ?? "", quantity: "10", unitCostRupees: "0" }] }));
-      notify("Purchase order created"); await loadProcurement();
-    } catch (err) { notify(err instanceof Error ? err.message : "Could not create purchase order"); }
-    finally { setProcurementBusy(false); }
-  }
-
-  async function receivePurchaseOrder(order: ProcurementPayload["purchaseOrders"][number]) {
-    const received = order.items
-      .map((item) => ({ itemId: item.id, quantity: Number(receiveQuantities[item.id] ?? 0) }))
-      .filter((item) => Number.isSafeInteger(item.quantity) && item.quantity > 0);
-    if (!received.length) {
-      notify("Enter a received quantity for at least one product");
-      return;
-    }
-    setProcurementBusy(true);
-    try {
-      await adminFetch(`/admin/purchase-orders/${order.id}/receive`, {
-        method: "POST", body: JSON.stringify({ items: received }),
-      });
-      setReceiveQuantities((previous) => {
-        const next = { ...previous };
-        for (const item of received) delete next[item.itemId];
-        return next;
-      });
-      notify(`Recorded ${received.reduce((sum, item) => sum + item.quantity, 0)} received units`);
-      await Promise.all([loadProcurement(), loadOverview()]);
-    } catch (err) { notify(err instanceof Error ? err.message : "Could not receive purchase order"); }
-    finally { setProcurementBusy(false); }
-  }
-
-  async function cancelPurchaseOrder(order: ProcurementPayload["purchaseOrders"][number]) {
-    const confirmed = window.confirm(
-      `Cancel ${order.reference || `PO-${order.id.slice(0, 8)}`}? Already received stock will remain in inventory; only outstanding units will be cancelled.`,
-    );
-    if (!confirmed) return;
-    setProcurementBusy(true);
-    try {
-      const result = await adminFetch<{ outstandingUnits: number; receivedUnits: number }>(
-        `/admin/purchase-orders/${order.id}/cancel`,
-        { method: "POST" },
-      );
-      notify(`Purchase order cancelled · ${result.outstandingUnits} outstanding units cancelled; ${result.receivedUnits} received units retained`);
-      await loadProcurement();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Could not cancel purchase order");
-    } finally {
-      setProcurementBusy(false);
-    }
-  }
-
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setAuthBusy(true);
@@ -924,58 +608,16 @@ export default function AdminPage() {
     return list;
   }, [data?.categories]);
 
-  const inventorySummary = useMemo(() => {
-    const products = data?.products ?? [];
-    return {
-      total: products.length,
-      low: products.filter((product) => product.stock > 0 && product.stock <= 10).length,
-      out: products.filter((product) => product.stock <= 0).length,
-    };
-  }, [data?.products]);
-
-  const supplierPerformance = useMemo(() => {
-    const orders = procurement.purchaseOrders;
-    const totalOrderedUnits = orders.reduce((sum, order) =>
-      sum + order.items.reduce((lineSum, item) => lineSum + item.quantityOrdered, 0), 0);
-    const totalReceivedUnits = orders.reduce((sum, order) =>
-      sum + order.items.reduce((lineSum, item) => lineSum + item.quantityReceived, 0), 0);
-    const totalSpendPaise = orders.reduce((sum, order) => sum + order.totalCostPaise, 0);
-    const pendingOrders = orders.filter((order) => order.status === "ordered" || order.status === "partially_received").length;
-    const suppliers = procurement.suppliers.map((supplier) => {
-      const supplierOrders = orders.filter((order) => order.supplierId === supplier.id);
-      const orderedUnits = supplierOrders.reduce((sum, order) =>
-        sum + order.items.reduce((lineSum, item) => lineSum + item.quantityOrdered, 0), 0);
-      const receivedUnits = supplierOrders.reduce((sum, order) =>
-        sum + order.items.reduce((lineSum, item) => lineSum + item.quantityReceived, 0), 0);
-      return {
-        ...supplier,
-        orderCount: supplierOrders.length,
-        spendPaise: supplierOrders.reduce((sum, order) => sum + order.totalCostPaise, 0),
-        pendingUnits: orderedUnits - receivedUnits,
-        fillRate: orderedUnits ? Math.round((receivedUnits / orderedUnits) * 100) : null,
-      };
-    }).sort((a, b) => b.spendPaise - a.spendPaise);
-    return {
-      totalOrders: orders.length,
-      pendingOrders,
-      totalSpendPaise,
-      fillRate: totalOrderedUnits ? Math.round((totalReceivedUnits / totalOrderedUnits) * 100) : 0,
-      suppliers,
-    };
-  }, [procurement]);
-
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
     const list = (data?.products ?? []).filter((product) => {
-      if (stockFilter === "low" && !(product.stock > 0 && product.stock <= 10)) return false;
-      if (stockFilter === "out" && product.stock > 0) return false;
       return !q ||
         product.name.toLowerCase().includes(q) ||
         product.brand.toLowerCase().includes(q) ||
         product.categoryName.toLowerCase().includes(q);
     });
     return list;
-  }, [data?.products, prodSearch, stockFilter]);
+  }, [data?.products, prodSearch]);
 
   const filteredInventoryMovements = useMemo(() => {
     const query = movementSearch.trim().toLowerCase();
@@ -1516,75 +1158,6 @@ export default function AdminPage() {
               ))}
             </div>
           </section>
-        ) : tab === "procurement" ? (
-          <section className="space-y-4">
-            {procurementError && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{procurementError}</p>}
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Purchase orders</div><div className="mt-1 text-2xl font-black text-[#14181F]">{supplierPerformance.totalOrders}</div><div className="mt-1 text-[10px] text-[#7A8491]">{supplierPerformance.pendingOrders} awaiting delivery</div></div>
-              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Committed procurement</div><div className="mt-1 text-2xl font-black text-[#14181F]">{formatInr(supplierPerformance.totalSpendPaise)}</div><div className="mt-1 text-[10px] text-[#7A8491]">Total value of purchase orders</div></div>
-              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Unit fulfilment</div><div className="mt-1 text-2xl font-black text-[#14181F]">{supplierPerformance.fillRate}%</div><div className="mt-1 text-[10px] text-[#7A8491]">Received units / ordered units</div></div>
-              <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="text-[11px] font-bold text-[#7A8491]">Active suppliers</div><div className="mt-1 text-2xl font-black text-[#14181F]">{procurement.suppliers.filter((supplier) => supplier.isActive).length}</div><div className="mt-1 text-[10px] text-[#7A8491]">{procurement.suppliers.length} saved suppliers total</div></div>
-            </div>
-            <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
-              <div><h3 className="text-sm font-extrabold text-[#14181F]">Supplier performance</h3><p className="mt-1 text-[11px] text-[#7A8491]">Spend, purchase-order count, pending units and received-unit fulfilment.</p></div>
-              {supplierPerformance.suppliers.length === 0 ? <p className="py-4 text-xs text-[#7A8491]">Supplier metrics will appear after suppliers are added.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead className="text-[10px] uppercase tracking-wide text-[#7A8491]"><tr><th className="pb-2">Supplier</th><th className="pb-2">Orders</th><th className="pb-2">PO value</th><th className="pb-2">Pending units</th><th className="pb-2">Fulfilment</th></tr></thead><tbody>{supplierPerformance.suppliers.map((supplier) => <tr key={supplier.id} className="border-t border-zinc-100"><td className="py-3 font-bold text-[#14181F]">{supplier.name}<div className="text-[10px] font-normal text-[#7A8491]">{supplier.isActive ? "Active" : "Inactive"}</div></td><td className="py-3 tabular-nums">{supplier.orderCount}</td><td className="py-3 font-bold tabular-nums">{formatInr(supplier.spendPaise)}</td><td className="py-3 tabular-nums">{supplier.pendingUnits}</td><td className="py-3"><span className="font-bold">{supplier.fillRate === null ? "—" : `${supplier.fillRate}%`}</span>{supplier.fillRate !== null && <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-zinc-100"><div className="h-full rounded-full bg-[#6554D9]" style={{ width: `${supplier.fillRate}%` }} /></div>}</td></tr>)}</tbody></table></div>}
-            </section>
-            <div className="grid gap-4 xl:grid-cols-2">
-              <form onSubmit={handleCreateSupplier} className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
-                <div><h3 className="text-sm font-extrabold text-[#14181F]">Add supplier</h3><p className="mt-1 text-[11px] text-[#7A8491]">Save supplier contact details for future purchase orders.</p></div>
-                <input required value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Supplier / business name" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <input value={supplierForm.contactName} onChange={(e) => setSupplierForm({ ...supplierForm, contactName: e.target.value })} placeholder="Contact person" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-                  <input value={supplierForm.phone} onChange={(e) => setSupplierForm({ ...supplierForm, phone: e.target.value })} placeholder="Phone" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-                  <input type="email" value={supplierForm.email} onChange={(e) => setSupplierForm({ ...supplierForm, email: e.target.value })} placeholder="Email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-                  <input value={supplierForm.address} onChange={(e) => setSupplierForm({ ...supplierForm, address: e.target.value })} placeholder="Address" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button disabled={procurementBusy} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{supplierEditingId ? "Update supplier" : "Save supplier"}</button>
-                  {supplierEditingId && <button type="button" disabled={procurementBusy} onClick={() => { setSupplierEditingId(null); setSupplierForm({ name: "", contactName: "", phone: "", email: "", address: "" }); }} className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-bold">Cancel edit</button>}
-                </div>
-                <div className="border-t border-zinc-100 pt-3"><div className="mb-2 text-[11px] font-extrabold text-[#706D83]">Saved suppliers ({procurement.suppliers.length})</div>
-                  <div className="max-h-64 space-y-2 overflow-y-auto">{procurement.suppliers.map((supplier) => <div key={supplier.id} className="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2"><div><span className="font-bold">{supplier.name}</span><span className={`ml-2 text-[10px] font-bold ${supplier.isActive ? "text-[#6554D9]" : "text-[#A16207]"}`}>{supplier.isActive ? "Active" : "Inactive"}</span><div className="mt-1 text-[#7A8491]">{supplier.phone || supplier.email || "No contact"}{supplier.contactName ? ` · ${supplier.contactName}` : ""}</div></div>
-                      <div className="flex gap-1"><button type="button" disabled={procurementBusy} onClick={() => { setSupplierEditingId(supplier.id); setSupplierForm({ name: supplier.name, contactName: supplier.contactName, phone: supplier.phone, email: supplier.email, address: supplier.address }); }} className="rounded-md border border-zinc-200 px-2 py-1 text-[10px] font-bold">Edit</button><button type="button" disabled={procurementBusy} onClick={() => void toggleSupplierActive(supplier)} className="rounded-md border border-zinc-200 px-2 py-1 text-[10px] font-bold">{supplier.isActive ? "Deactivate" : "Reactivate"}</button></div>
-                    </div>
-                  </div>)}</div>
-                </div>
-              </form>
-              <form onSubmit={handleCreatePurchaseOrder} className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
-                <div><h3 className="text-sm font-extrabold text-[#14181F]">Create purchase order</h3><p className="mt-1 text-[11px] text-[#7A8491]">Creating an order does not change stock. Stock changes only when received.</p></div>
-                <select required value={purchaseDraft.supplierId} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, supplierId: e.target.value })} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs"><option value="">Choose supplier</option>{procurement.suppliers.filter((supplier) => supplier.isActive).map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>
-                <input value={purchaseDraft.reference} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, reference: e.target.value })} placeholder="PO reference (optional)" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-                {purchaseDraft.items.map((item, index) => <div key={index} className="grid gap-2 rounded-xl border border-zinc-100 p-3 sm:grid-cols-[1fr_90px_110px_auto]">
-                  <select required value={item.productId} onChange={(e) => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.map((line, lineIndex) => lineIndex === index ? { ...line, productId: e.target.value } : line) }))} className="min-w-0 rounded-lg border border-zinc-200 px-2 py-2 text-xs"><option value="">Product</option>{(data?.products ?? []).map((product) => <option key={product.id} value={product.id}>{product.name} ({product.unit})</option>)}</select>
-                  <input required type="number" min="1" step="1" value={item.quantity} aria-label="Quantity ordered" onChange={(e) => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.map((line, lineIndex) => lineIndex === index ? { ...line, quantity: e.target.value } : line) }))} className="rounded-lg border border-zinc-200 px-2 py-2 text-xs" />
-                  <input required type="number" min="0" step="0.01" value={item.unitCostRupees} aria-label="Unit cost in rupees" onChange={(e) => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.map((line, lineIndex) => lineIndex === index ? { ...line, unitCostRupees: e.target.value } : line) }))} className="rounded-lg border border-zinc-200 px-2 py-2 text-xs" placeholder="₹ / unit" />
-                  <button type="button" disabled={purchaseDraft.items.length === 1} onClick={() => setPurchaseDraft((previous) => ({ ...previous, items: previous.items.filter((_, lineIndex) => lineIndex !== index) }))} className="rounded-lg border border-zinc-200 px-2 text-xs disabled:opacity-30">Remove</button>
-                </div>)}
-                <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPurchaseDraft((previous) => ({ ...previous, items: [...previous.items, { productId: data?.products[0]?.id ?? "", quantity: "10", unitCostRupees: "0" }] }))} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold">+ Add product</button><button disabled={procurementBusy || !procurement.suppliers.length || !data?.products.length} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">Create purchase order</button></div>
-                <textarea value={purchaseDraft.notes} onChange={(e) => setPurchaseDraft({ ...purchaseDraft, notes: e.target.value })} placeholder="Notes (optional)" rows={2} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-              </form>
-            </div>
-            <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
-              <div className="flex items-center justify-between"><div><h3 className="text-sm font-extrabold text-[#14181F]">Purchase orders</h3><p className="mt-1 text-[11px] text-[#7A8491]">Receiving creates stock movement audit entries.</p></div><button type="button" onClick={() => void loadProcurement()} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-bold">Refresh</button></div>
-              {procurementLoading ? <p className="text-xs text-[#7A8491]">Loading procurement…</p> : procurement.purchaseOrders.length === 0 ? <p className="py-8 text-center text-xs text-[#7A8491]">No purchase orders created yet.</p> : <div className="space-y-3">{procurement.purchaseOrders.map((order) => {
-                const remaining = order.items.reduce((sum, item) => sum + item.quantityOrdered - item.quantityReceived, 0);
-                return <div key={order.id} className="rounded-xl border border-zinc-100 p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-xs font-extrabold text-[#14181F]">{order.reference || `PO-${order.id.slice(0, 8)}`} · {order.supplierName}</div><div className="mt-1 text-[10px] text-[#7A8491]">{new Date(order.createdAt).toLocaleString()} · {order.status.replaceAll("_", " ")}</div></div><div className="text-right"><div className="text-xs font-black">{formatInr(order.totalCostPaise)}</div></div></div>
-                  <div className="mt-3 space-y-2">{order.items.map((item) => {
-                    const remainingForItem = item.quantityOrdered - item.quantityReceived;
-                    return <div key={item.id} className="grid grid-cols-[1fr_84px_auto] items-center gap-2 text-[11px] text-[#706D83]">
-                      <span className="min-w-0">{item.productName} · {item.unit}<span className="ml-1 font-bold">{item.quantityReceived}/{item.quantityOrdered}</span></span>
-                      {remainingForItem > 0 ? <input type="number" min="0" max={remainingForItem} step="1" value={receiveQuantities[item.id] ?? ""} onChange={(e) => setReceiveQuantities((previous) => ({ ...previous, [item.id]: e.target.value }))} aria-label={`Received quantity for ${item.productName}`} placeholder={`Max ${remainingForItem}`} className="w-full rounded-lg border border-zinc-200 px-2 py-1.5 text-xs" /> : <span className="text-right text-[10px] font-bold text-[#6554D9]">Complete</span>}
-                      {remainingForItem > 0 && <span className="text-[10px] text-[#7A8491]">left</span>}
-                    </div>;
-                  })}</div>
-                  {remaining > 0 && <button type="button" disabled={procurementBusy || !order.items.some((item) => Number(receiveQuantities[item.id] ?? 0) > 0)} onClick={() => void receivePurchaseOrder(order)} className="mt-3 rounded-lg bg-[#6554D9] px-3 py-2 text-[10px] font-extrabold text-white disabled:opacity-50">Record received quantities</button>}
-                  {(order.status === "ordered" || order.status === "partially_received") && <button type="button" disabled={procurementBusy} onClick={() => void cancelPurchaseOrder(order)} className="mt-3 ml-2 rounded-lg border border-red-200 px-3 py-2 text-[10px] font-extrabold text-red-700 disabled:opacity-50">Cancel purchase order</button>}
-                </div>;
-              })}</div>}
-            </section>
-          </section>
         ) : tab === "riders" ? (
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E8E5F2] bg-white px-4 py-3 shadow-xs">
@@ -1888,111 +1461,6 @@ export default function AdminPage() {
                       ✕
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : (
-          <section className="space-y-4">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                await adminFetch("/admin/service-areas", {
-                  method: "POST",
-                  body: JSON.stringify({
-                    pincode: newArea.pincode.trim(),
-                    city: newArea.city.trim(),
-                    storeName: newArea.storeName.trim(),
-                    etaMinutes: Number(newArea.etaMinutes),
-                  }),
-                });
-                setNewArea({
-                  pincode: "",
-                  city: "Bengaluru",
-                  storeName: "",
-                  etaMinutes: "10",
-                });
-                notify("Service hub saved");
-                loadOverview();
-              }}
-              className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-5"
-            >
-              <input
-                required
-                maxLength={6}
-                value={newArea.pincode}
-                onChange={(e) =>
-                  setNewArea((a) => ({
-                    ...a,
-                    pincode: e.target.value.replace(/\D/g, ""),
-                  }))
-                }
-                placeholder="Pincode (560076)"
-                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
-              />
-              <input
-                required
-                value={newArea.city}
-                onChange={(e) =>
-                  setNewArea((a) => ({ ...a, city: e.target.value }))
-                }
-                placeholder="City"
-                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
-              />
-              <input
-                required
-                value={newArea.storeName}
-                onChange={(e) =>
-                  setNewArea((a) => ({ ...a, storeName: e.target.value }))
-                }
-                placeholder="Dark Store Name"
-                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
-              />
-              <input
-                required
-                type="number"
-                value={newArea.etaMinutes}
-                onChange={(e) =>
-                  setNewArea((a) => ({ ...a, etaMinutes: e.target.value }))
-                }
-                placeholder="ETA (mins)"
-                className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
-              />
-              <button
-                type="submit"
-                className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
-              >
-                + Save Hub
-              </button>
-            </form>
-
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {data?.serviceAreas.map((area) => (
-                <div
-                  key={area.id}
-                  className="flex items-center justify-between rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-xs"
-                >
-                  <div>
-                    <div className="text-sm font-extrabold text-[#14181F]">
-                      {area.pincode} · {area.city}
-                    </div>
-                    <div className="text-xs text-[#706D83]">
-                      {area.storeName} · {area.etaMinutes} mins ETA
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await adminFetch(`/admin/service-areas/${area.id}`, {
-                        method: "DELETE",
-                      });
-                      notify(`Removed ${area.pincode}`);
-                      loadOverview();
-                    }}
-                    className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-bold text-red-600"
-                  >
-                    Delete
-                  </button>
                 </div>
               ))}
             </div>
