@@ -48,6 +48,7 @@ export default function RiderPanelPage() {
   const applyChatMessages = (messages: CustomRequestMessage[]) => {
     const latest = messages[messages.length - 1];
     if (lastChatMessageIdRef.current && latest && latest.id !== lastChatMessageIdRef.current && latest.senderRole === "customer") {
+      playChime("alert");
       notify("New message from customer");
     }
     if (latest) lastChatMessageIdRef.current = latest.id;
@@ -719,6 +720,11 @@ export default function RiderPanelPage() {
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">GPS sharing</p><p className="mt-1 text-sm font-extrabold">{gpsActive ? "Active" : "Inactive"}</p></div>
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Completed deliveries</p><p className="mt-1 text-sm font-extrabold">{completedCount}</p></div>
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p><p className="mt-1 text-[10px] text-[#706D83]">@ ₹40 per delivery</p></div>
+            </div>
+            <div className="rounded-xl border border-[#E8E5F2] bg-[#F7F6FC] p-3">
+              <p className="text-xs font-extrabold text-[#14181F]">Sound alerts</p>
+              <p className="mt-1 text-[11px] text-[#706D83]">Tap once to test and allow delivery/chat sounds while the Rider app is open.</p>
+              <button type="button" onClick={() => { playChime("order"); notify("Sound alert test played."); }} className="mt-3 rounded-xl border border-[#E8E5F2] bg-white px-4 py-2 text-xs font-extrabold text-[#6554D9]">Test sound</button>
             </div>
             <div className="rounded-xl border border-[#E8E5F2] bg-[#F7F6FC] p-3">
               <p className="text-xs font-extrabold text-[#14181F]">Background notifications</p>
