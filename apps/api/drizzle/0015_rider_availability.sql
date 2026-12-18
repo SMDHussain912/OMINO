@@ -1,0 +1,2 @@
+ALTER TABLE riders
+  ADD COLUMN IF NOT EXISTS is_online boolean NOT NULL DEFAULT true;
