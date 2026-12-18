@@ -13,10 +13,14 @@ pnpm db:seed
 pnpm dev:api
 pnpm dev:web
 pnpm dev:mobile
+pnpm dev:rider
+pnpm dev:merchant
 ```
 
 - API: http://127.0.0.1:4000
 - Web: http://127.0.0.1:3000
+- Rider portal: http://127.0.0.1:3002
+- Merchant portal: http://127.0.0.1:3003
 - Demo pincodes: `560034`, `560038`, `560095`, `560102`
 - Unserviceable example: `110001`
 - OTP is printed in the API logs and returned as `devOtp` in development.
@@ -30,7 +34,7 @@ pnpm dev:mobile
 
 ## Product image storage (Google Drive)
 
-Product photos uploaded from the admin dashboard are stored in a dedicated Google Drive folder. The API keeps the Drive file ID in PostgreSQL and streams image bytes through `/products/:id/image`; Google credentials never reach the browser or mobile app. Existing legacy data-URL images continue to work.
+Product photos uploaded from the admin dashboard and custom-request chat photos/voice notes are stored in a dedicated Google Drive folder. The API keeps the Drive file ID in PostgreSQL and streams image bytes through `/products/:id/image`; Google credentials never reach the browser or mobile app. Existing legacy data-URL images continue to work.
 
 ### Google Cloud / Drive setup
 
@@ -72,10 +76,38 @@ Deploy the customer web, admin web, and rider web as separate applications with 
 Set `ALLOWED_ORIGINS` on the API to a comma-separated allowlist of the exact HTTPS origins used by the customer web, admin web, and rider web deployments. Example (replace these hostnames with the real deployed domains):
 
 ```env
-ALLOWED_ORIGINS=https://shop.example.com,https://admin.example.com,https://rider.example.com
+ALLOWED_ORIGINS=https://shop.example.com,https://admin.example.com,https://rider.example.com,https://merchant.example.com
 ```
 
 In production, the API denies browser CORS access when this allowlist is missing or an origin is not listed. Native mobile requests do not rely on browser CORS. Use HTTPS for all three web apps and the API, keep admin/rider credentials out of client bundles, and use individual accounts rather than sharing login credentials. Configure production OTP delivery before allowing real customer or rider sign-in; development OTP fallbacks are not production authentication.
+
+
+
+### Rider and Merchant background push notifications
+
+Rider and Merchant portals support Web Push notifications when the browser tab is closed. Each signed-in user enables this from the app's **Account** tab. The browser asks for notification permission, registers the app service worker, and saves the push subscription against that rider or merchant account. New merchant orders, rider delivery assignments, and customer messages in rider custom-request chat trigger server-side push delivery.
+
+Configure these variables on the **API service only**. Generate a VAPID key pair once and use the same pair for all portal deployments:
+
+```bash
+node -e "const c=require('node:crypto').createECDH('prime256v1'); c.generateKeys(); console.log('VAPID_PUBLIC_KEY='+c.getPublicKey().toString('base64url')); console.log('VAPID_PRIVATE_KEY='+c.getPrivateKey().toString('base64url'));"
+```
+
+Copy the output into the API hosting environment and set a contact address for the VAPID subject:
+
+```env
+VAPID_PUBLIC_KEY=your-base64url-public-key
+VAPID_PRIVATE_KEY=your-base64url-private-key
+VAPID_SUBJECT=mailto:your-real-support-email@example.com
+```
+
+Keep the private key secret and never expose it to either frontend. After deploying the API and database schema, run `pnpm --filter @omino/api db:push` to create the push-subscription table. Deploy the Rider and Merchant apps over HTTPS, then sign in and enable push notifications in each app. The API's `ALLOWED_ORIGINS` must include both portal HTTPS origins.
+
+Push notifications use the operating system/browser notification presentation and default notification sound; sound and vibration are controlled by the device's notification settings. Custom in-app audio cannot play after a browser has been closed. Android Chrome supports background web push; on iPhone/iPad, users generally need to add the web app to the Home Screen and use a supported iOS version. Delivery still depends on browser/device support, permission, network access, and battery/background restrictions.
+
+### Rider portal GPS behaviour
+
+The Rider portal uses the browser Geolocation API and sends location updates only while an active delivery is in progress and the portal is open. Browsers and mobile operating systems may suspend location updates when the tab is backgrounded or the device is locked; continuous background tracking is not guaranteed by this web portal. Keep the Rider screen open during a delivery. If uninterrupted background tracking is required, a native rider app with the platform's background-location permission and a real-device validation pass is required.
 
 ### WhatsApp OTP delivery
 

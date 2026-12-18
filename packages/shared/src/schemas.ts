@@ -55,6 +55,19 @@ export const updateProfileSchema = z.object({
   name: z.string().trim().min(1).max(60),
 });
 
+export const adminMerchantInputSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  phone: z.string().trim().max(20).optional().default(""),
+  email: emailSchema,
+  password: z.string().min(10).max(128),
+  address: z.string().trim().max(240).optional().default(""),
+});
+
+export const adminMerchantCredentialsSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(10).max(128),
+});
+
 export const adminProductInputSchema = z.object({
   name: z.string().trim().min(2).max(80),
   brand: z.string().trim().min(1).max(60),
@@ -66,7 +79,7 @@ export const adminProductInputSchema = z.object({
   pricePaise: z.number().int().min(100),
   mrpPaise: z.number().int().min(100),
   categoryId: z.string().uuid(),
-  stock: z.number().int().min(0).max(10000).default(24),
+  merchantId: z.string().uuid().optional(),
   isBestseller: z.boolean().optional().default(false),
   isDeal: z.boolean().optional().default(false),
 });
@@ -74,7 +87,6 @@ export const adminProductInputSchema = z.object({
 export const adminProductPatchSchema = z.object({
   pricePaise: z.number().int().min(100).optional(),
   mrpPaise: z.number().int().min(100).optional(),
-  stock: z.number().int().min(0).max(10000).optional(),
   isBestseller: z.boolean().optional(),
   isDeal: z.boolean().optional(),
   imageDataUrl: z.string().max(1_500_000).nullable().optional(),
@@ -162,6 +174,7 @@ export const adminRiderInputSchema = z.object({
 
 export const adminRiderCreateSchema = adminRiderInputSchema.extend({ email: emailSchema, password: z.string().min(10).max(128) });
 export const riderLoginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
+export const merchantLoginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
 
 export const adminAssignRiderSchema = z.object({
   riderId: z.string().uuid().nullable(),
@@ -178,7 +191,6 @@ export const adminBulkProductsSchema = z.object({
         tint: z.string().trim().min(4).max(20).default("#ECFDF3"),
         pricePaise: z.number().int().min(100),
         mrpPaise: z.number().int().min(100),
-        stock: z.number().int().min(0).max(10000).default(20),
         categoryId: z.string().uuid().optional(),
         categoryHint: z.string().trim().optional(),
       }),

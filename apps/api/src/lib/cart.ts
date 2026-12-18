@@ -50,13 +50,6 @@ export async function setCartItem(cartId: string, productId: string, quantity: n
   if (!product) {
     throw Object.assign(new Error("Product not found"), { status: 404 });
   }
-  if (quantity > 0 && !product.inStock) {
-    throw Object.assign(new Error("This item is out of stock"), { status: 409 });
-  }
-  if (quantity > product.stock) {
-    throw Object.assign(new Error("Not enough stock"), { status: 409 });
-  }
-
   const [existing] = await db
     .select()
     .from(cartItems)
@@ -82,18 +75,14 @@ export async function mergeCarts(fromCartId: string, toCartId: string) {
   const source = await db.select().from(cartItems).where(eq(cartItems.cartId, fromCartId));
   for (const item of source) {
     const product = await getProduct(item.productId);
-    if (!product || !product.inStock) continue;
+    if (!product) continue;
 
     const [existing] = await db
       .select()
       .from(cartItems)
       .where(and(eq(cartItems.cartId, toCartId), eq(cartItems.productId, item.productId)))
       .limit(1);
-    const mergedQuantity = Math.min(
-      20,
-      product.stock,
-      (existing?.quantity ?? 0) + item.quantity,
-    );
+    const mergedQuantity = Math.min(20, (existing?.quantity ?? 0) + item.quantity);
     if (mergedQuantity <= 0) continue;
 
     if (existing) {

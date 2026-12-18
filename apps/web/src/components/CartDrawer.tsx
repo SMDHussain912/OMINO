@@ -188,7 +188,7 @@ export function CartDrawer({
     const inCartIds = new Set(items.map((i) => i.product.id));
     const bestsellers = home?.shelves[0]?.products ?? [];
     return bestsellers
-      .filter((p) => p.inStock && !inCartIds.has(p.id))
+      .filter((p) => !inCartIds.has(p.id))
       .slice(0, 6);
   }, [home, items]);
 

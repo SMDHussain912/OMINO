@@ -264,7 +264,6 @@ export default function CartScreen() {
                 <Text style={styles.cardTitle}>Popular right now</Text>
                 <View style={styles.payGrid}>
                   {home!.shelves[0].products
-                    .filter((p) => p.inStock)
                     .slice(0, 4)
                     .map((p) => (
                       <Pressable

@@ -18,10 +18,13 @@ import {
   adminLoginSchema,
   adminOrderStatusSchema,
   adminProductInputSchema,
+  adminMerchantInputSchema,
+  adminMerchantCredentialsSchema,
   adminProductPatchSchema,
   adminRiderInputSchema,
   adminRiderCreateSchema,
   riderLoginSchema,
+  merchantLoginSchema,
   adminServiceAreaInputSchema,
   calculateBill,
   cartItemInputSchema,
@@ -58,11 +61,9 @@ import {
   coupons,
   customRequests,
   customRequestMessages,
-  inventory,
-  inventoryMovements,
-  suppliers,
-  purchaseOrders,
-  purchaseOrderItems,
+  merchants,
+  merchantSessions,
+  merchantOrderFulfillments,
   notifications,
   notificationReads,
   orderItems,
@@ -106,6 +107,8 @@ import {
 } from "./lib/payments";
 import { remainingEta, statusFromAge, trackingFromOrder } from "./lib/status";
 import { downloadDriveImage, uploadDriveImage } from "./lib/google-drive";
+import { getChatMedia, isChatMediaConfigured, uploadChatMedia } from "./lib/chat-media";
+import { getVapidPublicKey, isAllowedPushEndpoint, savePushSubscription, removePushSubscription, sendPushToActor } from "./lib/web-push";
 
 type Variables = {
   user: User | null;
@@ -433,6 +436,15 @@ app.onError((error, c) => {
     return c.json({ error: "Invalid request" }, 400);
   }
   const status = "status" in error && typeof error.status === "number" ? error.status : 500;
+  if (status >= 500) {
+    // Keep the client response generic, but retain the actual failure in the
+    // API host logs so production 500s can be traced to their route and cause.
+    console.error("[api] Unhandled request error", {
+      method: c.req.method,
+      path: c.req.path,
+      error: error instanceof Error ? error.stack ?? error.message : String(error),
+    });
+  }
   const message =
     status >= 500 && process.env.NODE_ENV === "production"
       ? "Internal server error"
@@ -1416,12 +1428,6 @@ app.post("/orders", async (c) => {
   const cart = await readCart(c.get("cartId"));
   if (!cart.items.length) return c.json({ error: "Cart is empty" }, 400);
 
-  for (const item of cart.items) {
-    if (!item.product.inStock || item.quantity > item.product.stock) {
-      return c.json({ error: `${item.product.name} is out of stock` }, 409);
-    }
-  }
-
   let bill = calculateBill(
     cart.bill.itemTotalPaise,
     body.couponCode,
@@ -1518,46 +1524,31 @@ app.post("/orders", async (c) => {
       })
       .returning();
 
+    const merchantRows = await tx.select({
+      productId: products.id,
+      merchantId: products.merchantId,
+    })
+      .from(products)
+      .where(inArray(products.id, lockedCart.items.map((item) => item.product.id)));
+    const merchantIdByProduct = new Map(merchantRows.map((row) => [row.productId, row.merchantId]));
     for (const item of lockedCart.items) {
-      const updatedInventory = await tx
-        .update(inventory)
-        .set({ quantity: sql`${inventory.quantity} - ${item.quantity}` })
-        .where(
-          and(
-            eq(inventory.productId, item.product.id),
-            gte(inventory.quantity, item.quantity),
-          ),
-        )
-        .returning({ quantity: inventory.quantity });
-
-      if (updatedInventory.length) {
-        const quantityAfter = updatedInventory[0].quantity;
-        await tx.insert(inventoryMovements).values({
-          productId: item.product.id,
-          movementType: "sale",
-          quantityDelta: -item.quantity,
-          quantityBefore: quantityAfter + item.quantity,
-          quantityAfter,
-          reason: `Order ${order.id}`,
-          actorLabel: "Checkout",
-        });
-      }
-
-      if (!updatedInventory.length) {
-        throw Object.assign(new Error(`${item.product.name} is out of stock`), {
-          status: 409,
-        });
-      }
-
       await tx.insert(orderItems).values({
         orderId: order.id,
         productId: item.product.id,
+        merchantId: merchantIdByProduct.get(item.product.id) ?? null,
         name: item.product.name,
         unit: item.product.unit,
         emoji: item.product.emoji,
         quantity: item.quantity,
         pricePaise: item.product.pricePaise,
       });
+    }
+
+    const merchantIds = [...new Set(merchantRows.map((row) => row.merchantId))];
+    if (merchantIds.length) {
+      await tx.insert(merchantOrderFulfillments).values(
+        merchantIds.map((merchantId) => ({ orderId: order.id, merchantId })),
+      );
     }
 
     await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
@@ -1571,6 +1562,12 @@ app.post("/orders", async (c) => {
     type: "order",
     orderId,
   });
+  const merchantRecipients = await db.select({ merchantId: merchantOrderFulfillments.merchantId })
+    .from(merchantOrderFulfillments)
+    .where(eq(merchantOrderFulfillments.orderId, orderId));
+  await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
+    sendPushToActor("merchant", merchantId, { title: "New OMINO order", body: "A new customer order is waiting in your store.", url: "/", tag: "omino-new-order" })
+  ));
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -1670,43 +1667,6 @@ app.post("/orders/:id/cancel", async (c) => {
     if (!cancelled.length) {
       throw Object.assign(new Error("Order is already cancelled"), {
         status: 409,
-      });
-    }
-
-    const items = await tx
-      .select()
-      .from(orderItems)
-      .where(eq(orderItems.orderId, row.id));
-    for (const item of items) {
-      const [updatedInventory] = await tx
-
-        .update(inventory)
-
-        .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
-
-        .where(eq(inventory.productId, item.productId))
-
-        .returning({ quantity: inventory.quantity });
-
-      const quantityAfter = updatedInventory?.quantity ?? item.quantity;
-
-      const quantityBefore = quantityAfter - item.quantity;
-
-      if (!updatedInventory) {
-
-        await tx.insert(inventory)
-
-          .values({ productId: item.productId, quantity: item.quantity });
-
-      }
-      await tx.insert(inventoryMovements).values({
-        productId: item.productId,
-        movementType: "return",
-        quantityDelta: item.quantity,
-        quantityBefore,
-        quantityAfter,
-        reason: `Cancelled order ${row.id}`,
-        actorLabel: "Customer cancellation",
       });
     }
 
@@ -1926,457 +1886,6 @@ app.get("/admin/auth/me", async (c) => {
   return c.json({ admin });
 });
 
-app.get("/admin/inventory/movements", async (c) => {
-  await requireAdmin(c);
-  const fromValue = c.req.query("from");
-  const toValue = c.req.query("to");
-  const type = c.req.query("type") ?? "all";
-  const search = c.req.query("search")?.trim();
-  const allowedTypes = new Set(["all", "restock", "adjustment", "sale", "return"]);
-  if (!allowedTypes.has(type)) return c.json({ error: "Invalid movement type" }, 400);
-
-  const conditions = [];
-  if (fromValue) {
-    const from = new Date(`${fromValue}T00:00:00.000Z`);
-    if (Number.isNaN(from.getTime())) return c.json({ error: "Invalid from date" }, 400);
-    conditions.push(gte(inventoryMovements.createdAt, from));
-  }
-  if (toValue) {
-    const to = new Date(`${toValue}T23:59:59.999Z`);
-    if (Number.isNaN(to.getTime())) return c.json({ error: "Invalid to date" }, 400);
-    conditions.push(lte(inventoryMovements.createdAt, to));
-  }
-  if (type !== "all") conditions.push(eq(inventoryMovements.movementType, type));
-  if (search) {
-    const pattern = `%${search}%`;
-    conditions.push(or(
-      ilike(products.name, pattern),
-      ilike(inventoryMovements.reason, pattern),
-      ilike(inventoryMovements.actorLabel, pattern),
-    )!);
-  }
-
-  const where = conditions.length ? and(...conditions) : undefined;
-  const parsedLimit = Number(c.req.query("limit") ?? 100);
-  const parsedOffset = Number(c.req.query("offset") ?? 0);
-  const limit = Number.isFinite(parsedLimit) ? Math.min(500, Math.max(1, Math.floor(parsedLimit))) : 100;
-  const offset = Number.isFinite(parsedOffset) ? Math.max(0, Math.floor(parsedOffset)) : 0;
-
-  const [rows, countRows] = await Promise.all([
-    db.select({
-      id: inventoryMovements.id,
-      productId: inventoryMovements.productId,
-      productName: products.name,
-      movementType: inventoryMovements.movementType,
-      quantityDelta: inventoryMovements.quantityDelta,
-      quantityBefore: inventoryMovements.quantityBefore,
-      quantityAfter: inventoryMovements.quantityAfter,
-      reason: inventoryMovements.reason,
-      actorLabel: inventoryMovements.actorLabel,
-      createdAt: inventoryMovements.createdAt,
-    }).from(inventoryMovements)
-      .innerJoin(products, eq(inventoryMovements.productId, products.id))
-      .where(where)
-      .orderBy(desc(inventoryMovements.createdAt))
-      .limit(limit)
-      .offset(offset),
-    db.select({ total: sql<number>`count(*)::int` })
-      .from(inventoryMovements)
-      .innerJoin(products, eq(inventoryMovements.productId, products.id))
-      .where(where),
-  ]);
-
-  return c.json({
-    movements: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
-    total: countRows[0]?.total ?? 0,
-    limit,
-    offset,
-  });
-});
-
-app.get("/admin/inventory/analytics", async (c) => {
-  await requireAdmin(c);
-  const fromValue = c.req.query("from");
-  const toValue = c.req.query("to");
-  const conditions = [];
-  if (fromValue) {
-    const from = new Date(`${fromValue}T00:00:00.000Z`);
-    if (Number.isNaN(from.getTime())) return c.json({ error: "Invalid from date" }, 400);
-    conditions.push(gte(inventoryMovements.createdAt, from));
-  }
-  if (toValue) {
-    const to = new Date(`${toValue}T23:59:59.999Z`);
-    if (Number.isNaN(to.getTime())) return c.json({ error: "Invalid to date" }, 400);
-    conditions.push(lte(inventoryMovements.createdAt, to));
-  }
-  const where = conditions.length ? and(...conditions) : undefined;
-
-  const [totalsRows, dailyRows, sellingRows, restockRows] = await Promise.all([
-    db.select({
-      movementCount: sql<number>`count(*)::int`,
-      sold: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'sale' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
-      restocked: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'restock' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
-      returned: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'return' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
-      adjustmentCount: sql<number>`count(*) filter (where ${inventoryMovements.movementType} = 'adjustment')::int`,
-      adjustmentUnits: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'adjustment' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
-    }).from(inventoryMovements).where(where),
-    db.select({
-      date: sql<string>`to_char(date_trunc('day', ${inventoryMovements.createdAt}), 'YYYY-MM-DD')`,
-      sold: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'sale' then abs(${inventoryMovements.quantityDelta}) else 0 end), 0)::int`,
-      restocked: sql<number>`coalesce(sum(case when ${inventoryMovements.movementType} = 'restock' then greatest(${inventoryMovements.quantityDelta}, 0) else 0 end), 0)::int`,
-    }).from(inventoryMovements).where(where)
-      .groupBy(sql`date_trunc('day', ${inventoryMovements.createdAt})`)
-      .orderBy(desc(sql`date_trunc('day', ${inventoryMovements.createdAt})`))
-      .limit(30),
-    db.select({
-      name: products.name,
-      quantity: sql<number>`sum(abs(${inventoryMovements.quantityDelta}))::int`,
-    }).from(inventoryMovements)
-      .innerJoin(products, eq(inventoryMovements.productId, products.id))
-      .where(where ? and(where, eq(inventoryMovements.movementType, "sale")) : eq(inventoryMovements.movementType, "sale"))
-      .groupBy(products.id, products.name)
-      .orderBy(sql`sum(abs(${inventoryMovements.quantityDelta})) desc`)
-      .limit(5),
-    db.select({
-      name: products.name,
-      quantity: sql<number>`sum(greatest(${inventoryMovements.quantityDelta}, 0))::int`,
-    }).from(inventoryMovements)
-      .innerJoin(products, eq(inventoryMovements.productId, products.id))
-      .where(where ? and(where, eq(inventoryMovements.movementType, "restock")) : eq(inventoryMovements.movementType, "restock"))
-      .groupBy(products.id, products.name)
-      .orderBy(sql`sum(greatest(${inventoryMovements.quantityDelta}, 0)) desc`)
-      .limit(5),
-  ]);
-
-  return c.json({
-    ...totalsRows[0],
-    daily: dailyRows,
-    topSelling: sellingRows,
-    topRestocked: restockRows,
-  });
-});
-
-app.get("/admin/procurement", async (c) => {
-  await requireAdmin(c);
-  const [supplierRows, orderRows, itemRows] = await Promise.all([
-    db.select().from(suppliers).orderBy(desc(suppliers.createdAt)),
-    db.select({
-      id: purchaseOrders.id,
-      supplierId: purchaseOrders.supplierId,
-      supplierName: suppliers.name,
-      status: purchaseOrders.status,
-      reference: purchaseOrders.reference,
-      notes: purchaseOrders.notes,
-      totalCostPaise: purchaseOrders.totalCostPaise,
-      createdAt: purchaseOrders.createdAt,
-      updatedAt: purchaseOrders.updatedAt,
-      receivedAt: purchaseOrders.receivedAt,
-    }).from(purchaseOrders)
-      .innerJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
-      .orderBy(desc(purchaseOrders.createdAt)),
-    db.select({
-      id: purchaseOrderItems.id,
-      purchaseOrderId: purchaseOrderItems.purchaseOrderId,
-      productId: purchaseOrderItems.productId,
-      productName: products.name,
-      unit: products.unit,
-      quantityOrdered: purchaseOrderItems.quantityOrdered,
-      quantityReceived: purchaseOrderItems.quantityReceived,
-      unitCostPaise: purchaseOrderItems.unitCostPaise,
-    }).from(purchaseOrderItems)
-      .innerJoin(products, eq(purchaseOrderItems.productId, products.id)),
-  ]);
-  const itemsByOrder = new Map<string, typeof itemRows>();
-  for (const item of itemRows) {
-    const existing = itemsByOrder.get(item.purchaseOrderId) ?? [];
-    existing.push(item);
-    itemsByOrder.set(item.purchaseOrderId, existing);
-  }
-  return c.json({
-    suppliers: supplierRows,
-    purchaseOrders: orderRows.map((order) => ({
-      ...order,
-      createdAt: order.createdAt.toISOString(),
-      updatedAt: order.updatedAt.toISOString(),
-      receivedAt: order.receivedAt?.toISOString() ?? null,
-      items: itemsByOrder.get(order.id) ?? [],
-    })),
-  });
-});
-
-app.post("/admin/suppliers", async (c) => {
-  await requireAdmin(c);
-  const body = await c.req.json<{
-    name?: string; contactName?: string; phone?: string; email?: string;
-    address?: string; notes?: string;
-  }>();
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  if (!name || name.length > 160) return c.json({ error: "Supplier name is required (max 160 characters)" }, 400);
-  const [supplier] = await db.insert(suppliers).values({
-    name,
-    contactName: typeof body.contactName === "string" ? body.contactName.trim().slice(0, 160) : "",
-    phone: typeof body.phone === "string" ? body.phone.trim().slice(0, 40) : "",
-    email: typeof body.email === "string" ? body.email.trim().slice(0, 160) : "",
-    address: typeof body.address === "string" ? body.address.trim().slice(0, 500) : "",
-    notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : "",
-  }).returning();
-  return c.json({ supplier }, 201);
-});
-
-app.patch("/admin/suppliers/:id", async (c) => {
-  await requireAdmin(c);
-  const body = await c.req.json<{
-    name?: string; contactName?: string; phone?: string; email?: string;
-    address?: string; notes?: string; isActive?: boolean;
-  }>();
-  const values: Partial<typeof suppliers.$inferInsert> = {};
-  if (body.name !== undefined) {
-    if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 160) {
-      return c.json({ error: "Supplier name is required (max 160 characters)" }, 400);
-    }
-    values.name = body.name.trim();
-  }
-  const fields = [
-    ["contactName", 160], ["phone", 40], ["email", 160],
-    ["address", 500], ["notes", 1000],
-  ] as const;
-  for (const [field, maxLength] of fields) {
-    const value = body[field];
-    if (value !== undefined) {
-      if (typeof value !== "string") return c.json({ error: `Supplier ${field} must be text` }, 400);
-      values[field] = value.trim().slice(0, maxLength);
-    }
-  }
-  if (body.isActive !== undefined) {
-    if (typeof body.isActive !== "boolean") return c.json({ error: "isActive must be a boolean" }, 400);
-    values.isActive = body.isActive;
-  }
-  if (Object.keys(values).length === 0) return c.json({ error: "Provide at least one supplier field to update" }, 400);
-  const [supplier] = await db.update(suppliers).set(values)
-    .where(eq(suppliers.id, c.req.param("id"))).returning();
-  if (!supplier) return c.json({ error: "Supplier not found" }, 404);
-  return c.json({ supplier });
-});
-
-app.post("/admin/purchase-orders", async (c) => {
-  await requireAdmin(c);
-  const body = await c.req.json<{
-    supplierId?: string; reference?: string; notes?: string;
-    items?: { productId?: string; quantity?: number; unitCostPaise?: number }[];
-  }>();
-  if (typeof body.supplierId !== "string" || !Array.isArray(body.items) ||
-      body.items.length < 1 || body.items.length > 200) {
-    return c.json({ error: "Choose a supplier and add 1–200 product lines" }, 400);
-  }
-  const lines = body.items.map((item) => ({
-    productId: item.productId,
-    quantity: item.quantity,
-    unitCostPaise: item.unitCostPaise,
-  }));
-  if (lines.some((item) =>
-    typeof item.productId !== "string" ||
-    !Number.isSafeInteger(item.quantity) || (item.quantity ?? 0) <= 0 ||
-    !Number.isSafeInteger(item.unitCostPaise) || (item.unitCostPaise ?? -1) < 0
-  )) return c.json({ error: "Each line needs a product, positive whole quantity and non-negative unit cost" }, 400);
-  if (new Set(lines.map((item) => item.productId)).size !== lines.length) {
-    return c.json({ error: "A product can only appear once in a purchase order" }, 400);
-  }
-  const totalCostPaise = lines.reduce((sum, item) => sum + (item.quantity! * item.unitCostPaise!), 0);
-  if (!Number.isSafeInteger(totalCostPaise)) return c.json({ error: "Purchase order total is too large" }, 400);
-
-  const created = await db.transaction(async (tx) => {
-    const [supplier] = await tx.select({ id: suppliers.id }).from(suppliers)
-      .where(and(eq(suppliers.id, body.supplierId!), eq(suppliers.isActive, true))).limit(1);
-    if (!supplier) throw Object.assign(new Error("Supplier not found or inactive"), { status: 404 });
-    const productIds = lines.map((item) => item.productId!);
-    const foundProducts = await tx.select({ id: products.id }).from(products)
-      .where(sql`${products.id} in (${sql.join(productIds.map((value) => sql`${value}::uuid`), sql`, `)})`);
-    if (foundProducts.length !== productIds.length) {
-      throw Object.assign(new Error("One or more products were not found"), { status: 400 });
-    }
-    const [purchaseOrder] = await tx.insert(purchaseOrders).values({
-      supplierId: supplier.id,
-      reference: typeof body.reference === "string" ? body.reference.trim().slice(0, 120) : "",
-      notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : "",
-      totalCostPaise,
-      status: "ordered",
-    }).returning();
-    const createdItems = await tx.insert(purchaseOrderItems).values(lines.map((item) => ({
-      purchaseOrderId: purchaseOrder.id,
-      productId: item.productId!,
-      quantityOrdered: item.quantity!,
-      unitCostPaise: item.unitCostPaise!,
-    }))).returning();
-    return { purchaseOrder, items: createdItems };
-  });
-  return c.json(created, 201);
-});
-
-app.post("/admin/purchase-orders/:id/receive", async (c) => {
-  await requireAdmin(c);
-  const body = await c.req.json<{ items?: { itemId?: string; quantity?: number }[] }>();
-  if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 200 ||
-      body.items.some((item) => typeof item.itemId !== "string" ||
-        !Number.isSafeInteger(item.quantity) || (item.quantity ?? 0) <= 0) ||
-      new Set(body.items.map((item) => item.itemId)).size !== body.items.length) {
-    return c.json({ error: "Provide unique purchase-order lines with positive whole received quantities" }, 400);
-  }
-
-  const result = await db.transaction(async (tx) => {
-    const [purchaseOrder] = await tx.select().from(purchaseOrders)
-      .where(eq(purchaseOrders.id, c.req.param("id"))).for("update").limit(1);
-    if (!purchaseOrder) throw Object.assign(new Error("Purchase order not found"), { status: 404 });
-    if (purchaseOrder.status === "received" || purchaseOrder.status === "cancelled") {
-      throw Object.assign(new Error("This purchase order can no longer receive stock"), { status: 409 });
-    }
-
-    const receivedLines: { itemId: string; quantity: number; productName: string }[] = [];
-    for (const input of body.items!) {
-      const [line] = await tx.select({
-        id: purchaseOrderItems.id,
-        productId: purchaseOrderItems.productId,
-        quantityOrdered: purchaseOrderItems.quantityOrdered,
-        quantityReceived: purchaseOrderItems.quantityReceived,
-        productName: products.name,
-      }).from(purchaseOrderItems)
-        .innerJoin(products, eq(purchaseOrderItems.productId, products.id))
-        .where(and(
-          eq(purchaseOrderItems.id, input.itemId!),
-          eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id),
-        )).for("update").limit(1);
-      if (!line) throw Object.assign(new Error("Purchase-order item not found"), { status: 404 });
-      const quantity = input.quantity!;
-      if (line.quantityReceived + quantity > line.quantityOrdered) {
-        throw Object.assign(new Error(`Cannot receive more than ordered for ${line.productName}`), { status: 400 });
-      }
-      const [stockRow] = await tx.select({ quantity: inventory.quantity })
-        .from(inventory).where(eq(inventory.productId, line.productId)).for("update").limit(1);
-      if (!stockRow) throw Object.assign(new Error(`Inventory row missing for ${line.productName}`), { status: 409 });
-      const before = stockRow.quantity;
-      const after = before + quantity;
-      await tx.update(inventory).set({ quantity: after }).where(eq(inventory.productId, line.productId));
-      await tx.update(purchaseOrderItems).set({
-        quantityReceived: line.quantityReceived + quantity,
-      }).where(eq(purchaseOrderItems.id, line.id));
-      await tx.insert(inventoryMovements).values({
-        productId: line.productId,
-        movementType: "restock",
-        quantityDelta: quantity,
-        quantityBefore: before,
-        quantityAfter: after,
-        reason: `Purchase order ${purchaseOrder.id} received`,
-        actorLabel: "Admin · Purchase receiving",
-      });
-      receivedLines.push({ itemId: line.id, quantity, productName: line.productName });
-    }
-
-    const allLines = await tx.select({
-      quantityOrdered: purchaseOrderItems.quantityOrdered,
-      quantityReceived: purchaseOrderItems.quantityReceived,
-    }).from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id));
-    const fullyReceived = allLines.every((line) => line.quantityReceived >= line.quantityOrdered);
-    const hasReceived = allLines.some((line) => line.quantityReceived > 0);
-    const [updated] = await tx.update(purchaseOrders).set({
-      status: fullyReceived ? "received" : hasReceived ? "partially_received" : "ordered",
-      updatedAt: new Date(),
-      ...(fullyReceived ? { receivedAt: new Date() } : {}),
-    }).where(eq(purchaseOrders.id, purchaseOrder.id)).returning();
-    return { purchaseOrder: updated, receivedLines };
-  });
-  return c.json(result);
-});
-
-app.post("/admin/purchase-orders/:id/cancel", async (c) => {
-  await requireAdmin(c);
-  const result = await db.transaction(async (tx) => {
-    const [purchaseOrder] = await tx.select().from(purchaseOrders)
-      .where(eq(purchaseOrders.id, c.req.param("id"))).for("update").limit(1);
-    if (!purchaseOrder) throw Object.assign(new Error("Purchase order not found"), { status: 404 });
-    if (purchaseOrder.status === "received" || purchaseOrder.status === "cancelled") {
-      throw Object.assign(new Error("Only open or partially received purchase orders can be cancelled"), { status: 409 });
-    }
-    const lines = await tx.select({
-      quantityOrdered: purchaseOrderItems.quantityOrdered,
-      quantityReceived: purchaseOrderItems.quantityReceived,
-    }).from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrder.id));
-    if (!lines.length) throw Object.assign(new Error("Purchase order has no items"), { status: 409 });
-    const outstandingUnits = lines.reduce(
-      (sum, line) => sum + line.quantityOrdered - line.quantityReceived, 0,
-    );
-    const [updated] = await tx.update(purchaseOrders).set({
-      status: "cancelled",
-      updatedAt: new Date(),
-    }).where(eq(purchaseOrders.id, purchaseOrder.id)).returning();
-    return { purchaseOrder: updated, outstandingUnits, receivedUnits: lines.reduce((sum, line) => sum + line.quantityReceived, 0) };
-  });
-  return c.json(result);
-});
-
-app.get("/admin/inventory/forecast", async (c) => {
-  await requireAdmin(c);
-  const lookbackDays = 30;
-  const targetCoverDays = 14;
-  const since = new Date(Date.now() - lookbackDays * 24 * 60 * 60_000);
-
-  const rows = await db.select({
-    productId: products.id,
-    name: products.name,
-    stock: sql<number>`coalesce(${inventory.quantity}, 0)::int`,
-    soldUnits: sql<number>`coalesce(sum(abs(${inventoryMovements.quantityDelta})), 0)::int`,
-  }).from(products)
-    .leftJoin(inventory, eq(inventory.productId, products.id))
-    .leftJoin(inventoryMovements, and(
-      eq(inventoryMovements.productId, products.id),
-      eq(inventoryMovements.movementType, "sale"),
-      gte(inventoryMovements.createdAt, since),
-    ))
-    .groupBy(products.id, products.name, inventory.quantity)
-    .orderBy(desc(sql`coalesce(sum(abs(${inventoryMovements.quantityDelta})), 0)`));
-
-  const forecast = rows.map((row) => {
-    const averageDailySales = row.soldUnits / lookbackDays;
-    const daysRemaining = averageDailySales > 0
-      ? Math.floor(row.stock / averageDailySales)
-      : null;
-    const recommendedReorder = Math.max(
-      0,
-      Math.ceil(averageDailySales * targetCoverDays) - row.stock,
-    );
-    const status = row.stock <= 0
-      ? "out_of_stock"
-      : daysRemaining !== null && daysRemaining <= 3
-        ? "critical"
-        : daysRemaining !== null && daysRemaining <= 7
-          ? "reorder"
-          : recommendedReorder > 0
-            ? "plan"
-            : "healthy";
-    return {
-      productId: row.productId,
-      name: row.name,
-      stock: row.stock,
-      soldLast30Days: row.soldUnits,
-      averageDailySales: Number(averageDailySales.toFixed(2)),
-      daysRemaining,
-      recommendedReorder,
-      status,
-    };
-  });
-
-  return c.json({
-    lookbackDays,
-    targetCoverDays,
-    generatedAt: new Date().toISOString(),
-    products: forecast,
-    summary: {
-      outOfStock: forecast.filter((item) => item.status === "out_of_stock").length,
-      critical: forecast.filter((item) => item.status === "critical").length,
-      reorder: forecast.filter((item) => item.status === "reorder").length,
-      recommendedUnits: forecast.reduce((sum, item) => sum + item.recommendedReorder, 0),
-    },
-  });
-});
-
 app.get("/admin/orders", async (c) => {
   await requireAdmin(c);
   const requestedLimit = Number(c.req.query("limit") ?? 25);
@@ -2413,7 +1922,7 @@ app.get("/admin/orders", async (c) => {
 
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
-  const [allProducts, orderRows, orderStatsRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows, movementRows] =
+  const [allProducts, orderRows, orderStatsRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows] =
     await Promise.all([
       listProducts(),
       db.select().from(orders)
@@ -2429,22 +1938,17 @@ app.get("/admin/overview", async (c) => {
       db.select().from(serviceAreas).orderBy(serviceAreas.pincode),
       db.select().from(coupons).orderBy(desc(coupons.createdAt)),
       db.select().from(supportClaims).orderBy(desc(supportClaims.createdAt)),
-      db.select().from(riders).orderBy(desc(riders.createdAt)),
       db.select({
-        id: inventoryMovements.id,
-        productId: inventoryMovements.productId,
-        productName: products.name,
-        movementType: inventoryMovements.movementType,
-        quantityDelta: inventoryMovements.quantityDelta,
-        quantityBefore: inventoryMovements.quantityBefore,
-        quantityAfter: inventoryMovements.quantityAfter,
-        reason: inventoryMovements.reason,
-        actorLabel: inventoryMovements.actorLabel,
-        createdAt: inventoryMovements.createdAt,
-      }).from(inventoryMovements)
-        .innerJoin(products, eq(inventoryMovements.productId, products.id))
-        .orderBy(desc(inventoryMovements.createdAt))
-        .limit(100),
+        id: riders.id,
+        name: riders.name,
+        phone: riders.phone,
+        vehicle: riders.vehicle,
+        pincode: riders.pincode,
+        rating: riders.rating,
+        isActive: riders.isActive,
+        isOnline: riders.isOnline,
+        createdAt: riders.createdAt,
+      }).from(riders).orderBy(desc(riders.createdAt)),
     ]);
 
   // Serialize independent orders concurrently and reuse the rows already
@@ -2463,7 +1967,6 @@ app.get("/admin/overview", async (c) => {
   const orderStats = orderStatsRows[0];
   const revenuePaise = Number(orderStats?.revenuePaise ?? 0);
   const activeOrders = orderStats?.activeOrders ?? 0;
-  const outOfStockCount = allProducts.filter((p) => !p.inStock).length;
 
   return c.json({
     stats: {
@@ -2471,14 +1974,14 @@ app.get("/admin/overview", async (c) => {
       totalOrders: orderStats?.totalOrders ?? 0,
       activeOrders,
       totalProducts: allProducts.length,
-      outOfStockCount,
       serviceAreasCount: areaRows.length,
     },
     products: allProducts,
-    inventoryMovements: movementRows.map((movement) => ({
-      ...movement,
-      createdAt: movement.createdAt.toISOString(),
-    })),
+    merchants: (await db.select({
+      id: merchants.id, name: merchants.name, phone: merchants.phone,
+      email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+      createdAt: merchants.createdAt,
+    }).from(merchants).orderBy(merchants.name)).map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
     orders: serializedOrders,
     categories: cats,
     banners: bannerRows,
@@ -2492,6 +1995,7 @@ app.get("/admin/overview", async (c) => {
       pincode: r.pincode,
       rating: r.rating,
       isActive: r.isActive,
+      isOnline: r.isOnline,
       createdAt: r.createdAt.toISOString(),
     })),
     claims: claimRows.map((cl) => ({
@@ -2539,9 +2043,65 @@ app.post("/admin/categories", async (c) => {
   return c.json({ category: created });
 });
 
+app.get("/admin/merchants", async (c) => {
+  await requireAdmin(c);
+  const rows = await db.select({
+    id: merchants.id, name: merchants.name, phone: merchants.phone,
+    email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+    createdAt: merchants.createdAt,
+  }).from(merchants).orderBy(desc(merchants.createdAt));
+  return c.json({ merchants: rows.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })) });
+});
+
+app.post("/admin/merchants", async (c) => {
+  await requireAdmin(c);
+  const body = adminMerchantInputSchema.parse(await c.req.json());
+  const [existingEmail] = await db.select({ id: merchants.id }).from(merchants)
+    .where(eq(merchants.email, body.email)).limit(1);
+  if (existingEmail) return c.json({ error: "A merchant already uses this email" }, 409);
+  const { password, ...merchantData } = body;
+  const [created] = await db.insert(merchants).values({
+    ...merchantData,
+    passwordHash: hashPassword(password),
+  }).returning({
+    id: merchants.id, name: merchants.name, phone: merchants.phone,
+    email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+    createdAt: merchants.createdAt,
+  });
+  return c.json({ merchant: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
+});
+
+app.patch("/admin/merchants/:id/credentials", async (c) => {
+  await requireAdmin(c);
+  const merchantId = c.req.param("id");
+  const body = adminMerchantCredentialsSchema.parse(await c.req.json());
+  const [merchant] = await db.select({ id: merchants.id })
+    .from(merchants).where(eq(merchants.id, merchantId)).limit(1);
+  if (!merchant) return c.json({ error: "Merchant not found" }, 404);
+  const [existingEmail] = await db.select({ id: merchants.id }).from(merchants)
+    .where(and(eq(merchants.email, body.email), sql`${merchants.id} <> ${merchantId}`)).limit(1);
+  if (existingEmail) return c.json({ error: "A merchant already uses this email" }, 409);
+  const [updated] = await db.update(merchants)
+    .set({ email: body.email, passwordHash: hashPassword(body.password) })
+    .where(eq(merchants.id, merchantId))
+    .returning({
+      id: merchants.id, name: merchants.name, phone: merchants.phone,
+      email: merchants.email, address: merchants.address, isActive: merchants.isActive,
+      createdAt: merchants.createdAt,
+    });
+  await db.delete(merchantSessions).where(eq(merchantSessions.merchantId, merchantId));
+  return c.json({ merchant: { ...updated, createdAt: updated.createdAt.toISOString() } });
+});
+
 app.post("/admin/products", async (c) => {
   await requireAdmin(c);
   const body = adminProductInputSchema.parse(await c.req.json());
+  const merchantConditions = body.merchantId
+    ? and(eq(merchants.id, body.merchantId), eq(merchants.isActive, true))
+    : eq(merchants.isActive, true);
+  const [merchant] = await db.select({ id: merchants.id }).from(merchants)
+    .where(merchantConditions).orderBy(merchants.createdAt).limit(1);
+  if (!merchant) return c.json({ error: "Active merchant not found" }, 404);
   const slug = `${body.brand}-${body.name}-${body.unit}-${Date.now().toString(36)}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -2568,11 +2128,11 @@ app.post("/admin/products", async (c) => {
         pricePaise: body.pricePaise,
         mrpPaise: body.mrpPaise,
         categoryId: body.categoryId,
+        merchantId: merchant.id,
         isBestseller: body.isBestseller,
         isDeal: body.isDeal,
       })
       .returning();
-    await tx.insert(inventory).values({ productId: product.id, quantity: body.stock });
     return product;
   });
 
@@ -2590,6 +2150,9 @@ app.post("/admin/products/bulk", async (c) => {
   if (!fallbackCategoryId) {
     return c.json({ error: "No categories found to attach products" }, 400);
   }
+  const [defaultMerchant] = await db.select({ id: merchants.id }).from(merchants)
+    .where(eq(merchants.isActive, true)).orderBy(merchants.createdAt).limit(1);
+  if (!defaultMerchant) return c.json({ error: "Add an active merchant before importing products" }, 400);
 
   let createdCount = 0;
   await db.transaction(async (tx) => {
@@ -2621,15 +2184,12 @@ app.post("/admin/products/bulk", async (c) => {
           pricePaise: item.pricePaise,
           mrpPaise: Math.max(item.mrpPaise, item.pricePaise),
           categoryId,
+          merchantId: defaultMerchant.id,
           isBestseller: false,
           isDeal: item.mrpPaise > item.pricePaise,
         })
         .returning({ id: products.id });
 
-      await tx.insert(inventory).values({
-        productId: created.id,
-        quantity: item.stock,
-      });
       createdCount += 1;
     }
   });
@@ -2638,7 +2198,7 @@ app.post("/admin/products/bulk", async (c) => {
 });
 
 app.patch("/admin/products/:id", async (c) => {
-  const admin = await requireAdmin(c);
+  await requireAdmin(c);
   const productId = c.req.param("id");
   const body = adminProductPatchSchema.parse(await c.req.json());
   const existing = await getProduct(productId);
@@ -2671,33 +2231,7 @@ app.patch("/admin/products/:id", async (c) => {
       .where(eq(products.id, productId));
   }
 
-  const stock = body.stock;
-  if (stock !== undefined) {
-    await db.transaction(async (tx) => {
-      // Serialize absolute stock adjustments with checkout decrements.
-      await tx.execute(sql`SELECT product_id FROM inventory WHERE product_id = ${productId} FOR UPDATE`);
-      const [current] = await tx.select().from(inventory)
-        .where(eq(inventory.productId, productId)).limit(1);
-      const previousQuantity = current?.quantity ?? 0;
-      await tx.insert(inventory)
-        .values({ productId, quantity: stock })
-        .onConflictDoUpdate({
-          target: inventory.productId,
-          set: { quantity: stock },
-        });
-      if (previousQuantity !== stock) {
-        await tx.insert(inventoryMovements).values({
-          productId,
-          movementType: stock > previousQuantity ? "restock" : "adjustment",
-          quantityDelta: stock - previousQuantity,
-          quantityBefore: previousQuantity,
-          quantityAfter: stock,
-          reason: stock > previousQuantity ? "Admin stock increase" : "Admin stock adjustment",
-          actorLabel: admin?.name ?? "Admin",
-        });
-      }
-    });
-  }
+
 
   return c.json({ product: await getProduct(productId) });
 });
@@ -2712,12 +2246,11 @@ app.delete("/admin/products/:id", async (c) => {
     .limit(1);
   if (used) {
     return c.json(
-      { error: "Cannot delete product with existing orders; set stock to 0 instead." },
+      { error: "Cannot delete a product that already appears in an order." },
       409,
     );
   }
   await db.delete(cartItems).where(eq(cartItems.productId, productId));
-  await db.delete(inventory).where(eq(inventory.productId, productId));
   await db.delete(products).where(eq(products.id, productId));
   return c.json({ ok: true });
 });
@@ -2791,40 +2324,6 @@ app.patch("/admin/orders/:id/status", async (c) => {
         if (!credited.length) {
           throw Object.assign(new Error("Payment return was already processed or is no longer eligible"), { status: 409 });
         }
-      }
-
-      const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
-      for (const item of items) {
-        const [updatedInventory] = await tx
-
-          .update(inventory)
-
-          .set({ quantity: sql`${inventory.quantity} + ${item.quantity}` })
-
-          .where(eq(inventory.productId, item.productId))
-
-          .returning({ quantity: inventory.quantity });
-
-        const quantityAfter = updatedInventory?.quantity ?? item.quantity;
-
-        const quantityBefore = quantityAfter - item.quantity;
-
-        if (!updatedInventory) {
-
-          await tx.insert(inventory)
-
-            .values({ productId: item.productId, quantity: item.quantity });
-
-        }
-        await tx.insert(inventoryMovements).values({
-          productId: item.productId,
-          movementType: "return",
-          quantityDelta: item.quantity,
-          quantityBefore,
-          quantityAfter,
-          reason: `Cancelled order ${row.id}`,
-          actorLabel: "Admin cancellation",
-        });
       }
 
       if (row.paymentMethod !== "cod") {
@@ -2929,6 +2428,154 @@ app.delete("/admin/service-areas/:id", async (c) => {
 // Delivery Boy / Rider Panel API
 // ---------------------------------------------------------------------------
 
+async function requireMerchant(c: { req: { header: (name: string) => string | undefined } }) {
+  const auth = c.req.header("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) throw Object.assign(new Error("Merchant login required"), { status: 401 });
+  const [session] = await db
+    .select({
+      id: merchants.id, name: merchants.name, email: merchants.email,
+      phone: merchants.phone, address: merchants.address,
+      isActive: merchants.isActive, expiresAt: merchantSessions.expiresAt,
+    })
+    .from(merchantSessions)
+    .innerJoin(merchants, eq(merchantSessions.merchantId, merchants.id))
+    .where(eq(merchantSessions.tokenHash, hashValue(token)))
+    .limit(1);
+  if (!session || !session.isActive || session.expiresAt.getTime() <= Date.now()) {
+    throw Object.assign(new Error("Merchant session expired. Please log in again."), { status: 401 });
+  }
+  return session;
+}
+
+app.post("/merchant/auth/login", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`merchant-login:${ip}`, 10, 60_000);
+  const body = merchantLoginSchema.parse(await c.req.json().catch(() => ({})));
+  const [merchant] = await db.select().from(merchants).where(eq(merchants.email, body.email)).limit(1);
+  if (!merchant || !merchant.isActive || !merchant.passwordHash ||
+      !(await verifyPassword(body.password, merchant.passwordHash))) {
+    return c.json({ error: "Invalid email or password" }, 401);
+  }
+  const token = randomToken();
+  await db.insert(merchantSessions).values({
+    merchantId: merchant.id,
+    tokenHash: hashValue(token),
+    expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000),
+  });
+  return c.json({
+    token,
+    merchant: {
+      id: merchant.id, name: merchant.name, email: merchant.email,
+      phone: merchant.phone, address: merchant.address,
+    },
+  });
+});
+
+app.post("/merchant/auth/logout", async (c) => {
+  const auth = c.req.header("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (token) await db.delete(merchantSessions).where(eq(merchantSessions.tokenHash, hashValue(token)));
+  return c.json({ ok: true });
+});
+
+app.get("/merchant/orders", async (c) => {
+  const merchant = await requireMerchant(c);
+  const rows = await db.select({
+    id: merchantOrderFulfillments.id,
+    orderId: merchantOrderFulfillments.orderId,
+    status: merchantOrderFulfillments.status,
+    completedAt: merchantOrderFulfillments.completedAt,
+    orderCreatedAt: orders.createdAt,
+    paymentMethod: orders.paymentMethod,
+    orderTotalPaise: orders.grandTotalPaise,
+    userId: orders.userId,
+    addressId: orders.addressId,
+    cancelledAt: orders.cancelledAt,
+  })
+    .from(merchantOrderFulfillments)
+    .innerJoin(orders, eq(merchantOrderFulfillments.orderId, orders.id))
+    .where(and(eq(merchantOrderFulfillments.merchantId, merchant.id), isNull(orders.cancelledAt)))
+    .orderBy(desc(orders.createdAt))
+    .limit(100);
+
+  const merchantOrders = [];
+  for (const row of rows) {
+    const items = await db.select({
+      productId: orderItems.productId,
+      name: orderItems.name,
+      unit: orderItems.unit,
+      emoji: orderItems.emoji,
+      quantity: orderItems.quantity,
+      pricePaise: orderItems.pricePaise,
+    })
+      .from(orderItems)
+      .where(and(eq(orderItems.orderId, row.orderId), eq(orderItems.merchantId, merchant.id)));
+    const [customer] = await db.select({ name: users.name, phone: users.phone })
+      .from(users).where(eq(users.id, row.userId)).limit(1);
+    const [address] = await db.select({
+      label: addresses.label, line1: addresses.line1, line2: addresses.line2,
+      landmark: addresses.landmark, pincode: addresses.pincode, city: addresses.city,
+    }).from(addresses).where(eq(addresses.id, row.addressId)).limit(1);
+    merchantOrders.push({
+      id: row.orderId,
+      status: row.status,
+      createdAt: row.orderCreatedAt.toISOString(),
+      completedAt: row.completedAt?.toISOString() ?? null,
+      paymentMethod: row.paymentMethod,
+      orderTotalPaise: row.orderTotalPaise,
+      merchantSubtotalPaise: items.reduce((total, item) => total + item.pricePaise * item.quantity, 0),
+      customerName: customer?.name ?? null,
+      customerPhone: customer?.phone ?? "",
+      address: address ?? null,
+      items,
+    });
+  }
+  return c.json({
+    merchant: { id: merchant.id, name: merchant.name, email: merchant.email, phone: merchant.phone, address: merchant.address },
+    orders: merchantOrders,
+  });
+});
+
+app.patch("/merchant/orders/:id/complete", async (c) => {
+  const merchant = await requireMerchant(c);
+  const orderId = c.req.param("id");
+  const [order] = await db.select({ userId: orders.userId, cancelledAt: orders.cancelledAt })
+    .from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!order) return c.json({ error: "Order not found" }, 404);
+  if (order.cancelledAt) return c.json({ error: "Cancelled orders cannot be completed" }, 409);
+  const [updated] = await db.update(merchantOrderFulfillments)
+    .set({ status: "completed", completedAt: new Date() })
+    .where(and(
+      eq(merchantOrderFulfillments.orderId, orderId),
+      eq(merchantOrderFulfillments.merchantId, merchant.id),
+      eq(merchantOrderFulfillments.status, "pending"),
+    ))
+    .returning();
+  if (!updated) {
+    const [existing] = await db.select({ id: merchantOrderFulfillments.id, status: merchantOrderFulfillments.status })
+      .from(merchantOrderFulfillments)
+      .where(and(eq(merchantOrderFulfillments.orderId, orderId), eq(merchantOrderFulfillments.merchantId, merchant.id)))
+      .limit(1);
+    if (!existing) return c.json({ error: "Merchant order not found" }, 404);
+    return c.json({ error: "This merchant order is already completed" }, 409);
+  }
+  const portions = await db.select({ status: merchantOrderFulfillments.status })
+    .from(merchantOrderFulfillments)
+    .where(eq(merchantOrderFulfillments.orderId, orderId));
+  const readyForPickup = portions.length > 0 && portions.every((portion) => portion.status === "completed");
+  await pushNotificationSafely({
+    userId: order.userId,
+    title: readyForPickup ? "All store items are ready" : "A store has prepared its items",
+    body: readyForPickup
+      ? "All merchants have completed their portions. Your rider can now pick up the order."
+      : `${merchant.name} has prepared its portion of your order.`,
+    type: "order",
+    orderId,
+  });
+  return c.json({ ok: true, readyForPickup, completedAt: updated.completedAt?.toISOString() ?? null });
+});
+
 async function requireRider(c: { req: { header: (name: string) => string | undefined } }) {
   const auth = c.req.header("authorization");
   const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -2936,7 +2583,7 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   const [session] = await db
     .select({
       id: riders.id, name: riders.name, phone: riders.phone, vehicle: riders.vehicle,
-      pincode: riders.pincode, isActive: riders.isActive, expiresAt: riderSessions.expiresAt,
+      pincode: riders.pincode, isActive: riders.isActive, isOnline: riders.isOnline, expiresAt: riderSessions.expiresAt,
     })
     .from(riderSessions)
     .innerJoin(riders, eq(riderSessions.riderId, riders.id))
@@ -2948,6 +2595,61 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   return session;
 }
 
+app.get("/push/vapid-public-key", (c) => {
+  const publicKey = getVapidPublicKey();
+  if (!publicKey || !process.env.VAPID_PRIVATE_KEY) {
+    return c.json({ error: "Push notifications are not configured" }, 503);
+  }
+  return c.json({ publicKey });
+});
+
+async function saveActorPushSubscription(
+  c: { req: { json: () => Promise<unknown> } },
+  actorType: "rider" | "merchant",
+  actorId: string,
+) {
+  const body = await c.req.json().catch(() => ({})) as {
+    endpoint?: unknown;
+    keys?: { p256dh?: unknown; auth?: unknown };
+  };
+  if (!isAllowedPushEndpoint(body.endpoint)) {
+    return { error: "Invalid push subscription endpoint" as const };
+  }
+  await savePushSubscription({
+    actorType,
+    actorId,
+    endpoint: body.endpoint,
+    p256dh: typeof body.keys?.p256dh === "string" ? body.keys.p256dh : undefined,
+    auth: typeof body.keys?.auth === "string" ? body.keys.auth : undefined,
+  });
+  return { ok: true as const };
+}
+
+app.post("/merchant/push-subscriptions", async (c) => {
+  const merchant = await requireMerchant(c);
+  const result = await saveActorPushSubscription(c, "merchant", merchant.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/merchant/push-subscriptions", async (c) => {
+  const merchant = await requireMerchant(c);
+  const body = await c.req.json().catch(() => ({})) as { endpoint?: unknown };
+  if (!isAllowedPushEndpoint(body.endpoint)) return c.json({ error: "Invalid push subscription endpoint" }, 400);
+  await removePushSubscription("merchant", merchant.id, body.endpoint);
+  return c.json({ ok: true });
+});
+app.post("/rider/push-subscriptions", async (c) => {
+  const rider = await requireRider(c);
+  const result = await saveActorPushSubscription(c, "rider", rider.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/rider/push-subscriptions", async (c) => {
+  const rider = await requireRider(c);
+  const body = await c.req.json().catch(() => ({})) as { endpoint?: unknown };
+  if (!isAllowedPushEndpoint(body.endpoint)) return c.json({ error: "Invalid push subscription endpoint" }, 400);
+  await removePushSubscription("rider", rider.id, body.endpoint);
+  return c.json({ ok: true });
+});
+
 app.post("/rider/auth/login", async (c) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   checkRateLimit(`rider-login:${ip}`, 10, 60_000);
@@ -2956,8 +2658,22 @@ app.post("/rider/auth/login", async (c) => {
   if (!rider || !rider.isActive || !rider.passwordHash || !(await verifyPassword(body.password, rider.passwordHash))) return c.json({ error: "Invalid email or password" }, 401);
   const token = randomToken();
   await db.insert(riderSessions).values({ riderId: rider.id, tokenHash: hashValue(token), expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60_000) });
-  return c.json({ token, rider: { id: rider.id, name: rider.name, email: rider.email, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode } });
+  return c.json({ token, rider: { id: rider.id, name: rider.name, email: rider.email, phone: rider.phone, vehicle: rider.vehicle, pincode: rider.pincode, isOnline: rider.isOnline } });
 });
+app.patch("/rider/availability", async (c) => {
+  const rider = await requireRider(c);
+  const body = await c.req.json().catch(() => ({}));
+  if (typeof body.isOnline !== "boolean") {
+    return c.json({ error: "isOnline must be a boolean" }, 400);
+  }
+  const [updated] = await db.update(riders)
+    .set({ isOnline: body.isOnline })
+    .where(and(eq(riders.id, rider.id), eq(riders.isActive, true)))
+    .returning({ isOnline: riders.isOnline });
+  if (!updated) return c.json({ error: "Rider account is inactive" }, 403);
+  return c.json({ isOnline: updated.isOnline });
+});
+
 app.post("/rider/auth/logout", async (c) => {
   const auth = c.req.header("authorization");
   const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -2975,9 +2691,13 @@ app.get("/rider/orders", async (c) => {
     if (!order) continue;
     const [customer] = await db.select({ phone: users.phone, name: users.name })
       .from(users).where(eq(users.id, row.userId)).limit(1);
-    serialized.push({ ...order, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
+    const portions = await db.select({ status: merchantOrderFulfillments.status })
+      .from(merchantOrderFulfillments)
+      .where(eq(merchantOrderFulfillments.orderId, row.id));
+    const merchantReady = portions.length === 0 || portions.every((portion) => portion.status === "completed");
+    serialized.push({ ...order, merchantReady, customerPhone: customer?.phone ?? "unknown", customerName: customer?.name ?? null });
   }
-  return c.json({ orders: serialized });
+  return c.json({ orders: serialized, isOnline: rider.isOnline });
 });
 
 app.patch("/rider/orders/:id/status", async (c) => {
@@ -2988,15 +2708,23 @@ app.patch("/rider/orders/:id/status", async (c) => {
   if (body.status !== "out_for_delivery" && body.status !== "delivered") {
     return c.json({ error: "Riders can only start delivery or confirm delivery" }, 400);
   }
-  if (body.status === "delivered" && rawBody.cashCollected !== true) {
-    return c.json({ error: "Confirm that the full Cash on Delivery amount was collected first." }, 400);
-  }
   const [row] = await db
     .select()
     .from(orders)
     .where(and(eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id)))
     .limit(1);
   if (!row) return c.json({ error: "Assigned order not found" }, 404);
+  if (body.status === "out_for_delivery") {
+    const portions = await db.select({ status: merchantOrderFulfillments.status })
+      .from(merchantOrderFulfillments)
+      .where(eq(merchantOrderFulfillments.orderId, row.id));
+    if (portions.some((portion) => portion.status !== "completed")) {
+      return c.json({ error: "Waiting for all merchants to prepare their order portions" }, 409);
+    }
+  }
+  if (body.status === "delivered" && row.paymentMethod === "cod" && rawBody.cashCollected !== true) {
+    return c.json({ error: "Confirm that the full Cash on Delivery amount was collected first." }, 400);
+  }
   const currentStatus = statusFromAge(row.createdAt, new Date(), row.cancelledAt, row.statusOverride);
   if ((body.status === "out_for_delivery" && currentStatus !== "packing") ||
       (body.status === "delivered" && currentStatus !== "out_for_delivery")) {
@@ -3282,27 +3010,20 @@ async function scanNearbyRiders(pincode: string) {
   const dbRiders = await db
     .select()
     .from(riders)
-    .where(eq(riders.isActive, true))
+    .where(and(
+      eq(riders.isActive, true),
+      eq(riders.isOnline, true),
+      eq(riders.pincode, pincode),
+    ))
     .orderBy(desc(riders.createdAt));
 
-  const defaultFleet = [
-    { name: "Arjun K.", phone: "+91 98450 11223", vehicle: "EV Scooter · KA-01-EV-4421", baseDist: 0.4, baseEta: 3 },
-    { name: "Rohan S.", phone: "+91 98801 44556", vehicle: "EV Bike · KA-05-EV-9012", baseDist: 0.9, baseEta: 5 },
-    { name: "Vikram M.", phone: "+91 99002 77889", vehicle: "EV Scooter · KA-03-EV-2190", baseDist: 1.4, baseEta: 7 },
-    { name: "Karthik R.", phone: "+91 97410 33445", vehicle: "EV Cargo · KA-04-EV-7731", baseDist: 1.8, baseEta: 9 },
-  ];
-  const customFleet = dbRiders.map((r, i) => ({
+  const fleet = dbRiders.map((r, i) => ({
     name: r.name,
     phone: r.phone,
     vehicle: r.vehicle,
-    baseDist: r.pincode === pincode ? 0.4 + i * 0.2 : 1.1 + i * 0.3,
-    baseEta: r.pincode === pincode ? 3 + i * 2 : 6 + i * 2,
+    baseDist: 0.4 + i * 0.2,
+    baseEta: 3 + i * 2,
   }));
-  const seenPhones = new Set(customFleet.map((r) => r.phone));
-  const fleet = [
-    ...customFleet,
-    ...defaultFleet.filter((r) => !seenPhones.has(r.phone)),
-  ];
   const seed = pincode.split("").reduce((s, ch) => s + ch.charCodeAt(0), 0);
   const count = Math.min(fleet.length, 3 + (seed % 2));
   return fleet.slice(0, count).map((r, i) => ({
@@ -3374,6 +3095,24 @@ app.post("/requests", async (c) => {
       type: "order",
     });
   }
+  if (nearbyRiders.length > 0) {
+    const riderRecipients = await db.select({ id: riders.id }).from(riders)
+      .where(and(
+        eq(riders.isActive, true),
+        eq(riders.isOnline, true),
+        eq(riders.pincode, body.pincode),
+      ))
+      .orderBy(desc(riders.createdAt))
+      .limit(nearbyRiders.length);
+    await Promise.allSettled(riderRecipients.map(({ id }) =>
+      sendPushToActor("rider", id, {
+        title: "New nearby custom request",
+        body: `A customer in ${body.pincode} needs help. Open Custom Requests to respond.`,
+        url: "/",
+        tag: "omino-custom-request",
+      })
+    ));
+  }
 
   return c.json({
     request: serializeCustomRequest(created),
@@ -3384,7 +3123,10 @@ app.post("/requests", async (c) => {
 app.get("/rider/requests", async (c) => {
   const rider = await requireRider(c);
   const rows = await db.select().from(customRequests)
-    .where(or(and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode)), eq(customRequests.assignedRiderPhone, rider.phone)))
+    .where(or(
+      ...(rider.isOnline ? [and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode))] : []),
+      eq(customRequests.assignedRiderPhone, rider.phone),
+    ))
     .orderBy(desc(customRequests.createdAt)).limit(40);
   return c.json({
     requests: rows.map((row) =>
@@ -3399,6 +3141,9 @@ app.get("/rider/requests", async (c) => {
 
 app.patch("/rider/requests/:id/accept", async (c) => {
   const rider = await requireRider(c);
+  if (!rider.isOnline) {
+    return c.json({ error: "Go online before accepting new custom requests" }, 409);
+  }
   const id = c.req.param("id");
   const [updated] = await db.update(customRequests)
     .set({ status: "accepted", assignedRiderName: rider.name, assignedRiderPhone: rider.phone })
@@ -3416,6 +3161,40 @@ app.patch("/rider/requests/:id/accept", async (c) => {
   return c.json({ request: serializeCustomRequest(updated) });
 });
 
+function serializeChatMessage(
+  row: typeof customRequestMessages.$inferSelect,
+  apiOrigin: string,
+  viewerRole: "customer" | "rider",
+) {
+  const mediaPath = viewerRole === "rider"
+    ? `/rider/requests/${row.requestId}/messages/${row.id}/media`
+    : `/requests/${row.requestId}/messages/${row.id}/media`;
+  return {
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    readAt: row.readAt?.toISOString() ?? null,
+    mediaUrl: row.mediaObjectKey ? `${apiOrigin}${mediaPath}` : null,
+  };
+}
+
+function chatMediaDetails(file: File) {
+  const mimeType = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  const allowed: Record<string, { type: "image" | "audio"; extension: string; maxBytes: number }> = {
+    "image/jpeg": { type: "image", extension: "jpg", maxBytes: 8 * 1024 * 1024 },
+    "image/png": { type: "image", extension: "png", maxBytes: 8 * 1024 * 1024 },
+    "image/webp": { type: "image", extension: "webp", maxBytes: 8 * 1024 * 1024 },
+    "image/gif": { type: "image", extension: "gif", maxBytes: 8 * 1024 * 1024 },
+    "audio/webm": { type: "audio", extension: "webm", maxBytes: 12 * 1024 * 1024 },
+    "audio/ogg": { type: "audio", extension: "ogg", maxBytes: 12 * 1024 * 1024 },
+    "audio/mp4": { type: "audio", extension: "m4a", maxBytes: 12 * 1024 * 1024 },
+    "audio/mpeg": { type: "audio", extension: "mp3", maxBytes: 12 * 1024 * 1024 },
+    "audio/wav": { type: "audio", extension: "wav", maxBytes: 12 * 1024 * 1024 },
+    "audio/x-wav": { type: "audio", extension: "wav", maxBytes: 12 * 1024 * 1024 },
+    "audio/aac": { type: "audio", extension: "aac", maxBytes: 12 * 1024 * 1024 },
+  };
+  return { mimeType, details: allowed[mimeType] };
+}
+
 app.get("/requests/:id/messages", async (c) => {
   const user = requireUser(c.get("user"));
   const requestId = c.req.param("id");
@@ -3425,7 +3204,7 @@ app.get("/requests/:id/messages", async (c) => {
   if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
   const rows = await db.select().from(customRequestMessages)
     .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
-  return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })) });
+  return c.json({ messages: rows.map((row) => serializeChatMessage(row, new URL(c.req.url).origin, "customer")) });
 });
 
 app.post("/requests/:id/messages/read", async (c) => {
@@ -3439,6 +3218,69 @@ app.post("/requests/:id/messages/read", async (c) => {
   await db.update(customRequestMessages).set({ readAt })
     .where(and(eq(customRequestMessages.requestId, requestId), eq(customRequestMessages.senderRole, "rider"), isNull(customRequestMessages.readAt)));
   return c.json({ ok: true, readAt: readAt.toISOString() });
+});
+
+app.get("/requests/:id/messages/:messageId/media", async (c) => {
+  const user = requireUser(c.get("user"));
+  const requestId = c.req.param("id");
+  const [request] = await db.select({ id: customRequests.id, status: customRequests.status })
+    .from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
+  if (!request || request.status !== "accepted") return c.json({ error: "Chat media not found" }, 404);
+  const [message] = await db.select().from(customRequestMessages)
+    .where(and(eq(customRequestMessages.id, c.req.param("messageId")), eq(customRequestMessages.requestId, requestId))).limit(1);
+  if (!message?.mediaObjectKey) return c.json({ error: "Chat media not found" }, 404);
+  try {
+    const media = await getChatMedia(message.mediaObjectKey);
+    return new Response(media.bytes, { headers: {
+      "Content-Type": message.mediaContentType ?? media.contentType,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    } });
+  } catch (error) {
+    console.error("[chat-media] customer download failed", error);
+    return c.json({ error: "Chat media could not be loaded" }, 502);
+  }
+});
+
+app.post("/requests/:id/messages/media", async (c) => {
+  const user = requireUser(c.get("user"));
+  const requestId = c.req.param("id");
+  const [request] = await db.select().from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
+  if (!request) return c.json({ error: "Custom request not found" }, 404);
+  if (request.status !== "accepted" || !request.assignedRiderPhone) {
+    return c.json({ error: "Chat opens after a rider accepts your request" }, 409);
+  }
+  if (!isChatMediaConfigured()) return c.json({ error: "Chat media storage is not configured" }, 503);
+  const form = await c.req.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) return c.json({ error: "Choose an image or voice recording" }, 400);
+  const { mimeType, details } = chatMediaDetails(file);
+  if (!details) return c.json({ error: "Unsupported media format" }, 415);
+  if (file.size < 1 || file.size > details.maxBytes) {
+    return c.json({ error: details.type === "image" ? "Images must be 8 MB or smaller" : "Voice messages must be 12 MB or smaller" }, 413);
+  }
+  const durationRaw = Number(form.get("durationSeconds") ?? 0);
+  const durationSeconds = details.type === "audio" && Number.isFinite(durationRaw)
+    ? Math.max(0, Math.min(120, Math.round(durationRaw))) : null;
+  const fileName = `custom-request-${requestId}-${randomToken()}.${details.extension}`;
+  let mediaFileId: string;
+  try {
+    mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    console.error("[chat-media] customer upload failed", error);
+    return c.json({ error: "Could not upload media. Try again." }, 502);
+  }
+  const [created] = await db.insert(customRequestMessages).values({
+    requestId, senderRole: "customer", senderId: user.id, message: "",
+    mediaType: details.type, mediaObjectKey: mediaFileId, mediaContentType: mimeType,
+    mediaSizeBytes: file.size, durationSeconds,
+  }).returning();
+  const [assignedRider] = await db.select({ id: riders.id })
+    .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
+  if (assignedRider) await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a message about their custom request.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+  return c.json({ message: serializeChatMessage(created, new URL(c.req.url).origin, "customer") }, 201);
 });
 
 app.post("/requests/:id/messages", async (c) => {
@@ -3456,6 +3298,9 @@ app.post("/requests/:id/messages", async (c) => {
   const [created] = await db.insert(customRequestMessages).values({
     requestId, senderRole: "customer", senderId: user.id, message,
   }).returning();
+  const [assignedRider] = await db.select({ id: riders.id })
+    .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
+  if (assignedRider) await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a photo or voice message.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
   return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
 
@@ -3468,7 +3313,7 @@ app.get("/rider/requests/:id/messages", async (c) => {
   if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
   const rows = await db.select().from(customRequestMessages)
     .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
-  return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })) });
+  return c.json({ messages: rows.map((row) => serializeChatMessage(row, new URL(c.req.url).origin, "rider")) });
 });
 
 app.post("/rider/requests/:id/messages/read", async (c) => {
@@ -3482,6 +3327,70 @@ app.post("/rider/requests/:id/messages/read", async (c) => {
   await db.update(customRequestMessages).set({ readAt })
     .where(and(eq(customRequestMessages.requestId, requestId), eq(customRequestMessages.senderRole, "customer"), isNull(customRequestMessages.readAt)));
   return c.json({ ok: true, readAt: readAt.toISOString() });
+});
+
+app.get("/rider/requests/:id/messages/:messageId/media", async (c) => {
+  const rider = await requireRider(c);
+  const requestId = c.req.param("id");
+  const [request] = await db.select({ id: customRequests.id, status: customRequests.status })
+    .from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
+  if (!request || request.status !== "accepted") return c.json({ error: "Chat media not found" }, 404);
+  const [message] = await db.select().from(customRequestMessages)
+    .where(and(eq(customRequestMessages.id, c.req.param("messageId")), eq(customRequestMessages.requestId, requestId))).limit(1);
+  if (!message?.mediaObjectKey) return c.json({ error: "Chat media not found" }, 404);
+  try {
+    const media = await getChatMedia(message.mediaObjectKey);
+    return new Response(media.bytes, { headers: {
+      "Content-Type": message.mediaContentType ?? media.contentType,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    } });
+  } catch (error) {
+    console.error("[chat-media] rider download failed", error);
+    return c.json({ error: "Chat media could not be loaded" }, 502);
+  }
+});
+
+app.post("/rider/requests/:id/messages/media", async (c) => {
+  const rider = await requireRider(c);
+  const requestId = c.req.param("id");
+  const [request] = await db.select().from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
+  if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
+  if (!isChatMediaConfigured()) return c.json({ error: "Chat media storage is not configured" }, 503);
+  const form = await c.req.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) return c.json({ error: "Choose an image or voice recording" }, 400);
+  const { mimeType, details } = chatMediaDetails(file);
+  if (!details) return c.json({ error: "Unsupported media format" }, 415);
+  if (file.size < 1 || file.size > details.maxBytes) {
+    return c.json({ error: details.type === "image" ? "Images must be 8 MB or smaller" : "Voice messages must be 12 MB or smaller" }, 413);
+  }
+  const durationRaw = Number(form.get("durationSeconds") ?? 0);
+  const durationSeconds = details.type === "audio" && Number.isFinite(durationRaw)
+    ? Math.max(0, Math.min(120, Math.round(durationRaw))) : null;
+  const fileName = `custom-request-${requestId}-${randomToken()}.${details.extension}`;
+  let mediaFileId: string;
+  try {
+    mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    console.error("[chat-media] rider upload failed", error);
+    return c.json({ error: "Could not upload media. Try again." }, 502);
+  }
+  const [created] = await db.insert(customRequestMessages).values({
+    requestId, senderRole: "rider", senderId: rider.id, message: "",
+    mediaType: details.type, mediaObjectKey: mediaFileId, mediaContentType: mimeType,
+    mediaSizeBytes: file.size, durationSeconds,
+  }).returning();
+  if (request.userId) await pushNotificationSafely({
+    userId: request.userId,
+    title: details.type === "image" ? "Photo from your rider" : "Voice message from your rider",
+    body: details.type === "image" ? "Your rider sent a photo." : "Your rider sent a voice message.",
+    type: "order",
+  });
+  return c.json({ message: serializeChatMessage(created, new URL(c.req.url).origin, "rider") }, 201);
 });
 
 app.post("/rider/requests/:id/messages", async (c) => {
@@ -3541,6 +3450,7 @@ app.get("/admin/riders", async (c) => {
       pincode: r.pincode,
       rating: r.rating,
       isActive: r.isActive,
+      isOnline: r.isOnline,
       createdAt: r.createdAt.toISOString(),
     })),
   });
@@ -3550,7 +3460,7 @@ app.post("/admin/riders", async (c) => {
   await requireAdmin(c);
   const body = adminRiderCreateSchema.parse(await c.req.json());
   const [created] = await db.insert(riders).values({ name: body.name, phone: body.phone, email: body.email, passwordHash: await hashPassword(body.password), vehicle: body.vehicle, pincode: body.pincode, isActive: true }).returning();
-  return c.json({ rider: { id: created.id, name: created.name, phone: created.phone, email: created.email, vehicle: created.vehicle, pincode: created.pincode, rating: created.rating, isActive: created.isActive, createdAt: created.createdAt.toISOString() } });
+  return c.json({ rider: { id: created.id, name: created.name, phone: created.phone, email: created.email, vehicle: created.vehicle, pincode: created.pincode, rating: created.rating, isActive: created.isActive, isOnline: created.isOnline, createdAt: created.createdAt.toISOString() } });
 });
 app.post("/admin/riders/bulk", async (c) => {
   await requireAdmin(c);
@@ -3597,6 +3507,7 @@ app.patch("/admin/riders/:id", async (c) => {
       pincode: updated.pincode,
       rating: updated.rating,
       isActive: updated.isActive,
+      isOnline: updated.isOnline,
       createdAt: updated.createdAt.toISOString(),
     },
   });
@@ -3661,6 +3572,7 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
   if (!updated) {
     return c.json({ error: "Order changed while assigning rider. Refresh and try again." }, 409);
   }
+  if (body.riderId) await sendPushToActor("rider", body.riderId, { title: "New delivery assigned", body: "A delivery is waiting in your Rider app.", url: "/", tag: "omino-new-delivery" }).catch((error) => console.warn("[web-push] rider assignment alert failed", error));
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -3681,7 +3593,7 @@ if (process.env.NODE_ENV !== "test") {
         .values({
           pincode: "533001",
           city: "Kakinada",
-          storeName: "OMINO Kakinada Hub",
+          storeName: "OMINO Kakinada",
           etaMinutes: 10,
         })
         .onConflictDoUpdate({

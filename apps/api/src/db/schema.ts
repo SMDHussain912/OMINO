@@ -4,6 +4,7 @@ import {
   check,
   doublePrecision,
   integer,
+  index,
   pgTable,
   text,
   timestamp,
@@ -92,6 +93,27 @@ export const categories = pgTable("categories", {
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
+export const merchants = pgTable("merchants", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  phone: text("phone").notNull().default(""),
+  email: text("email").notNull().default(""),
+  passwordHash: text("password_hash"),
+  address: text("address").notNull().default(""),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("merchants_email_unique").on(table.email).where(sql`${table.email} <> ''`),
+]);
+
+export const merchantSessions = pgTable("merchant_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  merchantId: uuid("merchant_id").notNull().references(() => merchants.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const products = pgTable("products", {
   id: uuid("id").defaultRandom().primaryKey(),
   slug: text("slug").notNull().unique(),
@@ -105,6 +127,7 @@ export const products = pgTable("products", {
   imageDriveFileId: text("image_drive_file_id"),
   pricePaise: integer("price_paise").notNull(),
   mrpPaise: integer("mrp_paise").notNull(),
+  merchantId: uuid("merchant_id").notNull().references(() => merchants.id),
   categoryId: uuid("category_id")
     .notNull()
     .references(() => categories.id),
@@ -258,12 +281,44 @@ export const orderItems = pgTable("order_items", {
   productId: uuid("product_id")
     .notNull()
     .references(() => products.id),
+  merchantId: uuid("merchant_id").references(() => merchants.id),
   name: text("name").notNull(),
   unit: text("unit").notNull(),
   emoji: text("emoji").notNull(),
   quantity: integer("quantity").notNull(),
   pricePaise: integer("price_paise").notNull(),
 });
+
+export const merchantOrderFulfillments = pgTable(
+  "merchant_order_fulfillments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+    merchantId: uuid("merchant_id").notNull().references(() => merchants.id),
+    status: text("status").notNull().default("pending"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("merchant_order_fulfillments_order_merchant_unique").on(table.orderId, table.merchantId)],
+);
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    actorType: text("actor_type").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh"),
+    auth: text("auth"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check("push_subscriptions_actor_type_check", sql`${table.actorType} in ('rider', 'merchant')`),
+    index("push_subscriptions_actor_idx").on(table.actorType, table.actorId),
+  ],
+);
 
 export const notifications = pgTable("notifications", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -349,7 +404,12 @@ export const customRequestMessages = pgTable("custom_request_messages", {
   requestId: uuid("request_id").notNull().references(() => customRequests.id, { onDelete: "cascade" }),
   senderRole: text("sender_role").notNull(),
   senderId: uuid("sender_id").notNull(),
-  message: text("message").notNull(),
+  message: text("message").notNull().default(""),
+  mediaType: text("media_type").notNull().default("text"),
+  mediaObjectKey: text("media_object_key"),
+  mediaContentType: text("media_content_type"),
+  mediaSizeBytes: integer("media_size_bytes"),
+  durationSeconds: integer("duration_seconds"),
   readAt: timestamp("read_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
@@ -364,6 +424,7 @@ export const riders = pgTable("riders", {
   pincode: text("pincode").notNull(),
   rating: text("rating").notNull().default("4.9★"),
   isActive: boolean("is_active").notNull().default(true),
+  isOnline: boolean("is_online").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

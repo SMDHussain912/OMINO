@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage } from "@omino/shared";
+import { formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage, type Product } from "@omino/shared";
 import { API_URL } from "@/lib/api";
+import { enableWebPush, disableWebPush } from "@/lib/push";
 import {
   notifyBrowser,
   playChime,
@@ -15,7 +16,8 @@ export default function RiderPanelPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [savedToken, setSavedToken] = useState<string | null>(null);
-  const [online, setOnline] = useState(true);
+  const [online, setOnline] = useState(false);
+  const [availabilityUpdating, setAvailabilityUpdating] = useState(false);
   const [gpsActive, setGpsActive] = useState(false);
   const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
@@ -24,6 +26,19 @@ export default function RiderPanelPage() {
   const [chatMessages, setChatMessages] = useState<CustomRequestMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const [mediaUploading, setMediaUploading] = useState(false);
+  const [chatMediaUrls, setChatMediaUrls] = useState<Record<string, string>>({});
+  const chatMediaUrlsRef = useRef<Record<string, string>>({});
+  const [productFinderOpen, setProductFinderOpen] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
+  const [chatProducts, setChatProducts] = useState<Product[]>([]);
+  const [productSearchLoading, setProductSearchLoading] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const recordingStartedAtRef = useRef<number>(0);
+  const recordingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [unreadByRequest, setUnreadByRequest] = useState<Record<string, number>>({});
   const seenMessageIdsRef = useRef<Record<string, string>>({});
   const unreadPollInFlightRef = useRef(false);
@@ -33,6 +48,7 @@ export default function RiderPanelPage() {
   const applyChatMessages = (messages: CustomRequestMessage[]) => {
     const latest = messages[messages.length - 1];
     if (lastChatMessageIdRef.current && latest && latest.id !== lastChatMessageIdRef.current && latest.senderRole === "customer") {
+      playChime("alert");
       notify("New message from customer");
     }
     if (latest) lastChatMessageIdRef.current = latest.id;
@@ -51,13 +67,49 @@ export default function RiderPanelPage() {
     lastChatMessageIdRef.current = null;
     setChatDraft("");
   };
-  const [riderTab, setRiderTab] = useState<"orders" | "requests">("orders");
+  const [riderTab, setRiderTab] = useState<"orders" | "requests" | "account">("orders");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  useEffect(() => {
+    if (!savedToken || !("serviceWorker" in navigator)) {
+      setPushEnabled(false);
+      return;
+    }
+    let active = true;
+    void navigator.serviceWorker.getRegistration("/").then((registration) =>
+      registration?.pushManager.getSubscription()
+    ).then((subscription) => {
+      if (active) setPushEnabled(Boolean(subscription));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [savedToken]);
   const prevActiveCountRef = useRef<number | null>(null);
   const ordersRefreshInFlightRef = useRef(false);
   const activeRiderTokenRef = useRef<string | null>(null);
+
+  async function togglePushNotifications() {
+    if (!savedToken || pushBusy) return;
+    setPushBusy(true);
+    try {
+      if (pushEnabled) {
+        await disableWebPush(savedToken, "rider");
+        setPushEnabled(false);
+        notify("Background notifications disabled.");
+      } else {
+        await enableWebPush(savedToken, "rider");
+        setPushEnabled(true);
+        notify("Background notifications enabled.");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not update notification settings.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -81,6 +133,14 @@ export default function RiderPanelPage() {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
+      if (res.status === 401 || reqRes.status === 401) {
+        activeRiderTokenRef.current = null;
+        try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
+        setSavedToken(null);
+        setGpsActive(false);
+        notify("Your rider session expired. Please sign in again.");
+        return;
+      }
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "Failed to load deliveries");
       if (!reqRes.ok) {
@@ -91,6 +151,7 @@ export default function RiderPanelPage() {
       // failures do not prevent a valid rider session from loading.
       if (activeRiderTokenRef.current !== token) return;
       const nextOrders: AdminOrder[] = json.orders ?? [];
+      if (typeof json.isOnline === "boolean") setOnline(json.isOnline);
       {
         const reqJson = await reqRes.json().catch(() => ({}));
         const nextRequests: CustomRequest[] = reqJson.requests ?? [];
@@ -121,26 +182,27 @@ export default function RiderPanelPage() {
   }, [savedToken]);
 
   useEffect(() => {
-    try {
-      const k = window.sessionStorage.getItem("omino_rider_token");
-      if (k) {
-        activeRiderTokenRef.current = k;
-        setSavedToken(k);
-        loadOrders(k);
-      }
-    } catch {
-      // ignore
+    let k: string | null = null;
+    try { k = window.localStorage.getItem("omino_rider_token"); } catch {}
+    if (!k) {
+      try { k = window.sessionStorage.getItem("omino_rider_token"); } catch {}
+    }
+    if (k) {
+      try { window.localStorage.setItem("omino_rider_token", k); } catch {}
+      activeRiderTokenRef.current = k;
+      setSavedToken(k);
+      loadOrders(k);
     }
   }, [loadOrders]);
 
   useEffect(() => {
-    if (!savedToken || !online) return;
+    if (!savedToken) return;
     const timer = setInterval(() => loadOrders(), 5000);
     return () => clearInterval(timer);
   }, [savedToken, online, loadOrders]);
 
   useEffect(() => {
-    if (!savedToken || !online) return;
+    if (!savedToken) return;
     let cancelled = false;
     const pollUnread = async () => {
       if (unreadPollInFlightRef.current) return;
@@ -190,6 +252,41 @@ export default function RiderPanelPage() {
       clearInterval(timer);
     };
   }, [savedToken, online, customRequests, chatRequest]);
+
+  useEffect(() => {
+    if (!savedToken || !chatRequest) return;
+    let cancelled = false;
+    const missingMedia = chatMessages.filter((message) => message.mediaUrl && !chatMediaUrlsRef.current[message.id]);
+    void Promise.all(missingMedia.map(async (message) => {
+      try {
+        const response = await fetch(message.mediaUrl!, { headers: { Authorization: `Bearer ${savedToken}` } });
+        if (!response.ok) throw new Error("Media unavailable");
+        const objectUrl = URL.createObjectURL(await response.blob());
+        if (cancelled) { URL.revokeObjectURL(objectUrl); return null; }
+        chatMediaUrlsRef.current[message.id] = objectUrl;
+        return [message.id, objectUrl] as const;
+      } catch {
+        return null;
+      }
+    })).then((loaded) => {
+      if (cancelled) return;
+      const entries = loaded.filter((item): item is readonly [string, string] => item !== null);
+      if (entries.length) setChatMediaUrls((current) => ({ ...current, ...Object.fromEntries(entries) }));
+    });
+    return () => { cancelled = true; };
+  }, [savedToken, chatRequest, chatMessages]);
+
+  useEffect(() => () => {
+    if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
+    recordingTimeoutRef.current = null;
+    if (mediaRecorderRef.current) {
+      mediaRecorderRef.current.onstop = null;
+      mediaRecorderRef.current.stop();
+    }
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    Object.values(chatMediaUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    chatMediaUrlsRef.current = {};
+  }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -250,15 +347,157 @@ export default function RiderPanelPage() {
     }
   }
 
+  async function sendChatMedia(file: Blob, filename: string, durationSeconds = 0) {
+    if (!savedToken || !chatRequest || mediaUploading) return;
+    setMediaUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file, filename);
+      if (durationSeconds > 0) form.append("durationSeconds", String(durationSeconds));
+      const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages/media`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${savedToken}` },
+        body: form,
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json.error ?? "Could not upload media");
+      const latest = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+        headers: { Authorization: `Bearer ${savedToken}` },
+      });
+      const data = await latest.json().catch(() => ({}));
+      if (latest.ok) applyChatMessages(data.messages ?? []);
+      notify(file.type.startsWith("audio/") ? "Voice message sent" : "Photo sent");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not upload media");
+    } finally {
+      setMediaUploading(false);
+    }
+  }
+
+  async function searchChatProducts() {
+    const query = productQuery.trim();
+    if (!query || productSearchLoading) return;
+    setProductSearchLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/search?q=${encodeURIComponent(query)}`);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not search products");
+      setChatProducts((result.products ?? []).slice(0, 8));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Product search failed");
+    } finally {
+      setProductSearchLoading(false);
+    }
+  }
+
+  async function sendProductSuggestion(product: Product) {
+    if (!savedToken || !chatRequest || chatSending) return;
+    const mrp = product.mrpPaise > product.pricePaise ? ` (MRP ${formatInr(product.mrpPaise)})` : "";
+    const message = `🛍️ OMINO product suggestion\\n${product.emoji} ${product.name} · ${product.brand}\\nPack: ${product.unit}\\nPrice: ${formatInr(product.pricePaise)}${mrp}\\nPlease confirm if you want this item.`;
+    setChatSending(true);
+    try {
+      const response = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` },
+        body: JSON.stringify({ message }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not send product suggestion");
+      const latest = await fetch(`${API_URL}/rider/requests/${chatRequest.id}/messages`, {
+        headers: { Authorization: `Bearer ${savedToken}` },
+      });
+      const data = await latest.json().catch(() => ({}));
+      if (latest.ok) applyChatMessages(data.messages ?? []);
+      notify("Product and price sent to customer");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not send product suggestion");
+    } finally {
+      setChatSending(false);
+    }
+  }
+
+  async function toggleVoiceRecording() {
+    if (recording) {
+      if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
+      recordingTimeoutRef.current = null;
+      mediaRecorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      notify("Voice recording is not supported by this browser");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordingStreamRef.current = stream;
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks: BlobPart[] = [];
+      recordingStartedAtRef.current = Date.now();
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onerror = () => notify("Voice recording failed. Try again.");
+      recorder.onstop = () => {
+        if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
+        recordingTimeoutRef.current = null;
+        const duration = Math.min(120, Math.max(1, Math.round((Date.now() - recordingStartedAtRef.current) / 1000)));
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        stream.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        if (blob.size > 0) void sendChatMedia(blob, "voice-message.webm", duration);
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      recordingTimeoutRef.current = setTimeout(() => {
+        if (recorder.state === "recording") {
+          recorder.stop();
+          setRecording(false);
+          notify("Voice message reached the 120-second limit and was sent");
+        }
+      }, 120_000);
+      setRecording(true);
+    } catch {
+      notify("Microphone permission is required to record a voice message");
+    }
+  }
+
+  async function toggleRiderAvailability() {
+    if (!savedToken || availabilityUpdating) return;
+    setAvailabilityUpdating(true);
+    const nextOnline = !online;
+    try {
+      const response = await fetch(`${API_URL}/rider/availability`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` },
+        body: JSON.stringify({ isOnline: nextOnline }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not update availability");
+      setOnline(result.isOnline);
+      notify(result.isOnline ? "You are now online and can receive custom requests" : "You are now offline");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not update availability");
+    } finally {
+      setAvailabilityUpdating(false);
+    }
+  }
+
   async function signIn() {
     setLoginLoading(true); setError(null);
     try {
       const res = await fetch(`${API_URL}/rider/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), password }) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.token) throw new Error(json.error ?? "Invalid email or password");
-      window.sessionStorage.setItem("omino_rider_token", json.token);
-      activeRiderTokenRef.current = json.token; setSavedToken(json.token);
-      void requestNotificationPermission(); await loadOrders(json.token);
+      try { window.localStorage.setItem("omino_rider_token", json.token); } catch {
+        // Keep the authenticated session in memory when browser storage is unavailable.
+      }
+      activeRiderTokenRef.current = json.token; setSavedToken(json.token); setOnline(Boolean(json.rider?.isOnline));
+      void requestNotificationPermission().catch(() => {}); await loadOrders(json.token);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to sign in"); }
     finally { setLoginLoading(false); }
   }
@@ -266,17 +505,18 @@ export default function RiderPanelPage() {
   const pushGps = useCallback(
     async (orderId: string, lat: number, lng: number) => {
       if (!savedToken) return;
-      const res = await fetch(`${API_URL}/rider/orders/${orderId}/location`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${savedToken}`,
-        },
-        body: JSON.stringify({ lat, lng }),
-      });
-      if (res.ok) {
-        setLastGps({ lat, lng });
-        notify(`📡 GPS broadcast (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+      try {
+        const res = await fetch(`${API_URL}/rider/orders/${orderId}/location`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${savedToken}`,
+          },
+          body: JSON.stringify({ lat, lng }),
+        });
+        if (res.ok) setLastGps({ lat, lng });
+      } catch {
+        // GPS updates are best-effort; network failures must not escape the geolocation callback.
       }
     },
     [savedToken, notify],
@@ -326,26 +566,43 @@ export default function RiderPanelPage() {
       ),
     [orders],
   );
+  const activeDeliveryIds = useMemo(
+    () => activeDeliveries.filter((order) => order.status === "out_for_delivery").map((order) => order.id).join(","),
+    [activeDeliveries],
+  );
   const completedCount = orders.filter((o) => o.status === "delivered").length;
   const earningsPaise = completedCount * 4000;
 
   useEffect(() => {
-    if (!gpsActive || !savedToken || activeDeliveries.length === 0) return;
+    if (!gpsActive || !savedToken || !activeDeliveryIds) return;
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setGpsActive(false);
+      notify("GPS is not supported by this browser.");
       return;
     }
+    if (!window.isSecureContext) {
+      setGpsActive(false);
+      notify("GPS requires HTTPS (or localhost). Open the secure Rider app URL.");
+      return;
+    }
+    const orderIds = activeDeliveryIds.split(",");
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        const target = activeDeliveries[0];
-        if (target) {
-          void pushGps(target.id, pos.coords.latitude, pos.coords.longitude);
-        }
+        const { latitude, longitude } = pos.coords;
+        void Promise.all(orderIds.map((orderId) => pushGps(orderId, latitude, longitude))).catch(() => {});
       },
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
+      (error) => {
+        setGpsActive(false);
+        notify(error.code === error.PERMISSION_DENIED
+          ? "Location permission denied. Allow location access and try again."
+          : error.code === error.TIMEOUT
+            ? "GPS timed out. Check location services and try again."
+            : "Could not read your location. Check device location services.");
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [gpsActive, savedToken, activeDeliveries, pushGps]);
+  }, [gpsActive, savedToken, activeDeliveryIds, pushGps, notify]);
 
   if (!savedToken) {
     return (
@@ -373,7 +630,7 @@ export default function RiderPanelPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F6FC] pb-12 text-[#14181F]">
+    <div className="min-h-screen bg-[#F7F6FC] pb-24 text-[#14181F]">
       <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -382,14 +639,15 @@ export default function RiderPanelPage() {
             </span>
             <button
               type="button"
-              onClick={() => setOnline((v) => !v)}
+              onClick={() => void toggleRiderAvailability()}
+              disabled={availabilityUpdating}
               className={`rounded-full px-3 py-1 text-xs font-extrabold ${
                 online
                   ? "bg-emerald-100 text-emerald-800"
                   : "bg-zinc-200 text-zinc-600"
               }`}
             >
-              {online ? "● Online" : "○ Offline"}
+              {availabilityUpdating ? "Updating…" : online ? "● Online" : "○ Offline"}
             </button>
             {lastGps && (
               <span className="hidden rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-[#706D83] sm:inline-block">
@@ -401,16 +659,16 @@ export default function RiderPanelPage() {
             <button
               type="button"
               onClick={() => {
-                try {
-                  window.sessionStorage.removeItem("omino_rider_token");
-                } catch {}
                 if (savedToken) {
+                  void disableWebPush(savedToken, "rider").catch(() => {});
                   void fetch(`${API_URL}/rider/auth/logout`, {
                     method: "POST",
                     headers: { Authorization: `Bearer ${savedToken}` },
                   });
                 }
+                try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
                 activeRiderTokenRef.current = null;
+                setGpsActive(false);
                 setSavedToken(null);
               }}
               className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-bold"
@@ -455,33 +713,45 @@ export default function RiderPanelPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setRiderTab("orders")}
-            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:flex-none sm:px-4 ${
-              riderTab === "orders"
-                ? "bg-[#6554D9] text-white"
-                : "border border-[#E8E5F2] bg-white text-[#706D83]"
-            }`}
-          >
-            📦 Crate Deliveries ({activeDeliveries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setRiderTab("requests")}
-            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:flex-none sm:px-4 ${
-              riderTab === "requests"
-                ? "bg-[#6554D9] text-white"
-                : "border border-[#E8E5F2] bg-white text-[#706D83]"
-            }`}
-          >
-            ⚡ Custom Requests (
-            {customRequests.filter((r) => r.status !== "completed").length})
-          </button>
-        </div>
-
-        {riderTab === "requests" ? (
+        {riderTab === "account" ? (
+          <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
+            <div>
+              <h2 className="text-base font-extrabold text-[#14181F]">Rider account</h2>
+              <p className="mt-1 text-xs text-[#706D83]">Manage availability and review delivery activity.</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Availability</p><p className="mt-1 text-sm font-extrabold">{online ? "Online" : "Offline"}</p></div>
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">GPS sharing</p><p className="mt-1 text-sm font-extrabold">{gpsActive ? "Active" : "Inactive"}</p></div>
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Completed deliveries</p><p className="mt-1 text-sm font-extrabold">{completedCount}</p></div>
+              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p><p className="mt-1 text-[10px] text-[#706D83]">@ ₹40 per delivery</p></div>
+            </div>
+            <div className="rounded-xl border border-[#E8E5F2] bg-[#F7F6FC] p-3">
+              <p className="text-xs font-extrabold text-[#14181F]">Sound alerts</p>
+              <p className="mt-1 text-[11px] text-[#706D83]">Tap once to test and allow delivery/chat sounds while the Rider app is open.</p>
+              <button type="button" onClick={() => { playChime("order"); notify("Sound alert test played."); }} className="mt-3 rounded-xl border border-[#E8E5F2] bg-white px-4 py-2 text-xs font-extrabold text-[#6554D9]">Test sound</button>
+            </div>
+            <div className="rounded-xl border border-[#E8E5F2] bg-[#F7F6FC] p-3">
+              <p className="text-xs font-extrabold text-[#14181F]">Background notifications</p>
+              <p className="mt-1 text-[11px] text-[#706D83]">Receive delivery and customer chat alerts even when this tab is closed.</p>
+              <button type="button" disabled={pushBusy} onClick={() => void togglePushNotifications()} className="mt-3 rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{pushBusy ? "Updating…" : pushEnabled ? "Disable push notifications" : "Enable push notifications"}</button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={availabilityUpdating} onClick={() => void toggleRiderAvailability()} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9] disabled:opacity-50">{availabilityUpdating ? "Updating…" : online ? "Go offline" : "Go online"}</button>
+              <button type="button" onClick={() => setGpsActive((value) => !value)} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{gpsActive ? "Stop GPS sharing" : "Start GPS sharing"}</button>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#706D83]">Payout is only an estimate at ₹40 per delivered order. It is not a verified settlement report.</p>
+            <button type="button" onClick={() => {
+              if (savedToken) {
+                void disableWebPush(savedToken, "rider").catch(() => {});
+                void fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${savedToken}` } }).catch(() => {});
+              }
+              try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
+              activeRiderTokenRef.current = null;
+              setSavedToken(null);
+              closeChat();
+            }} className="w-full rounded-xl bg-[#17152B] px-4 py-3 text-xs font-extrabold text-white">Sign out</button>
+          </section>
+        ) : riderTab === "requests" ? (
           customRequests.length === 0 ? (
             <div className="rounded-2xl border border-[#E8E5F2] bg-white p-10 text-center">
               <div className="text-4xl">⚡</div>
@@ -532,10 +802,11 @@ export default function RiderPanelPage() {
                     {req.status === "dispatched" && (
                       <button
                         type="button"
+                        disabled={!online}
                         onClick={() => void updateCustomRequest(req.id, "accept")}
-                        className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F]"
+                        className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F] disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        ✅ Accept Request
+                        {online ? "✅ Accept Request" : "Go online to accept"}
                       </button>
                     )}
                     {req.status === "accepted" && (
@@ -637,29 +908,40 @@ export default function RiderPanelPage() {
                     </button>
                   </div>
 
-                  <div className="flex gap-2">
-                    {order.status !== "out_for_delivery" && (
+                  <div className="flex flex-wrap gap-2">
+                    {order.status === "placed" && (
+                      <span className="rounded-xl bg-zinc-100 px-4 py-2 text-xs font-bold text-zinc-600">
+                        Waiting for merchant to prepare
+                      </span>
+                    )}
+                    {order.status === "packing" && (
+                      order.merchantReady === false ? (
+                        <span className="rounded-xl bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">
+                          Waiting for merchant items
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void updateStatus(order.id, "out_for_delivery")}
+                          className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-white"
+                        >
+                          📦 Pick Up Crate
+                        </button>
+                      )
+                    )}
+                    {order.status === "out_for_delivery" && (
                       <button
                         type="button"
-                        onClick={() =>
-                          updateStatus(order.id, "out_for_delivery")
-                        }
-                        className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-white"
+                        onClick={() => {
+                          const amount = order.bill.grandTotalPaise;
+                          const confirmed = order.paymentMethod !== "cod" || window.confirm(`Confirm you received ₹${(amount / 100).toFixed(2)} in cash from the customer? This records the full COD collection.`);
+                          if (confirmed) void updateStatus(order.id, "delivered", order.paymentMethod === "cod");
+                        }}
+                        className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
                       >
-                        📦 Pick Up Crate
+                        {order.paymentMethod === "cod" ? `💵 Collect ₹${(order.bill.grandTotalPaise / 100).toFixed(2)} & Deliver` : "✅ Mark Delivered"}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const amount = order.bill.grandTotalPaise;
-                        const confirmed = order.paymentMethod !== "cod" || window.confirm(`Confirm you received ₹${(amount / 100).toFixed(2)} in cash from the customer? This records the full COD collection.`);
-                        if (confirmed) void updateStatus(order.id, "delivered", order.paymentMethod === "cod");
-                      }}
-                      className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
-                    >
-                      {order.paymentMethod === "cod" ? `💵 Collect ₹${(order.bill.grandTotalPaise / 100).toFixed(2)} & Deliver` : "✅ Mark Delivered"}
-                    </button>
                   </div>
                 </div>
               </div>
@@ -667,6 +949,24 @@ export default function RiderPanelPage() {
           })
         )}
       </main>
+
+      <nav aria-label="Rider navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E8E5F2] bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
+        <div className="mx-auto grid max-w-3xl grid-cols-3 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
+          <button type="button" aria-current={riderTab === "orders" ? "page" : undefined} onClick={() => setRiderTab("orders")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "orders" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+            <span className="text-xl leading-none">📦</span>
+            <span>Orders</span>
+          </button>
+          <button type="button" aria-current={riderTab === "requests" ? "page" : undefined} onClick={() => setRiderTab("requests")} className={`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "requests" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+            <span className="text-xl leading-none">💬</span>
+            <span>Custom Requests</span>
+            {customRequests.filter((request) => request.status !== "completed" && request.status !== "cancelled").length > 0 && <span className="absolute right-5 top-1 h-2 w-2 rounded-full bg-[#F8CB46]" />}
+          </button>
+          <button type="button" aria-current={riderTab === "account" ? "page" : undefined} onClick={() => setRiderTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "account" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+            <span className="text-xl leading-none">👤</span>
+            <span>Account</span>
+          </button>
+        </div>
+      </nav>
 
       {chatRequest && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
@@ -678,14 +978,44 @@ export default function RiderPanelPage() {
             <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
               {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">No messages yet. Message the customer with an update.</p> :
                 chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
-                  <p className="whitespace-pre-wrap text-sm">{msg.message}</p><p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
+                  {msg.mediaType === "image" && msg.mediaUrl ? <a href={chatMediaUrls[msg.id] ?? undefined} target="_blank" rel="noreferrer"><img src={chatMediaUrls[msg.id] ?? ""} alt="Chat attachment" className="mb-2 max-h-64 max-w-full rounded-xl object-contain" /></a> : null}
+                  {msg.mediaType === "audio" && msg.mediaUrl ? <audio controls preload="metadata" src={chatMediaUrls[msg.id]} className="mb-2 max-w-full" /> : null}
+                  {msg.message ? <p className="whitespace-pre-wrap text-sm">{msg.message}</p> : null}
+                  <p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
                 </div>)}
               <div ref={chatEndRef} />
             </div>
-            <form onSubmit={sendChatMessage} className="flex gap-2 border-t border-[#E8E5F2] p-3">
+            <div className="border-t border-[#E8E5F2] px-3 pt-3">
+              <button type="button" onClick={() => setProductFinderOpen((open) => !open)} className="text-xs font-extrabold text-[#6554D9]">
+                {productFinderOpen ? "− Hide product suggestions" : "+ Share a product and price"}
+              </button>
+              {productFinderOpen && <div className="mt-2 space-y-2">
+                <form onSubmit={(event) => { event.preventDefault(); void searchChatProducts(); }} className="flex gap-2">
+                  <input value={productQuery} onChange={(event) => setProductQuery(event.target.value)} placeholder="Search OMINO products…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-xs outline-none focus:border-[#6554D9]" />
+                  <button type="submit" disabled={!productQuery.trim() || productSearchLoading} className="rounded-xl bg-[#EFEDFF] px-3 py-2 text-xs font-extrabold text-[#6554D9] disabled:opacity-50">{productSearchLoading ? "…" : "Search"}</button>
+                </form>
+                {chatProducts.length > 0 && <div className="max-h-48 space-y-2 overflow-y-auto">
+                  {chatProducts.map((product) => <div key={product.id} className="flex items-center gap-2 rounded-xl border border-[#E8E5F2] p-2">
+                    <img src={product.imageUrl?.startsWith("http") ? product.imageUrl : `${API_URL}${product.imageUrl ?? ""}`} alt="" className="h-12 w-12 rounded-lg bg-[#F7F6FC] object-contain" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-extrabold text-[#19172B]">{product.emoji} {product.name}</p>
+                      <p className="truncate text-[10px] text-[#706D83]">{product.brand} · {product.unit}</p>
+                      <p className="text-xs font-black text-[#0C831F]">{formatInr(product.pricePaise)} {product.mrpPaise > product.pricePaise && <span className="ml-1 font-normal text-[#8A879A] line-through">{formatInr(product.mrpPaise)}</span>}</p>
+                    </div>
+                    <button type="button" onClick={() => void sendProductSuggestion(product)} disabled={chatSending} className="rounded-lg bg-[#6554D9] px-2.5 py-2 text-[10px] font-extrabold text-white disabled:opacity-50">Send</button>
+                  </div>)}
+                </div>}
+                {!productSearchLoading && productQuery.trim() && chatProducts.length === 0 && <p className="text-[10px] text-[#706D83]">No matching products yet. Try another name.</p>}
+              </div>}
+            </div>
+            <form onSubmit={sendChatMessage} className="flex items-center gap-2 border-t border-[#E8E5F2] p-3">
               <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message customer…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" />
-              <button disabled={!chatDraft.trim() || chatSending} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button>
+              <button type="button" onClick={() => photoInputRef.current?.click()} disabled={mediaUploading || recording} aria-label="Attach photo" title="Attach photo" className="rounded-xl border border-[#E8E5F2] px-3 py-2 text-lg disabled:opacity-50">📷</button>
+              <button type="button" onClick={() => void toggleVoiceRecording()} disabled={mediaUploading} aria-label={recording ? "Stop recording" : "Record voice message"} title={recording ? "Stop and send recording" : "Record voice message"} className={`rounded-xl px-3 py-2 text-lg disabled:opacity-50 ${recording ? "bg-red-100 text-red-700" : "border border-[#E8E5F2]"}`}>{recording ? "⏹" : "🎙️"}</button>
+              <button disabled={!chatDraft.trim() || chatSending || mediaUploading || recording} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button>
+              <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void sendChatMedia(file, file.name); event.currentTarget.value = ""; }} />
             </form>
+            {(recording || mediaUploading) && <p className="border-t border-[#E8E5F2] px-4 pb-3 text-[11px] font-semibold text-[#6554D9]">{recording ? "● Recording… tap stop to send" : "Uploading attachment…"}</p>}
           </section>
         </div>
       )}

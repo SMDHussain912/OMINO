@@ -40,8 +40,9 @@ export type ProductVariant = {
   unit: string;
   pricePaise: number;
   mrpPaise: number;
-  inStock: boolean;
 };
+
+export type Merchant = { id: string; name: string; phone: string; email: string; address: string; isActive: boolean; createdAt: string };
 
 export type Product = {
   id: string;
@@ -55,10 +56,10 @@ export type Product = {
   imageUrl?: string | null;
   pricePaise: number;
   mrpPaise: number;
-  stock: number;
-  inStock: boolean;
   categoryId: string;
   categoryName: string;
+  merchantId?: string;
+  merchantName?: string;
   variants?: ProductVariant[];
 };
 
@@ -163,6 +164,7 @@ export type Order = {
   codCollectedAt?: string | null;
   codCollectedAmountPaise?: number | null;
   codCollectedByRiderId?: string | null;
+  merchantReady?: boolean;
   etaMinutes: number;
   createdAt: string;
   address: Address;
@@ -196,7 +198,6 @@ export type AdminStats = {
   totalOrders: number;
   activeOrders: number;
   totalProducts: number;
-  outOfStockCount: number;
   serviceAreasCount: number;
 };
 
@@ -279,6 +280,11 @@ export type CustomRequestMessage = {
   senderRole: "customer" | "rider";
   senderId: string;
   message: string;
+  mediaType: "text" | "image" | "audio";
+  mediaUrl: string | null;
+  mediaContentType: string | null;
+  mediaSizeBytes: number | null;
+  durationSeconds: number | null;
   readAt: string | null;
   createdAt: string;
 };
