@@ -40,7 +40,6 @@ export type ProductVariant = {
   unit: string;
   pricePaise: number;
   mrpPaise: number;
-  inStock: boolean;
 };
 
 export type Merchant = { id: string; name: string; phone: string; email: string; address: string; isActive: boolean; createdAt: string };
@@ -57,8 +56,6 @@ export type Product = {
   imageUrl?: string | null;
   pricePaise: number;
   mrpPaise: number;
-  stock: number;
-  inStock: boolean;
   categoryId: string;
   categoryName: string;
   merchantId?: string;
