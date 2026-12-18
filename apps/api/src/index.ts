@@ -2689,27 +2689,20 @@ async function scanNearbyRiders(pincode: string) {
   const dbRiders = await db
     .select()
     .from(riders)
-    .where(and(eq(riders.isActive, true), eq(riders.isOnline, true)))
+    .where(and(
+      eq(riders.isActive, true),
+      eq(riders.isOnline, true),
+      eq(riders.pincode, pincode),
+    ))
     .orderBy(desc(riders.createdAt));
 
-  const defaultFleet = [
-    { name: "Arjun K.", phone: "+91 98450 11223", vehicle: "EV Scooter · KA-01-EV-4421", baseDist: 0.4, baseEta: 3 },
-    { name: "Rohan S.", phone: "+91 98801 44556", vehicle: "EV Bike · KA-05-EV-9012", baseDist: 0.9, baseEta: 5 },
-    { name: "Vikram M.", phone: "+91 99002 77889", vehicle: "EV Scooter · KA-03-EV-2190", baseDist: 1.4, baseEta: 7 },
-    { name: "Karthik R.", phone: "+91 97410 33445", vehicle: "EV Cargo · KA-04-EV-7731", baseDist: 1.8, baseEta: 9 },
-  ];
-  const customFleet = dbRiders.map((r, i) => ({
+  const fleet = dbRiders.map((r, i) => ({
     name: r.name,
     phone: r.phone,
     vehicle: r.vehicle,
-    baseDist: r.pincode === pincode ? 0.4 + i * 0.2 : 1.1 + i * 0.3,
-    baseEta: r.pincode === pincode ? 3 + i * 2 : 6 + i * 2,
+    baseDist: 0.4 + i * 0.2,
+    baseEta: 3 + i * 2,
   }));
-  const seenPhones = new Set(customFleet.map((r) => r.phone));
-  const fleet = [
-    ...customFleet,
-    ...defaultFleet.filter((r) => !seenPhones.has(r.phone)),
-  ];
   const seed = pincode.split("").reduce((s, ch) => s + ch.charCodeAt(0), 0);
   const count = Math.min(fleet.length, 3 + (seed % 2));
   return fleet.slice(0, count).map((r, i) => ({
@@ -2791,7 +2784,10 @@ app.post("/requests", async (c) => {
 app.get("/rider/requests", async (c) => {
   const rider = await requireRider(c);
   const rows = await db.select().from(customRequests)
-    .where(or(and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode)), eq(customRequests.assignedRiderPhone, rider.phone)))
+    .where(or(
+      ...(rider.isOnline ? [and(eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode))] : []),
+      eq(customRequests.assignedRiderPhone, rider.phone),
+    ))
     .orderBy(desc(customRequests.createdAt)).limit(40);
   return c.json({
     requests: rows.map((row) =>
@@ -3106,6 +3102,7 @@ app.get("/admin/riders", async (c) => {
       pincode: r.pincode,
       rating: r.rating,
       isActive: r.isActive,
+      isOnline: r.isOnline,
       createdAt: r.createdAt.toISOString(),
     })),
   });
