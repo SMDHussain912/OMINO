@@ -103,6 +103,7 @@ import {
 } from "./lib/payments";
 import { remainingEta, statusFromAge, trackingFromOrder } from "./lib/status";
 import { downloadDriveImage, uploadDriveImage } from "./lib/google-drive";
+import { getChatMediaReadUrl, isChatMediaConfigured, uploadChatMedia } from "./lib/chat-media";
 
 type Variables = {
   user: User | null;
@@ -2807,6 +2808,33 @@ app.patch("/rider/requests/:id/accept", async (c) => {
   return c.json({ request: serializeCustomRequest(updated) });
 });
 
+function serializeChatMessage(row: typeof customRequestMessages.$inferSelect) {
+  return {
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    readAt: row.readAt?.toISOString() ?? null,
+    mediaUrl: row.mediaObjectKey ? getChatMediaReadUrl(row.mediaObjectKey) : null,
+  };
+}
+
+function chatMediaDetails(file: File) {
+  const mimeType = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  const allowed: Record<string, { type: "image" | "audio"; extension: string; maxBytes: number }> = {
+    "image/jpeg": { type: "image", extension: "jpg", maxBytes: 8 * 1024 * 1024 },
+    "image/png": { type: "image", extension: "png", maxBytes: 8 * 1024 * 1024 },
+    "image/webp": { type: "image", extension: "webp", maxBytes: 8 * 1024 * 1024 },
+    "image/gif": { type: "image", extension: "gif", maxBytes: 8 * 1024 * 1024 },
+    "audio/webm": { type: "audio", extension: "webm", maxBytes: 12 * 1024 * 1024 },
+    "audio/ogg": { type: "audio", extension: "ogg", maxBytes: 12 * 1024 * 1024 },
+    "audio/mp4": { type: "audio", extension: "m4a", maxBytes: 12 * 1024 * 1024 },
+    "audio/mpeg": { type: "audio", extension: "mp3", maxBytes: 12 * 1024 * 1024 },
+    "audio/wav": { type: "audio", extension: "wav", maxBytes: 12 * 1024 * 1024 },
+    "audio/x-wav": { type: "audio", extension: "wav", maxBytes: 12 * 1024 * 1024 },
+    "audio/aac": { type: "audio", extension: "aac", maxBytes: 12 * 1024 * 1024 },
+  };
+  return { mimeType, details: allowed[mimeType] };
+}
+
 app.get("/requests/:id/messages", async (c) => {
   const user = requireUser(c.get("user"));
   const requestId = c.req.param("id");
@@ -2816,7 +2844,7 @@ app.get("/requests/:id/messages", async (c) => {
   if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
   const rows = await db.select().from(customRequestMessages)
     .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
-  return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })) });
+  return c.json({ messages: rows.map(serializeChatMessage) });
 });
 
 app.post("/requests/:id/messages/read", async (c) => {
@@ -2830,6 +2858,42 @@ app.post("/requests/:id/messages/read", async (c) => {
   await db.update(customRequestMessages).set({ readAt })
     .where(and(eq(customRequestMessages.requestId, requestId), eq(customRequestMessages.senderRole, "rider"), isNull(customRequestMessages.readAt)));
   return c.json({ ok: true, readAt: readAt.toISOString() });
+});
+
+app.post("/requests/:id/messages/media", async (c) => {
+  const user = requireUser(c.get("user"));
+  const requestId = c.req.param("id");
+  const [request] = await db.select().from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
+  if (!request) return c.json({ error: "Custom request not found" }, 404);
+  if (request.status !== "accepted" || !request.assignedRiderPhone) {
+    return c.json({ error: "Chat opens after a rider accepts your request" }, 409);
+  }
+  if (!isChatMediaConfigured()) return c.json({ error: "Chat media storage is not configured" }, 503);
+  const form = await c.req.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) return c.json({ error: "Choose an image or voice recording" }, 400);
+  const { mimeType, details } = chatMediaDetails(file);
+  if (!details) return c.json({ error: "Unsupported media format" }, 415);
+  if (file.size < 1 || file.size > details.maxBytes) {
+    return c.json({ error: details.type === "image" ? "Images must be 8 MB or smaller" : "Voice messages must be 12 MB or smaller" }, 413);
+  }
+  const durationRaw = Number(form.get("durationSeconds") ?? 0);
+  const durationSeconds = details.type === "audio" && Number.isFinite(durationRaw)
+    ? Math.max(0, Math.min(120, Math.round(durationRaw))) : null;
+  const objectKey = `custom-requests/${requestId}/${randomToken(24)}.${details.extension}`;
+  try {
+    await uploadChatMedia(objectKey, mimeType, new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    console.error("[chat-media] customer upload failed", error);
+    return c.json({ error: "Could not upload media. Try again." }, 502);
+  }
+  const [created] = await db.insert(customRequestMessages).values({
+    requestId, senderRole: "customer", senderId: user.id, message: "",
+    mediaType: details.type, mediaObjectKey: objectKey, mediaContentType: mimeType,
+    mediaSizeBytes: file.size, durationSeconds,
+  }).returning();
+  return c.json({ message: serializeChatMessage(created) }, 201);
 });
 
 app.post("/requests/:id/messages", async (c) => {
@@ -2859,7 +2923,7 @@ app.get("/rider/requests/:id/messages", async (c) => {
   if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
   const rows = await db.select().from(customRequestMessages)
     .where(eq(customRequestMessages.requestId, requestId)).orderBy(customRequestMessages.createdAt);
-  return c.json({ messages: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), readAt: row.readAt?.toISOString() ?? null })) });
+  return c.json({ messages: rows.map(serializeChatMessage) });
 });
 
 app.post("/rider/requests/:id/messages/read", async (c) => {
@@ -2873,6 +2937,46 @@ app.post("/rider/requests/:id/messages/read", async (c) => {
   await db.update(customRequestMessages).set({ readAt })
     .where(and(eq(customRequestMessages.requestId, requestId), eq(customRequestMessages.senderRole, "customer"), isNull(customRequestMessages.readAt)));
   return c.json({ ok: true, readAt: readAt.toISOString() });
+});
+
+app.post("/rider/requests/:id/messages/media", async (c) => {
+  const rider = await requireRider(c);
+  const requestId = c.req.param("id");
+  const [request] = await db.select().from(customRequests)
+    .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
+  if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
+  if (request.status !== "accepted") return c.json({ error: "Chat is only available while the request is accepted" }, 409);
+  if (!isChatMediaConfigured()) return c.json({ error: "Chat media storage is not configured" }, 503);
+  const form = await c.req.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) return c.json({ error: "Choose an image or voice recording" }, 400);
+  const { mimeType, details } = chatMediaDetails(file);
+  if (!details) return c.json({ error: "Unsupported media format" }, 415);
+  if (file.size < 1 || file.size > details.maxBytes) {
+    return c.json({ error: details.type === "image" ? "Images must be 8 MB or smaller" : "Voice messages must be 12 MB or smaller" }, 413);
+  }
+  const durationRaw = Number(form.get("durationSeconds") ?? 0);
+  const durationSeconds = details.type === "audio" && Number.isFinite(durationRaw)
+    ? Math.max(0, Math.min(120, Math.round(durationRaw))) : null;
+  const objectKey = `custom-requests/${requestId}/${randomToken(24)}.${details.extension}`;
+  try {
+    await uploadChatMedia(objectKey, mimeType, new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    console.error("[chat-media] rider upload failed", error);
+    return c.json({ error: "Could not upload media. Try again." }, 502);
+  }
+  const [created] = await db.insert(customRequestMessages).values({
+    requestId, senderRole: "rider", senderId: rider.id, message: "",
+    mediaType: details.type, mediaObjectKey: objectKey, mediaContentType: mimeType,
+    mediaSizeBytes: file.size, durationSeconds,
+  }).returning();
+  if (request.userId) await pushNotificationSafely({
+    userId: request.userId,
+    title: details.type === "image" ? "Photo from your rider" : "Voice message from your rider",
+    body: details.type === "image" ? "Your rider sent a photo." : "Your rider sent a voice message.",
+    type: "order",
+  });
+  return c.json({ message: serializeChatMessage(created) }, 201);
 });
 
 app.post("/rider/requests/:id/messages", async (c) => {
