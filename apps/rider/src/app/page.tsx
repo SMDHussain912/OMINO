@@ -15,7 +15,7 @@ export default function RiderPanelPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [savedToken, setSavedToken] = useState<string | null>(null);
-  const [online, setOnline] = useState(true);
+  const [online, setOnline] = useState(false);
   const [gpsActive, setGpsActive] = useState(false);
   const [lastGps, setLastGps] = useState<{ lat: number; lng: number } | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
@@ -103,6 +103,7 @@ export default function RiderPanelPage() {
       // failures do not prevent a valid rider session from loading.
       if (activeRiderTokenRef.current !== token) return;
       const nextOrders: AdminOrder[] = json.orders ?? [];
+      if (typeof json.isOnline === "boolean") setOnline(json.isOnline);
       {
         const reqJson = await reqRes.json().catch(() => ({}));
         const nextRequests: CustomRequest[] = reqJson.requests ?? [];
@@ -146,13 +147,13 @@ export default function RiderPanelPage() {
   }, [loadOrders]);
 
   useEffect(() => {
-    if (!savedToken || !online) return;
+    if (!savedToken) return;
     const timer = setInterval(() => loadOrders(), 5000);
     return () => clearInterval(timer);
   }, [savedToken, online, loadOrders]);
 
   useEffect(() => {
-    if (!savedToken || !online) return;
+    if (!savedToken) return;
     let cancelled = false;
     const pollUnread = async () => {
       if (unreadPollInFlightRef.current) return;
@@ -398,6 +399,24 @@ export default function RiderPanelPage() {
     }
   }
 
+  async function toggleRiderAvailability() {
+    if (!savedToken) return;
+    const nextOnline = !online;
+    try {
+      const response = await fetch(`${API_URL}/rider/availability`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${savedToken}` },
+        body: JSON.stringify({ isOnline: nextOnline }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Could not update availability");
+      setOnline(result.isOnline);
+      notify(result.isOnline ? "You are now online and can receive custom requests" : "You are now offline");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not update availability");
+    }
+  }
+
   async function signIn() {
     setLoginLoading(true); setError(null);
     try {
@@ -405,7 +424,7 @@ export default function RiderPanelPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.token) throw new Error(json.error ?? "Invalid email or password");
       window.sessionStorage.setItem("omino_rider_token", json.token);
-      activeRiderTokenRef.current = json.token; setSavedToken(json.token);
+      activeRiderTokenRef.current = json.token; setSavedToken(json.token); setOnline(Boolean(json.rider?.isOnline));
       void requestNotificationPermission(); await loadOrders(json.token);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to sign in"); }
     finally { setLoginLoading(false); }
@@ -616,7 +635,7 @@ export default function RiderPanelPage() {
               <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p></div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setOnline((value) => !value)} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{online ? "Go offline" : "Go online"}</button>
+              <button type="button" onClick={() => void toggleRiderAvailability()} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{online ? "Go offline" : "Go online"}</button>
               <button type="button" onClick={() => setGpsActive((value) => !value)} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{gpsActive ? "Stop GPS sharing" : "Start GPS sharing"}</button>
             </div>
             <p className="text-[11px] leading-relaxed text-[#706D83]">Payout is an estimate based on completed deliveries, not a verified settlement report.</p>
