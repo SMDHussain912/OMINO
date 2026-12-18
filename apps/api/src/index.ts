@@ -2395,15 +2395,15 @@ app.patch("/rider/orders/:id/status", async (c) => {
   if (body.status !== "out_for_delivery" && body.status !== "delivered") {
     return c.json({ error: "Riders can only start delivery or confirm delivery" }, 400);
   }
-  if (body.status === "delivered" && rawBody.cashCollected !== true) {
-    return c.json({ error: "Confirm that the full Cash on Delivery amount was collected first." }, 400);
-  }
   const [row] = await db
     .select()
     .from(orders)
     .where(and(eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id)))
     .limit(1);
   if (!row) return c.json({ error: "Assigned order not found" }, 404);
+  if (body.status === "delivered" && row.paymentMethod === "cod" && rawBody.cashCollected !== true) {
+    return c.json({ error: "Confirm that the full Cash on Delivery amount was collected first." }, 400);
+  }
   const currentStatus = statusFromAge(row.createdAt, new Date(), row.cancelledAt, row.statusOverride);
   if ((body.status === "out_for_delivery" && currentStatus !== "packing") ||
       (body.status === "delivered" && currentStatus !== "out_for_delivery")) {
