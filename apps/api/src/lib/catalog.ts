@@ -22,7 +22,7 @@ export function toProduct(row: {
   merchantName: string;
   stock: number | null;
 }): Product {
-  const stock = row.stock ?? 0;
+  const stock = 999;
   return {
     id: row.id,
     slug: row.slug,
