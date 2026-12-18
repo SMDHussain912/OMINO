@@ -2502,8 +2502,11 @@ app.post("/admin/merchants", async (c) => {
 app.post("/admin/products", async (c) => {
   await requireAdmin(c);
   const body = adminProductInputSchema.parse(await c.req.json());
+  const merchantConditions = body.merchantId
+    ? and(eq(merchants.id, body.merchantId), eq(merchants.isActive, true))
+    : eq(merchants.isActive, true);
   const [merchant] = await db.select({ id: merchants.id }).from(merchants)
-    .where(and(eq(merchants.id, body.merchantId), eq(merchants.isActive, true))).limit(1);
+    .where(merchantConditions).orderBy(merchants.createdAt).limit(1);
   if (!merchant) return c.json({ error: "Active merchant not found" }, 404);
   const slug = `${body.brand}-${body.name}-${body.unit}-${Date.now().toString(36)}`
     .toLowerCase()
@@ -2531,7 +2534,7 @@ app.post("/admin/products", async (c) => {
         pricePaise: body.pricePaise,
         mrpPaise: body.mrpPaise,
         categoryId: body.categoryId,
-        merchantId: body.merchantId,
+        merchantId: merchant.id,
         isBestseller: body.isBestseller,
         isDeal: body.isDeal,
       })
