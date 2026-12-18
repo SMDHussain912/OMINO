@@ -101,7 +101,9 @@ export const merchants = pgTable("merchants", {
   address: text("address").notNull().default(""),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+  uniqueIndex("merchants_email_unique").on(table.email).where(sql`${table.email} <> ''`),
+]);
 
 export const merchantSessions = pgTable("merchant_sessions", {
   id: uuid("id").defaultRandom().primaryKey(),
