@@ -1537,7 +1537,7 @@ app.post("/orders", async (c) => {
     .from(merchantOrderFulfillments)
     .where(eq(merchantOrderFulfillments.orderId, orderId));
   await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
-    sendPushToActor("merchant", merchantId)
+    sendPushToActor("merchant", merchantId, { title: "New OMINO order", body: "A new customer order is waiting in your store.", url: "/", tag: "omino-new-order" })
   ));
 
   return c.json({ order: await serializeOrder(orderId) });
@@ -3222,7 +3222,7 @@ app.post("/requests/:id/messages/media", async (c) => {
   }).returning();
   const [assignedRider] = await db.select({ id: riders.id })
     .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
-  if (assignedRider) await sendPushToActor("rider", assignedRider.id);
+  if (assignedRider) await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a message about their custom request.", url: "/", tag: "omino-rider-chat" });
   return c.json({ message: serializeChatMessage(created, new URL(c.req.url).origin, "customer") }, 201);
 });
 
@@ -3515,7 +3515,7 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
   if (!updated) {
     return c.json({ error: "Order changed while assigning rider. Refresh and try again." }, 409);
   }
-  if (body.riderId) await sendPushToActor("rider", body.riderId);
+  if (body.riderId) await sendPushToActor("rider", body.riderId, { title: "New delivery assigned", body: "A delivery is waiting in your Rider app.", url: "/", tag: "omino-new-delivery" });
 
   return c.json({ order: await serializeOrder(orderId) });
 });
