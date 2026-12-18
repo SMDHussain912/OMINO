@@ -1,4 +1,4 @@
-name: OMINO CI # merchant migration and stockless catalog
+name: OMINO CI # customer UI stockless compatibility fix
 
 on:
   push:
