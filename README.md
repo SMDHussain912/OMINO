@@ -13,10 +13,14 @@ pnpm db:seed
 pnpm dev:api
 pnpm dev:web
 pnpm dev:mobile
+pnpm dev:rider
+pnpm dev:merchant
 ```
 
 - API: http://127.0.0.1:4000
 - Web: http://127.0.0.1:3000
+- Rider portal: http://127.0.0.1:3002
+- Merchant portal: http://127.0.0.1:3003
 - Demo pincodes: `560034`, `560038`, `560095`, `560102`
 - Unserviceable example: `110001`
 - OTP is printed in the API logs and returned as `devOtp` in development.
@@ -30,7 +34,7 @@ pnpm dev:mobile
 
 ## Product image storage (Google Drive)
 
-Product photos uploaded from the admin dashboard are stored in a dedicated Google Drive folder. The API keeps the Drive file ID in PostgreSQL and streams image bytes through `/products/:id/image`; Google credentials never reach the browser or mobile app. Existing legacy data-URL images continue to work.
+Product photos uploaded from the admin dashboard and custom-request chat photos/voice notes are stored in a dedicated Google Drive folder. The API keeps the Drive file ID in PostgreSQL and streams image bytes through `/products/:id/image`; Google credentials never reach the browser or mobile app. Existing legacy data-URL images continue to work.
 
 ### Google Cloud / Drive setup
 
@@ -76,6 +80,11 @@ ALLOWED_ORIGINS=https://shop.example.com,https://admin.example.com,https://rider
 ```
 
 In production, the API denies browser CORS access when this allowlist is missing or an origin is not listed. Native mobile requests do not rely on browser CORS. Use HTTPS for all three web apps and the API, keep admin/rider credentials out of client bundles, and use individual accounts rather than sharing login credentials. Configure production OTP delivery before allowing real customer or rider sign-in; development OTP fallbacks are not production authentication.
+
+
+### Rider portal GPS behaviour
+
+The Rider portal uses the browser Geolocation API and sends location updates only while an active delivery is in progress and the portal is open. Browsers and mobile operating systems may suspend location updates when the tab is backgrounded or the device is locked; continuous background tracking is not guaranteed by this web portal. Keep the Rider screen open during a delivery. If uninterrupted background tracking is required, a native rider app with the platform's background-location permission and a real-device validation pass is required.
 
 ### WhatsApp OTP delivery
 
