@@ -837,13 +837,19 @@ export default function RiderPanelPage() {
                       </span>
                     )}
                     {order.status === "packing" && (
-                      <button
-                        type="button"
-                        onClick={() => void updateStatus(order.id, "out_for_delivery")}
-                        className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-white"
-                      >
-                        📦 Pick Up Crate
-                      </button>
+                      order.merchantReady === false ? (
+                        <span className="rounded-xl bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">
+                          Waiting for merchant items
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void updateStatus(order.id, "out_for_delivery")}
+                          className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-white"
+                        >
+                          📦 Pick Up Crate
+                        </button>
+                      )
                     )}
                     {order.status === "out_for_delivery" && (
                       <button
