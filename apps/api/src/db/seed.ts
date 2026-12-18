@@ -1,10 +1,11 @@
+import { eq } from "drizzle-orm";
 import { db, sql } from "./client";
 import {
   banners,
   cartItems,
   carts,
   categories,
-  inventory,
+  merchants,
   orderItems,
   orders,
   productReviews,
@@ -20,7 +21,6 @@ type SeedProduct = {
   emoji: string;
   price: number;
   mrp: number;
-  stock?: number;
   bestseller?: boolean;
   deal?: boolean;
 };
@@ -277,14 +277,18 @@ async function seed() {
   await db.delete(orders);
   await db.delete(cartItems);
   await db.delete(carts);
-  await db.delete(inventory);
   await db.delete(products);
   await db.delete(categories);
   await db.delete(banners);
   await db.delete(serviceAreas);
 
+  const [existingMerchant] = await db.select().from(merchants).where(eq(merchants.isActive, true)).limit(1);
+  const [defaultMerchant] = existingMerchant
+    ? [existingMerchant]
+    : await db.insert(merchants).values({ name: "OMINO Store" }).returning();
+
   await db.insert(serviceAreas).values([
-    { pincode: "533001", city: "Kakinada", storeName: "OMINO Kakinada Hub", etaMinutes: 10 },
+    { pincode: "533001", city: "Kakinada", storeName: "OMINO Kakinada", etaMinutes: 10 },
   ]);
 
   await db.insert(banners).values([
@@ -339,15 +343,13 @@ async function seed() {
             pricePaise: item.price * 100,
             mrpPaise: item.mrp * 100,
             categoryId: childRow.id,
+            merchantId: defaultMerchant.id,
             isBestseller: Boolean(item.bestseller),
             isDeal: Boolean(item.deal),
           })
           .returning();
 
-        await db.insert(inventory).values({
-          productId: product.id,
-          quantity: item.stock ?? 24,
-        });
+
       }
     }
   }
