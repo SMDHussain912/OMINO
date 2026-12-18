@@ -418,16 +418,6 @@ describe("OMINO API endpoints", () => {
       assert.equal(createProdRes.status, 200);
       product = ((await createProdRes.json()) as { product: { id: string } }).product;
     }
-    const raceStockSetup = await app.request(`/admin/products/${product.id}`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Admin-Key": "omino-admin-2026",
-      },
-      body: JSON.stringify({ stock: 4 }),
-    });
-    assert.equal(raceStockSetup.status, 200);
-
     const initialProductRes = await app.request(`/products/${product.id}`);
     assert.equal(initialProductRes.status, 200);
     const initialProductData = (await initialProductRes.json()) as { product: Record<string, unknown> };
@@ -1029,7 +1019,6 @@ describe("OMINO API endpoints", () => {
         tint: "#ECFDF3",
         pricePaise: 9900,
         mrpPaise: 12000,
-        stock: 4,
         categoryId: riderCategoryId,
       }),
     });
