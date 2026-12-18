@@ -2880,7 +2880,7 @@ app.get("/requests/:id/messages/:messageId/media", async (c) => {
   try {
     const media = await getChatMedia(message.mediaObjectKey);
     return new Response(media.bytes, { headers: {
-      "Content-Type": media.contentType,
+      "Content-Type": message.mediaContentType ?? media.contentType,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     } });
@@ -2913,7 +2913,7 @@ app.post("/requests/:id/messages/media", async (c) => {
     ? Math.max(0, Math.min(120, Math.round(durationRaw))) : null;
   const fileName = `custom-request-${requestId}-${randomToken(24)}.${details.extension}`;
   try {
-    var mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
+    mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
   } catch (error) {
     console.error("[chat-media] customer upload failed", error);
     return c.json({ error: "Could not upload media. Try again." }, 502);
@@ -3011,16 +3011,17 @@ app.post("/rider/requests/:id/messages/media", async (c) => {
   const durationRaw = Number(form.get("durationSeconds") ?? 0);
   const durationSeconds = details.type === "audio" && Number.isFinite(durationRaw)
     ? Math.max(0, Math.min(120, Math.round(durationRaw))) : null;
-  const objectKey = `custom-requests/${requestId}/${randomToken(24)}.${details.extension}`;
+  const fileName = `custom-request-${requestId}-${randomToken(24)}.${details.extension}`;
+  let mediaFileId: string;
   try {
-    await uploadChatMedia(objectKey, mimeType, new Uint8Array(await file.arrayBuffer()));
+    mediaFileId = await uploadChatMedia(fileName, mimeType, new Uint8Array(await file.arrayBuffer()));
   } catch (error) {
     console.error("[chat-media] rider upload failed", error);
     return c.json({ error: "Could not upload media. Try again." }, 502);
   }
   const [created] = await db.insert(customRequestMessages).values({
     requestId, senderRole: "rider", senderId: rider.id, message: "",
-    mediaType: details.type, mediaObjectKey: objectKey, mediaContentType: mimeType,
+    mediaType: details.type, mediaObjectKey: mediaFileId, mediaContentType: mimeType,
     mediaSizeBytes: file.size, durationSeconds,
   }).returning();
   if (request.userId) await pushNotificationSafely({
