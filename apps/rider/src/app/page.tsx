@@ -497,7 +497,7 @@ export default function RiderPanelPage() {
         // Keep the authenticated session in memory when browser storage is unavailable.
       }
       activeRiderTokenRef.current = json.token; setSavedToken(json.token); setOnline(Boolean(json.rider?.isOnline));
-      void requestNotificationPermission(); await loadOrders(json.token);
+      void requestNotificationPermission().catch(() => {}); await loadOrders(json.token);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to sign in"); }
     finally { setLoginLoading(false); }
   }
@@ -505,15 +505,19 @@ export default function RiderPanelPage() {
   const pushGps = useCallback(
     async (orderId: string, lat: number, lng: number) => {
       if (!savedToken) return;
-      const res = await fetch(`${API_URL}/rider/orders/${orderId}/location`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${savedToken}`,
-        },
-        body: JSON.stringify({ lat, lng }),
-      });
-      if (res.ok) setLastGps({ lat, lng });
+      try {
+        const res = await fetch(`${API_URL}/rider/orders/${orderId}/location`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${savedToken}`,
+          },
+          body: JSON.stringify({ lat, lng }),
+        });
+        if (res.ok) setLastGps({ lat, lng });
+      } catch {
+        // GPS updates are best-effort; network failures must not escape the geolocation callback.
+      }
     },
     [savedToken, notify],
   );
@@ -585,7 +589,7 @@ export default function RiderPanelPage() {
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
-        void Promise.all(orderIds.map((orderId) => pushGps(orderId, latitude, longitude)));
+        void Promise.all(orderIds.map((orderId) => pushGps(orderId, latitude, longitude))).catch(() => {});
       },
       (error) => {
         setGpsActive(false);
@@ -739,7 +743,7 @@ export default function RiderPanelPage() {
             <button type="button" onClick={() => {
               if (savedToken) {
                 void disableWebPush(savedToken, "rider").catch(() => {});
-                void fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${savedToken}` } });
+                void fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${savedToken}` } }).catch(() => {});
               }
               try { window.localStorage.removeItem("omino_rider_token"); window.sessionStorage.removeItem("omino_rider_token"); } catch {}
               activeRiderTokenRef.current = null;
