@@ -6,7 +6,7 @@ import {
   discountPercent,
   formatInr,
   type AdminOrder,
-  type AdminServiceArea,
+  type Merchant,
   type AdminStats,
   type Banner,
   type Category,
@@ -115,7 +115,7 @@ type OverviewPayload = {
   orders: AdminOrder[];
   categories: Category[];
   banners: Banner[];
-  serviceAreas: AdminServiceArea[];
+  merchants: Merchant[];
   coupons?: DynamicCoupon[];
   claims?: SupportClaim[];
   riders?: RiderProfile[];
@@ -188,6 +188,8 @@ export default function AdminPage() {
   const [inventoryAnalyticsLoading, setInventoryAnalyticsLoading] = useState(false);
   const [inventoryAnalyticsError, setInventoryAnalyticsError] = useState<string | null>(null);
   const [showNewProd, setShowNewProd] = useState(false);
+  const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", address: "" });
+  const [merchantBusy, setMerchantBusy] = useState(false);
   const [newProd, setNewProd] = useState({
     name: "",
     brand: "Farmcart",
@@ -197,6 +199,7 @@ export default function AdminPage() {
     priceRupees: "49",
     mrpRupees: "59",
     stock: "24",
+    merchantId: "",
     categoryId: "",
     imageDataUrl: null as string | null,
   });
@@ -1263,6 +1266,15 @@ export default function AdminPage() {
           </section>
         ) : tab === "products" ? (
           <section className="space-y-4">
+            <form onSubmit={async (e) => { e.preventDefault(); setMerchantBusy(true); try { await adminFetch("/admin/merchants", { method: "POST", body: JSON.stringify(newMerchant) }); setNewMerchant({ name: "", phone: "", email: "", address: "" }); notify("Merchant added"); loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not add merchant"); } finally { setMerchantBusy(false); } }} className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-2">
+              <div className="sm:col-span-2"><h2 className="text-sm font-extrabold text-[#14181F]">Merchants</h2><p className="mt-1 text-xs text-[#706D83]">Add stores here, then assign each product to one of them.</p></div>
+              <input required value={newMerchant.name} onChange={(e) => setNewMerchant((m) => ({ ...m, name: e.target.value }))} placeholder="Merchant name" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <input value={newMerchant.phone} onChange={(e) => setNewMerchant((m) => ({ ...m, phone: e.target.value }))} placeholder="Contact phone" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <input type="email" value={newMerchant.email} onChange={(e) => setNewMerchant((m) => ({ ...m, email: e.target.value }))} placeholder="Email (optional)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <input value={newMerchant.address} onChange={(e) => setNewMerchant((m) => ({ ...m, address: e.target.value }))} placeholder="Address (optional)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <button disabled={merchantBusy} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantBusy ? "Saving…" : "+ Add Merchant"}</button>
+              <div className="sm:col-span-2 flex flex-wrap gap-2">{(data?.merchants ?? []).map((merchant) => <span key={merchant.id} className="rounded-lg bg-[#F4F2FF] px-3 py-1.5 text-xs font-bold text-[#5143B8]">{merchant.name}</span>)}</div>
+            </form>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex w-full flex-wrap items-center gap-2">
                 <input
@@ -1325,7 +1337,7 @@ export default function AdminPage() {
                       tint: newProd.tint,
                       pricePaise: Math.round(Number(newProd.priceRupees) * 100),
                       mrpPaise: Math.round(Number(newProd.mrpRupees) * 100),
-                      stock: Number(newProd.stock),
+                      merchantId: newProd.merchantId,
                       categoryId: newProd.categoryId,
                       imageDataUrl: newProd.imageDataUrl,
                     }),
@@ -1403,6 +1415,15 @@ export default function AdminPage() {
                   placeholder="Stock"
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 />
+                <select
+                  required
+                  value={newProd.merchantId}
+                  onChange={(e) => setNewProd((p) => ({ ...p, merchantId: e.target.value }))}
+                  className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                >
+                  <option value="">Choose merchant</option>
+                  {(data?.merchants ?? []).filter((merchant) => merchant.isActive).map((merchant) => <option key={merchant.id} value={merchant.id}>{merchant.name}</option>)}
+                </select>
                 <select
                   value={newProd.categoryId}
                   onChange={(e) =>
@@ -1658,7 +1679,7 @@ export default function AdminPage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#706D83]">
                         <span>
-                          {p.brand} · {p.unit} · {p.categoryName} ·
+                          {p.brand} · {p.unit} · {p.categoryName} · {p.merchantName ?? "OMINO"} ·
                         </span>
                         <button
                           type="button"
