@@ -1202,6 +1202,67 @@ describe("OMINO API endpoints", () => {
     );
     assert.equal(duplicateRiderDelivery.status, 409);
 
+    // Wallet-paid deliveries must not require a COD cash-collection confirmation.
+    const prepaidCartItem = await app.request("/cart", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+        "X-Cart-Id": session.cart.id,
+      },
+      body: JSON.stringify({ productId: riderProduct.id, quantity: 1 }),
+    });
+    assert.equal(prepaidCartItem.status, 200);
+    const prepaidCheckout = await app.request("/orders", {
+      method: "POST",
+      headers: checkoutHeaders,
+      body: JSON.stringify({ addressId: address.id, paymentMethod: "wallet" }),
+    });
+    assert.equal(prepaidCheckout.status, 200);
+    const { order: prepaidOrder } = await prepaidCheckout.json() as { order: { id: string } };
+    const prepaidAssignment = await app.request(
+      `/admin/orders/${prepaidOrder.id}/assign-rider`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Key": "omino-admin-2026",
+        },
+        body: JSON.stringify({ riderId: createdRider.id }),
+      },
+    );
+    assert.equal(prepaidAssignment.status, 200);
+    const prepaidPickup = await app.request(
+      `/rider/orders/${prepaidOrder.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ status: "out_for_delivery" }),
+      },
+    );
+    assert.equal(prepaidPickup.status, 200);
+    const prepaidDelivered = await app.request(
+      `/rider/orders/${prepaidOrder.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${riderSession.token}`,
+        },
+        body: JSON.stringify({ status: "delivered" }),
+      },
+    );
+    assert.equal(prepaidDelivered.status, 200);
+    const prepaidDeliveredBody = await prepaidDelivered.json() as {
+      order: { status: string; paymentStatus: string; codCollectedAt: string | null };
+    };
+    assert.equal(prepaidDeliveredBody.order.status, "delivered");
+    assert.equal(prepaidDeliveredBody.order.paymentStatus, "paid");
+    assert.equal(prepaidDeliveredBody.order.codCollectedAt, null);
+
     const reopenDeliveredOrder = await app.request(
       `/admin/orders/${riderOrder.id}/status`,
       {
