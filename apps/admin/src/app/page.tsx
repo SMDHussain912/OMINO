@@ -1088,7 +1088,7 @@ export default function AdminPage() {
               { label: "Active Orders", value: data.stats.activeOrders },
               { label: "Products", value: data.stats.totalProducts },
 
-              { label: "Service Hubs", value: data.stats.serviceAreasCount },
+
             ].map((kpi) => (
               <div
                 key={kpi.label}
@@ -1482,7 +1482,7 @@ export default function AdminPage() {
                         <button
                           type="button"
                           onClick={() => openEditProductModal(p)}
-                          title="Click to edit price, discount & stock"
+                          title="Click to edit price and discount"
                           className="rounded-md bg-[#EFEDFF] px-1.5 py-0.5 font-extrabold text-[#6554D9] underline decoration-dotted hover:bg-[#ddf7e8]"
                         >
                           {formatInr(p.pricePaise)}
@@ -2399,40 +2399,6 @@ export default function AdminPage() {
                   }}
                   className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-amber-700"
                 />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-extrabold uppercase text-[#706D83]">
-                Stock / Stack Quantity
-              </label>
-              <div className="mt-1 flex items-center gap-2">
-                <input
-                  required
-                  type="number"
-                  min={0}
-                  value={editModal.stock}
-                  onChange={(e) =>
-                    setEditModal((prev) =>
-                      prev ? { ...prev, stock: e.target.value } : prev,
-                    )
-                  }
-                  className="w-28 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold"
-                />
-                {[0, 10, 25, 50].map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() =>
-                      setEditModal((prev) =>
-                        prev ? { ...prev, stock: String(q) } : prev,
-                      )
-                    }
-                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-bold hover:bg-zinc-100"
-                  >
-                    {q === 0 ? "Out (0)" : `Set ${q}`}
-                  </button>
-                ))}
               </div>
             </div>
 
