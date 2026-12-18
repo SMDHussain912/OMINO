@@ -3056,6 +3056,24 @@ app.post("/requests", async (c) => {
       type: "order",
     });
   }
+  if (nearbyRiders.length > 0) {
+    const riderRecipients = await db.select({ id: riders.id }).from(riders)
+      .where(and(
+        eq(riders.isActive, true),
+        eq(riders.isOnline, true),
+        eq(riders.pincode, body.pincode),
+      ))
+      .orderBy(desc(riders.createdAt))
+      .limit(nearbyRiders.length);
+    await Promise.allSettled(riderRecipients.map(({ id }) =>
+      sendPushToActor("rider", id, {
+        title: "New nearby custom request",
+        body: `A customer in ${body.pincode} needs help. Open Custom Requests to respond.`,
+        url: "/",
+        tag: "omino-custom-request",
+      })
+    ));
+  }
 
   return c.json({
     request: serializeCustomRequest(created),
