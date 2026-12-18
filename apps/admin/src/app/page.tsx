@@ -1454,7 +1454,7 @@ export default function AdminPage() {
               ))}
             </div>
           </section>
-        )}
+        ) : null}
 
         {tab === "coupons" && (
           <section className="space-y-4">
