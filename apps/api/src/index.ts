@@ -2489,6 +2489,10 @@ app.get("/merchant/orders", async (c) => {
 app.patch("/merchant/orders/:id/complete", async (c) => {
   const merchant = await requireMerchant(c);
   const orderId = c.req.param("id");
+  const [order] = await db.select({ userId: orders.userId, cancelledAt: orders.cancelledAt })
+    .from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!order) return c.json({ error: "Order not found" }, 404);
+  if (order.cancelledAt) return c.json({ error: "Cancelled orders cannot be completed" }, 409);
   const [updated] = await db.update(merchantOrderFulfillments)
     .set({ status: "completed", completedAt: new Date() })
     .where(and(
@@ -2509,9 +2513,7 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
     .from(merchantOrderFulfillments)
     .where(eq(merchantOrderFulfillments.orderId, orderId));
   const readyForPickup = portions.length > 0 && portions.every((portion) => portion.status === "completed");
-  const [order] = await db.select({ userId: orders.userId })
-    .from(orders).where(eq(orders.id, orderId)).limit(1);
-  if (order) await pushNotificationSafely({
+  await pushNotificationSafely({
     userId: order.userId,
     title: readyForPickup ? "All store items are ready" : "A store has prepared its items",
     body: readyForPickup
