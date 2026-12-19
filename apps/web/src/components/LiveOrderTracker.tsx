@@ -56,8 +56,16 @@ export function LiveOrderTracker({
   );
   const routeOrigin = hasLiveRiderLocation && riderCoords ? riderCoords : storeCoords;
   const routeDestination = customerCoords;
-  const directionsUrl = routeOrigin && routeDestination
-    ? `https://www.google.com/maps/dir/?api=1&origin=${routeOrigin.lat},${routeOrigin.lng}&destination=${routeDestination.lat},${routeDestination.lng}&travelmode=driving`
+  const destinationAddress = [
+    order.address.line1,
+    order.address.line2,
+    order.address.landmark,
+    order.address.city,
+    order.address.pincode,
+    "India",
+  ].filter(Boolean).join(", ");
+  const directionsUrl = routeOrigin && (routeDestination || destinationAddress)
+    ? `https://www.google.com/maps/dir/?api=1&origin=${routeOrigin.lat},${routeOrigin.lng}&destination=${routeDestination ? `${routeDestination.lat},${routeDestination.lng}` : encodeURIComponent(destinationAddress)}&travelmode=driving`
     : null;
   function handleDownloadReceipt() {
     const lines = [
@@ -174,6 +182,7 @@ export function LiveOrderTracker({
           <GoogleDeliveryMap
             origin={routeOrigin}
             destination={routeDestination}
+            destinationAddress={destinationAddress}
             live={hasLiveRiderLocation}
           />
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E7ECF0] px-3 py-2.5 text-[11px]">
