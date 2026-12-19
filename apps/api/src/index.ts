@@ -412,8 +412,16 @@ async function serializeOrder(
 }
 
 app.onError((error, c) => {
-  if (error.name === "ZodError") {
-    return c.json({ error: "Invalid request" }, 400);
+  if (error.name === "ZodError" && "issues" in error && Array.isArray(error.issues)) {
+    const details = error.issues
+      .map((issue) => {
+        const path = Array.isArray(issue.path) ? issue.path.join(".") : "";
+        return path ? `${path}: ${issue.message}` : issue.message;
+      })
+      .slice(0, 5);
+    return c.json({
+      error: details.length ? `Invalid request: ${details.join("; ")}` : "Invalid request",
+    }, 400);
   }
   const status = "status" in error && typeof error.status === "number" ? error.status : 500;
   if (status >= 500) {
