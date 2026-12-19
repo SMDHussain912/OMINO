@@ -125,7 +125,7 @@ export default function CategoriesPage() {
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xl"
                       style={{ backgroundColor: cat.tint }}
                     >
-                      {cat.emoji}
+                      {cat.emoji?.trim() || (cat.name.toLowerCase().includes("dairy") ? "🥛" : cat.name.toLowerCase().includes("fruit") ? "🍎" : cat.name.toLowerCase().includes("vegetable") ? "🥬" : cat.name.toLowerCase().includes("medicine") ? "💊" : cat.name.toLowerCase().includes("food") ? "🍽️" : "🛒")}
                     </span>
                     <span className="line-clamp-2 text-[10px] font-bold leading-tight sm:text-xs">
                       {cat.name}
