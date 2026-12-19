@@ -2566,7 +2566,11 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
       const [destination] = await db.select({ pincode: addresses.pincode })
         .from(addresses).where(eq(addresses.id, order.addressId)).limit(1);
       if (destination?.pincode) {
-        const candidates = await db.select({ id: riders.id, name: riders.name })
+        // Prefer riders registered for this pincode, but do not leave a
+        // ready order unassigned merely because the only online rider has
+        // a different profile pincode. The rider can still accept/reject
+        // operationally in the app; assignment is atomic below.
+        const localCandidates = await db.select({ id: riders.id, name: riders.name })
           .from(riders)
           .where(and(
             eq(riders.isActive, true),
@@ -2575,6 +2579,12 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
           ))
           .orderBy(asc(riders.createdAt))
           .limit(10);
+        const candidates = localCandidates.length > 0 ? localCandidates :
+          await db.select({ id: riders.id, name: riders.name })
+            .from(riders)
+            .where(and(eq(riders.isActive, true), eq(riders.isOnline, true)))
+            .orderBy(asc(riders.createdAt))
+            .limit(10);
         for (const candidate of candidates) {
           const [claimed] = await db.update(orders)
             .set({ assignedRiderId: candidate.id, statusOverride: "packing" })
@@ -2732,7 +2742,10 @@ app.get("/rider/orders", async (c) => {
   // delivery pincode. This also recovers orders that became ready before
   // automatic assignment was deployed.
   if (rider.isOnline) {
-    const waitingOrders = await db.select({
+    // Prefer orders in this rider's registered pincode. If none are
+    // available, let an online rider claim other ready orders too; otherwise
+    // a pincode profile mismatch can strand an order forever.
+    const localWaitingOrders = await db.select({
       id: orders.id,
       createdAt: orders.createdAt,
     })
@@ -2745,6 +2758,12 @@ app.get("/rider/orders", async (c) => {
       ))
       .orderBy(asc(orders.createdAt))
       .limit(20);
+    const waitingOrders = localWaitingOrders.length > 0 ? localWaitingOrders :
+      await db.select({ id: orders.id, createdAt: orders.createdAt })
+        .from(orders)
+        .where(and(isNull(orders.assignedRiderId), isNull(orders.cancelledAt)))
+        .orderBy(asc(orders.createdAt))
+        .limit(20);
 
     for (const waitingOrder of waitingOrders) {
       const portions = await db.select({ status: merchantOrderFulfillments.status })
