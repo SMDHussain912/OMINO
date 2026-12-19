@@ -56,10 +56,10 @@ export function LiveOrderTracker({
   const routeOrigin = hasLiveRiderLocation && riderCoords ? riderCoords : storeCoords;
   const routeDestination = customerCoords;
   const directionsUrl = routeOrigin && routeDestination
-    ? \`https://www.google.com/maps/dir/?api=1&origin=\${routeOrigin.lat},\${routeOrigin.lng}&destination=\${routeDestination.lat},\${routeDestination.lng}&travelmode=driving\`
+    ? `https://www.google.com/maps/dir/?api=1&origin=${routeOrigin.lat},${routeOrigin.lng}&destination=${routeDestination.lat},${routeDestination.lng}&travelmode=driving`
     : null;
   const embeddedMapUrl = routeOrigin && routeDestination
-    ? \`https://www.google.com/maps?output=embed&saddr=\${routeOrigin.lat},\${routeOrigin.lng}&daddr=\${routeDestination.lat},\${routeDestination.lng}\`
+    ? `https://www.google.com/maps?output=embed&saddr=${routeOrigin.lat},${routeOrigin.lng}&daddr=${routeDestination.lat},${routeDestination.lng}`
     : null;
   function handleDownloadReceipt() {
     const lines = [
@@ -169,13 +169,13 @@ export function LiveOrderTracker({
                   : "Route preview from the OMINO store to your delivery area"}
               </p>
             </div>
-            <span className={\`rounded-full px-2.5 py-1 text-[10px] font-extrabold \${hasLiveRiderLocation ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}\`}>
+            <span className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold ${hasLiveRiderLocation ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
               {hasLiveRiderLocation ? "● LIVE GPS" : "ROUTE PREVIEW"}
             </span>
           </div>
           {embeddedMapUrl ? (
             <iframe
-              title={\`Delivery route for order \${order.id}\`}
+              title={`Delivery route for order ${order.id}`}
               src={embeddedMapUrl}
               className="h-60 w-full border-0 bg-[#EEF2F3]"
               loading="lazy"
