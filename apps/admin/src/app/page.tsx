@@ -119,6 +119,10 @@ export default function AdminPage() {
 
   const [prodSearch, setProdSearch] = useState("");
   const [showNewProd, setShowNewProd] = useState(false);
+  const [showCategoryCreator, setShowCategoryCreator] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategoryParentId, setNewCategoryParentId] = useState("");
+  const [categoryBusy, setCategoryBusy] = useState(false);
   const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", password: "", confirmPassword: "", address: "" });
   const [showMerchantPassword, setShowMerchantPassword] = useState(false);
   const [showMerchantConfirmPassword, setShowMerchantConfirmPassword] = useState(false);
@@ -982,6 +986,31 @@ export default function AdminPage() {
                   {showNewProd ? "Cancel" : "+ Add Product"}
                 </button>
               </div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-sm font-extrabold text-[#14181F]">Categories</h2><p className="mt-1 text-xs text-[#706D83]">Create main categories and nested subcategories for products.</p></div>
+                <button type="button" onClick={() => setShowCategoryCreator((value) => !value)} className="rounded-xl border border-[#6554D9] bg-[#EFEDFF] px-3 py-2 text-xs font-extrabold text-[#5143B8]">{showCategoryCreator ? "Close" : "+ Create Category"}</button>
+              </div>
+              {showCategoryCreator && <form onSubmit={async (event) => {
+                event.preventDefault();
+                const name = newCategoryName.trim();
+                if (name.length < 2) { notify("Category name must contain at least 2 characters."); return; }
+                setCategoryBusy(true);
+                try {
+                  await adminFetch("/admin/categories", { method: "POST", body: JSON.stringify({ name, parentId: newCategoryParentId || null, tint: "#EFEDFF" }) });
+                  setNewCategoryName("");
+                  await loadOverview();
+                  notify(newCategoryParentId ? "Subcategory created." : "Main category created. You can now add subcategories.");
+                } catch (err) { notify(err instanceof Error ? err.message : "Could not create category"); }
+                finally { setCategoryBusy(false); }
+              }} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                <input required minLength={2} maxLength={60} value={newCategoryName} onChange={(event) => setNewCategoryName(event.target.value)} placeholder="Category name (e.g. Dairy)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                <select value={newCategoryParentId} onChange={(event) => setNewCategoryParentId(event.target.value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"><option value="">Main category (no parent)</option>{(data?.categories ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
+                <button type="submit" disabled={categoryBusy || newCategoryName.trim().length < 2} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{categoryBusy ? "Creating…" : "Create"}</button>
+              </form>}
+              <div className="mt-3 flex flex-wrap gap-2">{(data?.categories ?? []).map((category) => <span key={category.id} className="rounded-lg bg-[#F4F2FF] px-2.5 py-1.5 text-[11px] font-bold text-[#5143B8]">{category.name} <span className="font-normal text-[#706D83]">({category.children?.length ?? 0} subcategories)</span></span>)}{!(data?.categories ?? []).length && <p className="text-xs text-[#706D83]">No categories yet. Create your first main category.</p>}</div>
             </div>
 
             {showNewProd && (
