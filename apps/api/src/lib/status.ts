@@ -1,38 +1,5 @@
 import type { LatLng, OrderStatus, OrderTracking } from "@omino/shared";
 
-const RIDERS = [
-  {
-    name: "Ramesh Kumar",
-    phone: "+91 98450 11223",
-    vehicle: "EV Scooter · KA-01-OM-4021",
-    rating: "4.9",
-  },
-  {
-    name: "Karthik N.",
-    phone: "+91 99001 44556",
-    vehicle: "EV Scooter · KA-03-OM-1189",
-    rating: "4.8",
-  },
-  {
-    name: "Suresh Babu",
-    phone: "+91 97400 77889",
-    vehicle: "EV Scooter · KA-05-OM-7734",
-    rating: "5.0",
-  },
-];
-
-const PINCODE_COORDS: Record<string, LatLng> = {
-  "560001": { lat: 12.9716, lng: 77.5946 },
-  "560034": { lat: 12.9352, lng: 77.6245 },
-  "560038": { lat: 12.9784, lng: 77.6408 },
-  "560095": { lat: 12.9304, lng: 77.6285 },
-  "560102": { lat: 12.9121, lng: 77.6446 },
-};
-
-function lerp(a: number, b: number, t: number): number {
-  return Number((a + (b - a) * t).toFixed(6));
-}
-
 export function statusFromAge(
   _createdAt: Date,
   _now = new Date(),
@@ -76,16 +43,23 @@ export function trackingFromOrder(
   overrideRider?: { name: string; phone: string; vehicle: string; rating: string } | null,
 ): OrderTracking {
   const status = statusFromAge(createdAt, now, cancelledAt, statusOverride);
-  const riderIdx =
-    orderId.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0) %
-    RIDERS.length;
-  const rider = overrideRider ?? RIDERS[riderIdx];
-
-  const customerCoords = PINCODE_COORDS[pincode] ?? { lat: 12.9352, lng: 77.6245 };
-  const storeCoords: LatLng = {
-    lat: Number((customerCoords.lat - 0.0115).toFixed(6)),
-    lng: Number((customerCoords.lng - 0.0105).toFixed(6)),
+  const rider = overrideRider ?? {
+    name: "Delivery partner",
+    phone: "",
+    vehicle: "Delivery vehicle",
+    rating: "—",
   };
+
+  // Never fabricate customer, store, or rider coordinates. The map must
+  // remain unavailable until verified coordinates are supplied by the apps.
+  const customerCoords = null;
+  const storeCoords = null;
+  const riderCoords =
+    overrideCoords?.lat != null && overrideCoords?.lng != null &&
+    Number.isFinite(overrideCoords.lat) && Number.isFinite(overrideCoords.lng)
+      ? { lat: overrideCoords.lat, lng: overrideCoords.lng }
+      : null;
+
 
   let progressPercent = 18;
   let headline = "Order received at OMINO store";
@@ -111,23 +85,7 @@ export function trackingFromOrder(
     progressPercent = 14;
   }
 
-  const routeRatio =
-    status === "delivered"
-      ? 1
-      : status === "out_for_delivery"
-        ? (progressPercent - 55) / 45
-        : 0.05;
 
-  const riderCoords: LatLng =
-    overrideCoords?.lat != null &&
-    overrideCoords?.lng != null &&
-    status !== "delivered" &&
-    status !== "cancelled"
-      ? { lat: overrideCoords.lat, lng: overrideCoords.lng }
-      : {
-          lat: lerp(storeCoords.lat, customerCoords.lat, Math.max(0, Math.min(1, routeRatio))),
-          lng: lerp(storeCoords.lng, customerCoords.lng, Math.max(0, Math.min(1, routeRatio))),
-        };
 
   return {
     progressPercent,
@@ -137,7 +95,7 @@ export function trackingFromOrder(
     storeCoords,
     customerCoords,
     riderCoords,
-    riderLocationLive: overrideCoords?.lat != null && overrideCoords?.lng != null && status === "out_for_delivery",
+    riderLocationLive: riderCoords !== null && status === "out_for_delivery",
     rider,
   };
 }
