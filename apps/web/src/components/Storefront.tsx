@@ -603,7 +603,7 @@ export function Storefront() {
                         className="flex h-16 w-full items-center justify-center rounded-2xl border border-black/[0.04] text-3xl transition-transform duration-200 group-hover:scale-105 sm:h-20 sm:text-4xl"
                         style={{ backgroundColor: cat.tint }}
                       >
-                        {cat.emoji}
+                        {cat.emoji?.trim() || (cat.name.toLowerCase().includes("dairy") ? "🥛" : cat.name.toLowerCase().includes("fruit") ? "🍎" : cat.name.toLowerCase().includes("vegetable") ? "🥬" : cat.name.toLowerCase().includes("medicine") ? "💊" : cat.name.toLowerCase().includes("food") ? "🍽️" : "🛒")}
                       </div>
                       <span className="mt-2 line-clamp-2 text-[11px] font-bold text-[#14181F] sm:text-xs">
                         {cat.name}
