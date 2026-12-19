@@ -628,6 +628,15 @@ export default function AdminPage() {
     return list;
   }, [data?.categories]);
 
+  useEffect(() => {
+    if (!leafCategories.length) return;
+    setNewProd((current) =>
+      leafCategories.some((category) => category.id === current.categoryId)
+        ? current
+        : { ...current, categoryId: leafCategories[0].id },
+    );
+  }, [leafCategories]);
+
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
     const list = (data?.products ?? []).filter((product) => {
@@ -979,6 +988,12 @@ export default function AdminPage() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (!newProd.merchantId) { notify("Choose an active merchant."); return; }
+                  if (!newProd.categoryId || !leafCategories.some((category) => category.id === newProd.categoryId)) { notify("Choose a valid product category."); return; }
+                  const pricePaise = Math.round(Number(newProd.priceRupees) * 100);
+                  const mrpPaise = Math.round(Number(newProd.mrpRupees) * 100);
+                  if (!Number.isFinite(pricePaise) || pricePaise < 100 || !Number.isFinite(mrpPaise) || mrpPaise < 100) { notify("Price and MRP must each be at least ₹1."); return; }
+                  try {
                   await adminFetch("/admin/products", {
                     method: "POST",
                     body: JSON.stringify({
@@ -987,8 +1002,8 @@ export default function AdminPage() {
                       unit: newProd.unit,
                       emoji: newProd.emoji,
                       tint: newProd.tint,
-                      pricePaise: Math.round(Number(newProd.priceRupees) * 100),
-                      mrpPaise: Math.round(Number(newProd.mrpRupees) * 100),
+                      pricePaise,
+                      mrpPaise,
                       merchantId: newProd.merchantId,
                       categoryId: newProd.categoryId,
                       imageDataUrl: newProd.imageDataUrl,
@@ -997,7 +1012,10 @@ export default function AdminPage() {
                   setShowNewProd(false);
                   setNewProd((p) => ({ ...p, name: "", imageDataUrl: null }));
                   notify("Product created");
-                  loadOverview();
+                  await loadOverview();
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : "Could not create product");
+                  }
                 }}
                 className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-4"
               >
@@ -1068,12 +1086,14 @@ export default function AdminPage() {
                   <input required readOnly value={newProd.merchantId} className="sr-only" aria-label="Selected merchant ID" />
                 </div>
                 <select
+                  required
                   value={newProd.categoryId}
                   onChange={(e) =>
                     setNewProd((p) => ({ ...p, categoryId: e.target.value }))
                   }
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 >
+                  <option value="">Choose category</option>
                   {leafCategories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.label}
