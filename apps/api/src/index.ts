@@ -2528,8 +2528,12 @@ app.get("/merchant/orders", async (c) => {
 app.patch("/merchant/orders/:id/complete", async (c) => {
   const merchant = await requireMerchant(c);
   const orderId = c.req.param("id");
-  const [order] = await db.select({ userId: orders.userId, cancelledAt: orders.cancelledAt })
-    .from(orders).where(eq(orders.id, orderId)).limit(1);
+  const [order] = await db.select({
+    userId: orders.userId,
+    cancelledAt: orders.cancelledAt,
+    addressId: orders.addressId,
+    assignedRiderId: orders.assignedRiderId,
+  }).from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!order) return c.json({ error: "Order not found" }, 404);
   if (order.cancelledAt) return c.json({ error: "Cancelled orders cannot be completed" }, 409);
   const [updated] = await db.update(merchantOrderFulfillments)
@@ -2552,16 +2556,68 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
     .from(merchantOrderFulfillments)
     .where(eq(merchantOrderFulfillments.orderId, orderId));
   const readyForPickup = portions.length > 0 && portions.every((portion) => portion.status === "completed");
+
+  let assignedRiderId = order.assignedRiderId;
+  let assignmentStatus: "assigned" | "already_assigned" | "waiting_for_rider" | "not_ready" = "not_ready";
+  if (readyForPickup) {
+    if (assignedRiderId) {
+      assignmentStatus = "already_assigned";
+    } else {
+      const [destination] = await db.select({ pincode: addresses.pincode })
+        .from(addresses).where(eq(addresses.id, order.addressId)).limit(1);
+      if (destination?.pincode) {
+        const candidates = await db.select({ id: riders.id, name: riders.name })
+          .from(riders)
+          .where(and(
+            eq(riders.isActive, true),
+            eq(riders.isOnline, true),
+            eq(riders.pincode, destination.pincode),
+          ))
+          .orderBy(asc(riders.createdAt))
+          .limit(10);
+        for (const candidate of candidates) {
+          const [claimed] = await db.update(orders)
+            .set({ assignedRiderId: candidate.id, statusOverride: "packing" })
+            .where(and(eq(orders.id, orderId), isNull(orders.assignedRiderId), isNull(orders.cancelledAt)))
+            .returning({ assignedRiderId: orders.assignedRiderId });
+          if (claimed?.assignedRiderId) {
+            assignedRiderId = claimed.assignedRiderId;
+            assignmentStatus = "assigned";
+            await sendPushToActor("rider", candidate.id, {
+              title: "New delivery assigned",
+              body: "A customer order is ready for pickup. Open your OMINO Rider app.",
+              url: "/",
+              tag: `omino-order-${orderId}`,
+            }).catch((error) => console.warn("[web-push] automatic rider assignment alert failed", error));
+            break;
+          }
+        }
+        if (!assignedRiderId) assignmentStatus = "waiting_for_rider";
+      } else {
+        assignmentStatus = "waiting_for_rider";
+      }
+    }
+  }
   await pushNotificationSafely({
     userId: order.userId,
     title: readyForPickup ? "All store items are ready" : "A store has prepared its items",
     body: readyForPickup
-      ? "All merchants have completed their portions. Your rider can now pick up the order."
+      ? assignmentStatus === "assigned"
+        ? "Your order is ready and a nearby online rider has been assigned."
+        : assignmentStatus === "waiting_for_rider"
+          ? "Your order is ready. We are waiting for an online rider in your delivery area."
+          : "All merchants have completed their portions. Your rider can now pick up the order."
       : `${merchant.name} has prepared its portion of your order.`,
     type: "order",
     orderId,
   });
-  return c.json({ ok: true, readyForPickup, completedAt: updated.completedAt?.toISOString() ?? null });
+  return c.json({
+    ok: true,
+    readyForPickup,
+    assignmentStatus,
+    assignedRiderId,
+    completedAt: updated.completedAt?.toISOString() ?? null,
+  });
 });
 
 async function requireRider(c: { req: { header: (name: string) => string | undefined } }) {
