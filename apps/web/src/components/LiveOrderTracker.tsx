@@ -59,9 +59,6 @@ export function LiveOrderTracker({
   const directionsUrl = routeOrigin && routeDestination
     ? `https://www.google.com/maps/dir/?api=1&origin=${routeOrigin.lat},${routeOrigin.lng}&destination=${routeDestination.lat},${routeDestination.lng}&travelmode=driving`
     : null;
-  const embeddedMapUrl = routeOrigin && routeDestination
-    ? `https://www.google.com/maps?output=embed&saddr=${routeOrigin.lat},${routeOrigin.lng}&daddr=${routeDestination.lat},${routeDestination.lng}`
-    : null;
   function handleDownloadReceipt() {
     const lines = [
       "OMINO QUICK-COMMERCE RECEIPT",
