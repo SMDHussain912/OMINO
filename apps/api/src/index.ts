@@ -2727,6 +2727,50 @@ app.post("/rider/auth/logout", async (c) => {
 
 app.get("/rider/orders", async (c) => {
   const rider = await requireRider(c);
+
+  // Let an online rider atomically claim ready, unassigned orders in their own
+  // delivery pincode. This also recovers orders that became ready before
+  // automatic assignment was deployed.
+  if (rider.isOnline) {
+    const waitingOrders = await db.select({
+      id: orders.id,
+      createdAt: orders.createdAt,
+    })
+      .from(orders)
+      .innerJoin(addresses, eq(orders.addressId, addresses.id))
+      .where(and(
+        eq(addresses.pincode, rider.pincode),
+        isNull(orders.assignedRiderId),
+        isNull(orders.cancelledAt),
+      ))
+      .orderBy(asc(orders.createdAt))
+      .limit(20);
+
+    for (const waitingOrder of waitingOrders) {
+      const portions = await db.select({ status: merchantOrderFulfillments.status })
+        .from(merchantOrderFulfillments)
+        .where(eq(merchantOrderFulfillments.orderId, waitingOrder.id));
+      if (portions.length === 0 || portions.some((portion) => portion.status !== "completed")) continue;
+
+      const [claimed] = await db.update(orders)
+        .set({ assignedRiderId: rider.id, statusOverride: "packing" })
+        .where(and(
+          eq(orders.id, waitingOrder.id),
+          isNull(orders.assignedRiderId),
+          isNull(orders.cancelledAt),
+        ))
+        .returning({ id: orders.id });
+      if (claimed) {
+        await sendPushToActor("rider", rider.id, {
+          title: "New delivery assigned",
+          body: "A customer order is ready for pickup. Open your OMINO Rider app.",
+          url: "/",
+          tag: `omino-order-${waitingOrder.id}`,
+        }).catch((error) => console.warn("[web-push] rider claim alert failed", error));
+      }
+    }
+  }
+
   const orderRows = await db.select().from(orders)
     .where(eq(orders.assignedRiderId, rider.id)).orderBy(desc(orders.createdAt));
   const serialized: AdminOrder[] = [];
