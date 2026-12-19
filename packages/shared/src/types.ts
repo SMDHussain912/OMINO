@@ -144,9 +144,9 @@ export type OrderTracking = {
   headline: string;
   subtext: string;
   storeName: string;
-  storeCoords: LatLng;
-  customerCoords: LatLng;
-  riderCoords: LatLng;
+  storeCoords: LatLng | null;
+  customerCoords: LatLng | null;
+  riderCoords: LatLng | null;
   riderLocationLive: boolean;
   rider: {
     name: string;
