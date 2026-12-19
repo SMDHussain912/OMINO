@@ -119,7 +119,11 @@ export default function AdminPage() {
 
   const [prodSearch, setProdSearch] = useState("");
   const [showNewProd, setShowNewProd] = useState(false);
-  const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", password: "", address: "" });
+  const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", password: "", confirmPassword: "", address: "" });
+  const [showMerchantPassword, setShowMerchantPassword] = useState(false);
+  const [showMerchantConfirmPassword, setShowMerchantConfirmPassword] = useState(false);
+  const [showMerchantAccessPassword, setShowMerchantAccessPassword] = useState(false);
+  const [productMerchantDropdownOpen, setProductMerchantDropdownOpen] = useState(false);
   const [merchantAccess, setMerchantAccess] = useState({ merchantId: "", email: "", password: "" });
   const [merchantAccessBusy, setMerchantAccessBusy] = useState(false);
   const [merchantBusy, setMerchantBusy] = useState(false);
@@ -887,14 +891,27 @@ export default function AdminPage() {
           </section>
         ) : tab === "merchants" ? (
           <section className="space-y-4">
-            <form onSubmit={async (e) => { e.preventDefault(); setMerchantBusy(true); try { await adminFetch("/admin/merchants", { method: "POST", body: JSON.stringify(newMerchant) }); setNewMerchant({ name: "", phone: "", email: "", password: "", address: "" }); notify("Merchant added"); loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not add merchant"); } finally { setMerchantBusy(false); } }} className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-2">
+            <form onSubmit={async (e) => {
+              e.preventDefault();
+              if (newMerchant.password !== newMerchant.confirmPassword) { notify("Passwords do not match"); return; }
+              setMerchantBusy(true);
+              try {
+                const { confirmPassword, ...merchantPayload } = newMerchant;
+                await adminFetch("/admin/merchants", { method: "POST", body: JSON.stringify(merchantPayload) });
+                setNewMerchant({ name: "", phone: "", email: "", password: "", confirmPassword: "", address: "" });
+                setShowMerchantPassword(false); setShowMerchantConfirmPassword(false);
+                notify("Merchant added"); await loadOverview();
+              } catch (err) { notify(err instanceof Error ? err.message : "Could not add merchant"); }
+              finally { setMerchantBusy(false); }
+            }} className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-2">
               <div className="sm:col-span-2"><h2 className="text-sm font-extrabold text-[#14181F]">Merchants</h2><p className="mt-1 text-xs text-[#706D83]">Add stores here, set their login credentials, then assign products to them.</p></div>
               <input required value={newMerchant.name} onChange={(e) => setNewMerchant((m) => ({ ...m, name: e.target.value }))} placeholder="Merchant name" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input value={newMerchant.phone} onChange={(e) => setNewMerchant((m) => ({ ...m, phone: e.target.value }))} placeholder="Contact phone" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input required type="email" value={newMerchant.email} onChange={(e) => setNewMerchant((m) => ({ ...m, email: e.target.value }))} placeholder="Merchant login email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-              <input required type="password" minLength={10} value={newMerchant.password} onChange={(e) => setNewMerchant((m) => ({ ...m, password: e.target.value }))} placeholder="Temporary password (10+ characters)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <div className="relative"><input required type={showMerchantPassword ? "text" : "password"} minLength={10} value={newMerchant.password} onChange={(e) => setNewMerchant((m) => ({ ...m, password: e.target.value }))} placeholder="Password (10+ characters)" className="w-full rounded-xl border border-zinc-200 px-3 py-2 pr-16 text-xs" /><button type="button" onClick={() => setShowMerchantPassword((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[10px] font-bold text-[#5143B8]">{showMerchantPassword ? "Hide" : "Show"}</button></div>
+              <div className="relative"><input required type={showMerchantConfirmPassword ? "text" : "password"} minLength={10} value={newMerchant.confirmPassword} onChange={(e) => setNewMerchant((m) => ({ ...m, confirmPassword: e.target.value }))} placeholder="Confirm password" className="w-full rounded-xl border border-zinc-200 px-3 py-2 pr-16 text-xs" /><button type="button" onClick={() => setShowMerchantConfirmPassword((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[10px] font-bold text-[#5143B8]">{showMerchantConfirmPassword ? "Hide" : "Show"}</button></div>
               <input value={newMerchant.address} onChange={(e) => setNewMerchant((m) => ({ ...m, address: e.target.value }))} placeholder="Address (optional)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-              <button disabled={merchantBusy} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantBusy ? "Saving…" : "+ Add Merchant"}</button>
+              <button disabled={merchantBusy || newMerchant.password.length < 10 || newMerchant.password !== newMerchant.confirmPassword} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantBusy ? "Saving…" : "+ Add Merchant"}</button>
               <div className="sm:col-span-2 space-y-2">
                 <p className="text-[11px] font-extrabold text-[#706D83]">Existing stores · select one to set or reset its login</p>
                 <div className="flex flex-wrap gap-2">{(data?.merchants ?? []).map((merchant) => <button type="button" key={merchant.id} onClick={() => setMerchantAccess({ merchantId: merchant.id, email: merchant.email ?? "", password: "" })} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${merchantAccess.merchantId === merchant.id ? "bg-[#6554D9] text-white" : "bg-[#F4F2FF] text-[#5143B8]"}`}>{merchant.name}{merchant.email ? ` · ${merchant.email}` : " · Login not set"}</button>)}</div>
@@ -902,8 +919,8 @@ export default function AdminPage() {
               {merchantAccess.merchantId && <div className="sm:col-span-2 grid gap-2 rounded-xl border border-[#DCD6FF] bg-[#F8F7FF] p-3 sm:grid-cols-2">
                 <p className="sm:col-span-2 text-xs font-extrabold text-[#5143B8]">Set login credentials for selected store</p>
                 <input type="email" value={merchantAccess.email} onChange={(event) => setMerchantAccess((current) => ({ ...current, email: event.target.value }))} placeholder="Login email" className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
-                <input type="password" minLength={10} value={merchantAccess.password} onChange={(event) => setMerchantAccess((current) => ({ ...current, password: event.target.value }))} placeholder="New password (10+ characters)" className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
-                <button type="button" disabled={merchantAccessBusy || !/^\S+@\S+\.\S+$/.test(merchantAccess.email) || merchantAccess.password.length < 10} onClick={async () => { setMerchantAccessBusy(true); try { await adminFetch(`/admin/merchants/${merchantAccess.merchantId}/credentials`, { method: "PATCH", body: JSON.stringify({ email: merchantAccess.email, password: merchantAccess.password }) }); notify("Merchant login credentials saved"); setMerchantAccess((current) => ({ ...current, password: "" })); await loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not save merchant login"); } finally { setMerchantAccessBusy(false); } }} className="rounded-xl bg-[#5143B8] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantAccessBusy ? "Saving…" : "Save merchant login"}</button>
+                <div className="relative"><input type={showMerchantAccessPassword ? "text" : "password"} minLength={10} value={merchantAccess.password} onChange={(event) => setMerchantAccess((current) => ({ ...current, password: event.target.value }))} placeholder="New password (10+ characters)" className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 pr-16 text-xs" /><button type="button" onClick={() => setShowMerchantAccessPassword((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[10px] font-bold text-[#5143B8]">{showMerchantAccessPassword ? "Hide" : "Show"}</button></div>
+                <button type="button" disabled={merchantAccessBusy || !/^\\S+@\\S+\\.\\S+$/.test(merchantAccess.email) || merchantAccess.password.length < 10} onClick={async () => { setMerchantAccessBusy(true); try { await adminFetch(`/admin/merchants/${merchantAccess.merchantId}/credentials`, { method: "PATCH", body: JSON.stringify({ email: merchantAccess.email, password: merchantAccess.password }) }); notify("Merchant login credentials saved"); setMerchantAccess((current) => ({ ...current, password: "" })); await loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not save merchant login"); } finally { setMerchantAccessBusy(false); } }} className="rounded-xl bg-[#5143B8] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantAccessBusy ? "Saving…" : "Save merchant login"}</button>
               </div>}
             </form>
             <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4">
@@ -1037,12 +1054,15 @@ export default function AdminPage() {
                   placeholder="MRP (₹)"
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 />
-                <div className="space-y-1">
-                  <input type="search" value={merchantSearch} onChange={(e) => setMerchantSearch(e.target.value)} placeholder="Search merchants..." className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" aria-label="Search merchants" />
-                  <select required value={newProd.merchantId} onChange={(e) => setNewProd((p) => ({ ...p, merchantId: e.target.value }))} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs">
-                    <option value="">Choose merchant</option>
-                    {(data?.merchants ?? []).filter((merchant) => merchant.isActive && (!merchantSearch.trim() || merchant.name.toLowerCase().includes(merchantSearch.trim().toLowerCase()) || (merchant.email ?? "").toLowerCase().includes(merchantSearch.trim().toLowerCase()))).map((merchant) => <option key={merchant.id} value={merchant.id}>{merchant.name}{merchant.email ? ` · ${merchant.email}` : ""}</option>)}
-                  </select>
+                <div className="relative space-y-1">
+                  <label className="text-[11px] font-bold text-[#706D83]">Merchant</label>
+                  <input type="search" value={merchantSearch} onFocus={() => setProductMerchantDropdownOpen(true)} onChange={(e) => { setMerchantSearch(e.target.value); setProductMerchantDropdownOpen(true); setNewProd((p) => ({ ...p, merchantId: "" })); }} placeholder="Search and choose a merchant..." className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" aria-label="Search and choose merchant" aria-expanded={productMerchantDropdownOpen} />
+                  {productMerchantDropdownOpen && <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-[#DCD6FF] bg-white p-1 shadow-xl">
+                    {(data?.merchants ?? []).filter((merchant) => merchant.isActive && (!merchantSearch.trim() || [merchant.name, merchant.email ?? "", merchant.phone ?? ""].some((value) => value.toLowerCase().includes(merchantSearch.trim().toLowerCase())))).map((merchant) => <button type="button" key={merchant.id} onClick={() => { setNewProd((p) => ({ ...p, merchantId: merchant.id })); setMerchantSearch(merchant.name); setProductMerchantDropdownOpen(false); }} className={`block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-[#EFEDFF] ${newProd.merchantId === merchant.id ? "bg-[#EFEDFF] font-bold text-[#5143B8]" : "text-[#14181F]"}`}>{merchant.name}{merchant.email ? ` · ${merchant.email}` : ""}</button>)}
+                    {(data?.merchants ?? []).filter((merchant) => merchant.isActive && (!merchantSearch.trim() || [merchant.name, merchant.email ?? "", merchant.phone ?? ""].some((value) => value.toLowerCase().includes(merchantSearch.trim().toLowerCase())))).length === 0 && <p className="px-3 py-2 text-xs text-[#706D83]">No active merchants found.</p>}
+                  </div>}
+                  {!productMerchantDropdownOpen && newProd.merchantId && <p className="text-[10px] font-semibold text-emerald-700">Merchant selected</p>}
+                  <input required readOnly value={newProd.merchantId} className="sr-only" aria-label="Selected merchant ID" />
                 </div>
                 <select
                   value={newProd.categoryId}
