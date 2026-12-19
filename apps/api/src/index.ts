@@ -2738,34 +2738,31 @@ app.post("/rider/auth/logout", async (c) => {
 app.get("/rider/orders", async (c) => {
   const rider = await requireRider(c);
 
-  // Let an online rider atomically claim ready, unassigned orders in their own
-  // delivery pincode. This also recovers orders that became ready before
-  // automatic assignment was deployed.
+  // Recover ready, unassigned orders whenever an online rider polls.
+  // Evaluate readiness before preferring a pincode; otherwise pending local
+  // orders can hide ready orders in other pincodes.
   if (rider.isOnline) {
-    // Prefer orders in this rider's registered pincode. If none are
-    // available, let an online rider claim other ready orders too; otherwise
-    // a pincode profile mismatch can strand an order forever.
-    const localWaitingOrders = await db.select({
+    const waitingOrders = await db.select({
       id: orders.id,
       createdAt: orders.createdAt,
+      pincode: addresses.pincode,
     })
       .from(orders)
       .innerJoin(addresses, eq(orders.addressId, addresses.id))
       .where(and(
-        eq(addresses.pincode, rider.pincode),
         isNull(orders.assignedRiderId),
         isNull(orders.cancelledAt),
       ))
       .orderBy(asc(orders.createdAt))
-      .limit(20);
-    const waitingOrders = localWaitingOrders.length > 0 ? localWaitingOrders :
-      await db.select({ id: orders.id, createdAt: orders.createdAt })
-        .from(orders)
-        .where(and(isNull(orders.assignedRiderId), isNull(orders.cancelledAt)))
-        .orderBy(asc(orders.createdAt))
-        .limit(20);
+      .limit(100);
 
-    for (const waitingOrder of waitingOrders) {
+    const prioritizedOrders = waitingOrders.sort((a, b) => {
+      const aLocal = a.pincode === rider.pincode ? 0 : 1;
+      const bLocal = b.pincode === rider.pincode ? 0 : 1;
+      return aLocal - bLocal || a.createdAt.getTime() - b.createdAt.getTime();
+    });
+
+    for (const waitingOrder of prioritizedOrders) {
       const portions = await db.select({ status: merchantOrderFulfillments.status })
         .from(merchantOrderFulfillments)
         .where(eq(merchantOrderFulfillments.orderId, waitingOrder.id));
