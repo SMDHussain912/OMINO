@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "db:push": "tsx src/db/migrate.ts && tsx src/db/migrate-product-merchant.ts && drizzle-kit push && tsx src/db/migrate-chat-media.ts && tsx src/db/migrate-rider-availability.ts && tsx src/db/migrate-merchant-orders.ts && tsx src/db/migrate-web-push.ts && tsx src/db/migrate-rider-accounts.ts && tsx src/db/migrate-product-image-columns.ts",
+    "db:push": "tsx src/db/migrate.ts && drizzle-kit push && tsx src/db/migrate-chat-media.ts && tsx src/db/migrate-rider-availability.ts && tsx src/db/migrate-merchant-orders.ts && tsx src/db/migrate-web-push.ts && tsx src/db/migrate-rider-accounts.ts && tsx src/db/migrate-product-image-columns.ts",
     "db:seed": "tsx src/db/seed.ts",
     "admin:create": "tsx src/scripts/create-admin.ts",
     "test": "NODE_ENV=test node --import tsx --test --test-timeout=120000 src/index.test.ts",
@@ -14,8 +14,7 @@
     "lint": "tsc --noEmit",
     "db:backup:decrypt": "node ../../scripts/decrypt-db-backup.mjs",
     "db:migrate:rider-accounts": "tsx src/db/migrate-rider-accounts.ts",
-    "db:migrate:product-image-columns": "tsx src/db/migrate-product-image-columns.ts",
-    "db:migrate:product-merchant": "tsx src/db/migrate-product-merchant.ts"
+    "db:migrate:product-image-columns": "tsx src/db/migrate-product-image-columns.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.1",
