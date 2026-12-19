@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { formatInr, type Order, type OrderStatus } from "@omino/shared";
 import { api } from "@/lib/api";
+import { GoogleDeliveryMap } from "@/components/GoogleDeliveryMap";
 
 const STATUS_STEPS: { id: OrderStatus; label: string }[] = [
   { id: "placed", label: "Order placed" },
@@ -173,20 +174,11 @@ export function LiveOrderTracker({
               {hasLiveRiderLocation ? "● LIVE GPS" : "ROUTE PREVIEW"}
             </span>
           </div>
-          {embeddedMapUrl ? (
-            <iframe
-              title={`Delivery route for order ${order.id}`}
-              src={embeddedMapUrl}
-              className="h-60 w-full border-0 bg-[#EEF2F3]"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              allowFullScreen
-            />
-          ) : (
-            <div className="flex h-52 items-center justify-center bg-[#F3F6F5] px-5 text-center text-xs text-[#64706B]">
-              Delivery map coordinates are not available yet.
-            </div>
-          )}
+          <GoogleDeliveryMap
+            origin={routeOrigin}
+            destination={routeDestination}
+            live={hasLiveRiderLocation}
+          />
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E7ECF0] px-3 py-2.5 text-[11px]">
             <div className="space-y-1">
               <p className="font-semibold text-[#525C6A]">
