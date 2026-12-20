@@ -1,26 +1,10 @@
 import { createApiClient } from "@omino/shared";
 
-// Android static builds call the deployed API directly. Browser builds continue
-// using the same-origin Next.js proxy.
-function normalizeAndroidApiUrl(value: string | undefined): string {
-  const configured = value?.trim();
-  if (!configured) {
-    throw new Error("NEXT_PUBLIC_API_URL is required for Android OMINO builds.");
-  }
-
-  const url = new URL(configured);
-  if (url.protocol !== "https:" || /^(localhost|127\.0\.0\.1)$/i.test(url.hostname)) {
-    throw new Error("Android OMINO builds must use the deployed HTTPS API, never localhost.");
-  }
-  url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/api$/i, "");
-  url.search = "";
-  url.hash = "";
-  return url.toString().replace(/\/$/, "");
-}
-
+// TEMPORARY LAN BACKEND FOR ANDROID TESTING.
+// Switch back to the deployed HTTPS API before publishing a public release.
 export const API_URL =
   process.env.NEXT_PUBLIC_ANDROID_BUILD === "true"
-    ? normalizeAndroidApiUrl(process.env.NEXT_PUBLIC_API_URL)
+    ? "http://10.119.79.91:5000"
     : "/api";
 
 const TOKEN_KEY = "omino_token";
