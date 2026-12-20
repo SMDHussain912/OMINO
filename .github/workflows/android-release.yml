@@ -101,7 +101,7 @@ jobs:
             exit 1
           fi
           node -e 'const u = new URL(process.env.NEXT_PUBLIC_API_URL); if (u.protocol !== "https:" || u.hostname === "localhost" || u.hostname === "127.0.0.1") process.exit(1)'
-          HEALTH_URL="$(node -e 'const u = new URL(process.env.NEXT_PUBLIC_API_URL); u.pathname = u.pathname.replace(/\\/$/, "").replace(/\\/api$/i, "") + "/health"; process.stdout.write(u.toString())')"
+          HEALTH_URL="$(node -e 'const u = new URL(process.env.NEXT_PUBLIC_API_URL); let p = u.pathname; if (p.endsWith("/")) p = p.slice(0, -1); if (p.toLowerCase().endsWith("/api")) p = p.slice(0, -4); u.pathname = p + "/health"; process.stdout.write(u.toString())')"
           curl --fail --silent --show-error --max-time 30 "$HEALTH_URL" >/dev/null
           echo "OMINO production API health check passed."
 
