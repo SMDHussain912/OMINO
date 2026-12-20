@@ -778,51 +778,7 @@ export function Storefront() {
         )}
       </main>
 
-      <footer className="mt-12 border-t border-[#EEEEEE] bg-[#F8F9FA] py-10">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 text-xs text-[#666666] sm:grid-cols-3">
-          <div className="space-y-2">
-            <span className="text-base font-black tracking-tight text-[#1F1F1F]">OMINO</span>
-            <p className="leading-relaxed">Fresh groceries and everyday essentials in Kakinada.</p>
-          </div>
 
-          <div>
-            <h3 className="font-extrabold uppercase tracking-wider text-[#1F1F1F]">
-              Categories
-            </h3>
-            <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-              {home?.categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => {
-                    setShowSaved(false);
-                    selectCategory(cat.id);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }}
-                  className="text-left hover:text-[#0C831F]"
-                >
-                  {cat.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <h3 className="font-extrabold uppercase tracking-wider text-[#1F1F1F]">Delivery Location</h3>
-            <p>Kakinada, Andhra Pradesh · 533001</p>
-          </div>
-          <div className="space-y-2">
-            <h3 className="font-extrabold uppercase tracking-wider text-[#1F1F1F]">Help & Policies</h3>
-            <div className="grid grid-cols-2 gap-2">
-              <a href="/privacy-policy" className="hover:text-[#0C831F]">Privacy Policy</a>
-              <a href="/terms-and-conditions" className="hover:text-[#0C831F]">Terms & Conditions</a>
-              <a href="/refund-cancellation" className="hover:text-[#0C831F]">Refunds & Cancellations</a>
-              <a href="/shipping-delivery" className="hover:text-[#0C831F]">Shipping & Delivery</a>
-              <a href="/contact" className="hover:text-[#0C831F]">Contact Us</a>
-            </div>
-          </div>
-        </div>
-      </footer>
 
       {toast && (
         <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#1F1F1F] px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
