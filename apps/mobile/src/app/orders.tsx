@@ -342,7 +342,8 @@ export default function OrdersScreen() {
                     {order.tracking?.riderLocationLive && order.tracking.riderCoords && (
                       <Pressable
                         onPress={() => {
-                          const c = order.tracking!.riderCoords;
+                          const c = order.tracking?.riderCoords;
+                          if (!c) return;
                           Linking.openURL(
                             `https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lng}#map=16/${c.lat}/${c.lng}`,
                           ).catch(() => undefined);
