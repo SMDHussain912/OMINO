@@ -1,20 +1,21 @@
 import { createApiClient } from "@omino/shared";
 
-// Android static builds call the API service directly. The API exposes routes
-// at its origin (for example /health and /home), not under an additional /api prefix.
-// Web builds continue using the same-origin Next.js proxy.
+// Android static builds call the deployed API directly. Browser builds continue
+// using the same-origin Next.js proxy.
 function normalizeAndroidApiUrl(value: string | undefined): string {
   const configured = value?.trim();
-  if (!configured) return "/api";
-  try {
-    const url = new URL(configured);
-    url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/api$/i, "");
-    url.search = "";
-    url.hash = "";
-    return url.toString().replace(/\/$/, "");
-  } catch {
-    return "/api";
+  if (!configured) {
+    throw new Error("NEXT_PUBLIC_API_URL is required for Android OMINO builds.");
   }
+
+  const url = new URL(configured);
+  if (url.protocol !== "https:" || /^(localhost|127\.0\.0\.1)$/i.test(url.hostname)) {
+    throw new Error("Android OMINO builds must use the deployed HTTPS API, never localhost.");
+  }
+  url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/api$/i, "");
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/$/, "");
 }
 
 export const API_URL =
