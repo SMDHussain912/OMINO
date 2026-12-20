@@ -140,7 +140,7 @@ export function ProductModal({
               {product.categoryName} · 10 mins
             </div>
             <Link
-              href={`/product/${product.id}`}
+              href={`/product?id=${encodeURIComponent(product.id)}`}
               onClick={onClose}
               className="text-xs font-bold text-[#0C831F] hover:underline"
             >
