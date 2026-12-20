@@ -123,3 +123,55 @@ jobs:
 
       - name: Typecheck mobile app
         run: pnpm --filter @omino/mobile typecheck
+
+  build-native-android:
+    name: Build Rider and Merchant APKs
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-native]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Regenerate pnpm lockfile for native notifications
+        run: pnpm install --lockfile-only --no-frozen-lockfile
+
+      - name: Install EAS CLI
+        run: npm install --global eas-cli
+
+      - name: Verify Expo authentication
+        run: eas whoami
+
+      - name: Build Rider APK
+        working-directory: apps/mobile
+        run: |
+          eas build --platform android --profile rider-preview --non-interactive --wait
+          mkdir -p ../../build-output
+          eas build:download --latest --platform android --output ../../build-output/omino-rider.apk
+
+      - name: Build Merchant APK
+        working-directory: apps/mobile
+        run: |
+          eas build --platform android --profile merchant-preview --non-interactive --wait
+          eas build:download --latest --platform android --output ../../build-output/omino-merchant.apk
+
+      - name: Upload APKs as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: omino-rider-merchant-apks
+          path: build-output/*.apk
+          if-no-files-found: error
+          retention-days: 14
