@@ -111,6 +111,9 @@ jobs:
         run: |
           pnpm --filter "$APP_PACKAGE" add @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
 
+      - name: Install Capacitor CLI runtime dependency
+        run: pnpm add --workspace-root --save-dev tslib
+
       - name: Configure Next.js for static export
         shell: bash
         run: |
