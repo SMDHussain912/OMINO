@@ -137,6 +137,8 @@ jobs:
           if (!/images\s*:/.test(source)) {
             source = source.replace(/output\s*:\s*["']export["']\s*,?/, 'output: "export",\n  images: { unoptimized: true },');
           }
+          // Static export does not support Cache Components or partial prefetching.
+          source = source.replace(/^\\s*(?:cacheComponents|partialPrefetching)\\s*:\\s*[^,\\n]+,?\\s*\\n/gm, "");
           writeFileSync(path, source);
           NODE
 
