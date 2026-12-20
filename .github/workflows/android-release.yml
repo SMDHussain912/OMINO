@@ -191,6 +191,32 @@ jobs:
           pnpm exec cap add android
           pnpm exec cap sync android
 
+      - name: Configure Firebase Android messaging
+        shell: bash
+        run: |
+          test -s "$APP_DIRECTORY/google-services.json"
+          cp "$APP_DIRECTORY/google-services.json" "$APP_DIRECTORY/android/app/google-services.json"
+          export ROOT_GRADLE="$APP_DIRECTORY/android/build.gradle"
+          export APP_GRADLE="$APP_DIRECTORY/android/app/build.gradle"
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const rootPath = process.env.ROOT_GRADLE;
+          const appPath = process.env.APP_GRADLE;
+          let root = readFileSync(rootPath, "utf8");
+          let app = readFileSync(appPath, "utf8");
+          const plugin = "com.google.gms:google-services:4.4.2";
+          if (!root.includes(plugin)) {
+            const dependencies = /dependencies\\s*\\{/;
+            if (!dependencies.test(root)) throw new Error("Android root Gradle dependencies block not found");
+            root = root.replace(dependencies, match => match + '\\n        classpath "' + plugin + '"');
+          }
+          if (!app.includes("com.google.gms.google-services")) {
+            app += '\\n\\napply plugin: "com.google.gms.google-services"\\n';
+          }
+          writeFileSync(rootPath, root);
+          writeFileSync(appPath, app);
+          NODE
+
       - name: Configure Android version and signing
         shell: bash
         run: |
