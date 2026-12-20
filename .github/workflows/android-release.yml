@@ -1,55 +1,22 @@
-name: OMINO Android Beta Builds
+name: OMINO Native Android Builds
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "beta-*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: omino-android-beta-${{ github.ref }}
+  group: omino-native-android-builds
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build ${{ matrix.app }} Android beta
+    name: Build Rider and Merchant APKs
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - app: client
-            package: "@omino/web"
-            directory: apps/web
-            app_id: com.omino.client
-          - app: admin
-            package: "@omino/admin"
-            directory: apps/admin
-            app_id: com.omino.admin
-          - app: rider
-            package: "@omino/rider"
-            directory: apps/rider
-            app_id: com.omino.rider
-          - app: merchant
-            package: "@omino/merchant"
-            directory: apps/merchant
-            app_id: com.omino.merchant
+    timeout-minutes: 120
     env:
-      APP_PACKAGE: ${{ matrix.package }}
-      APP_DIRECTORY: ${{ matrix.directory }}
-      APP_ID: ${{ matrix.app_id }}
-      APP_NAME: ${{ matrix.app }}
-      NEXT_PUBLIC_API_URL: https://omino-api-prod.onrender.com
-      NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      VERSION_NAME: 0.1.0-beta.${{ github.run_number }}
-      VERSION_CODE: ${{ github.run_number }}
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
     steps:
       - name: Checkout
@@ -66,276 +33,47 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Setup Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # The action expects a space-separated package list, not YAML lines.
-          packages: platform-tools
-
-      - name: Install Android platform and build tools
-        shell: bash
+      - name: Verify Expo token
         run: |
-          # setup-android already accepted the SDK licenses. Do not pipe `yes` here:
-          # sdkmanager exits before consuming stdin, which makes `yes` fail with EPIPE
-          # under the runner's pipefail setting.
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Validate signing configuration
-        shell: bash
-        run: |
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing required repository secret: $name"
-              exit 1
-            fi
-          done
-          if [[ -z "$NEXT_PUBLIC_API_URL" ]]; then
-            echo "::error::NEXT_PUBLIC_API_URL is required."
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add EXPO_TOKEN in repository Actions secrets."
             exit 1
           fi
-          node -e 'const u = new URL(process.env.NEXT_PUBLIC_API_URL); if (u.protocol !== "https:" || u.hostname === "localhost" || u.hostname === "127.0.0.1") process.exit(1)'
-          HEALTH_URL="$(node -e 'const u = new URL(process.env.NEXT_PUBLIC_API_URL); let p = u.pathname; if (p.endsWith("/")) p = p.slice(0, -1); if (p.toLowerCase().endsWith("/api")) p = p.slice(0, -4); u.pathname = p + "/health"; process.stdout.write(u.toString())')"
-          curl --fail --silent --show-error --max-time 30 "$HEALTH_URL" >/dev/null
-          echo "OMINO production API health check passed."
+          npm install --global eas-cli
+          eas whoami
 
-      - name: Install workspace dependencies
-        run: pnpm install --no-frozen-lockfile
-
-      - name: Add Capacitor Android dependencies
+      - name: Regenerate lockfile and install workspace dependencies
         run: |
-          pnpm --filter "$APP_PACKAGE" add @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
+          pnpm install --lockfile-only --no-frozen-lockfile
+          pnpm install --no-frozen-lockfile
 
-      - name: Install Capacitor CLI runtime dependency
-        run: pnpm add --workspace-root --save-dev tslib
+      - name: Typecheck native app
+        run: pnpm --filter @omino/mobile typecheck
 
-      - name: Configure Next.js for static export
-        shell: bash
+      - name: Build Rider APK
+        working-directory: apps/mobile
         run: |
-          CONFIG=""
-          for candidate in "$APP_DIRECTORY/next.config.ts" "$APP_DIRECTORY/next.config.mjs" "$APP_DIRECTORY/next.config.js"; do
-            if [[ -f "$candidate" ]]; then CONFIG="$candidate"; break; fi
-          done
-          if [[ -z "$CONFIG" ]]; then
-            echo "::error::No Next.js config found in $APP_DIRECTORY."
-            exit 1
-          fi
-          export CONFIG
-          node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from "node:fs";
-          const path = process.env.CONFIG;
-          let source = readFileSync(path, "utf8");
-          if (/\boutput\s*:/.test(source)) {
-            source = source.replace(/\boutput\s*:\s*(['"])[^'"]*\1/, 'output: "export"');
-          } else {
-            const marker = /const\s+nextConfig(?:\s*:\s*[^=]+)?\s*=\s*\{/;
-            if (!marker.test(source)) throw new Error(`Unsupported Next.js config shape: ${path}`);
-            source = source.replace(marker, match => `${match}\n  output: "export",\n  images: { unoptimized: true },`);
-          }
-          if (!/images\s*:/.test(source)) {
-            source = source.replace(/output\s*:\s*["']export["']\s*,?/, 'output: "export",\n  images: { unoptimized: true },');
-          }
-          // Static export does not support Cache Components or partial prefetching.
-          source = source.replace(/^\s*(?:cacheComponents|partialPrefetching)\s*:\s*[^,\n]+,?\s*\n/gm, "");
-          writeFileSync(path, source);
-          NODE
+          eas build --platform android --profile rider-preview --non-interactive --wait
+          eas build:download --platform android --latest --output ../../omino-rider.apk
 
-      - name: Build static web app
-        shell: bash
+      - name: Build Merchant APK
+        working-directory: apps/mobile
         run: |
-          # The client API proxy is server-only and cannot be included in a static export.
-          # Android builds call the configured production HTTPS backend directly instead.
-          if [[ "$APP_NAME" == "client" ]]; then
-            ROUTE="$APP_DIRECTORY/src/app/api/[...path]/route.ts"
-            mv "$ROUTE" "${ROUTE}.android-disabled"
-            trap 'mv "${ROUTE}.android-disabled" "$ROUTE"' EXIT
-          fi
-          pnpm --filter "$APP_PACKAGE" build
+          eas build --platform android --profile merchant-preview --non-interactive --wait
+          eas build:download --platform android --latest --output ../../omino-merchant.apk
 
-      - name: Verify production API in Android bundle
-        shell: bash
+      - name: Verify APK outputs
         run: |
-          STATIC_DIR="$APP_DIRECTORY/out/_next/static"
-          if [[ ! -d "$STATIC_DIR" ]]; then
-            echo "::error::Static Next.js bundle was not generated for $APP_NAME."
-            exit 1
-          fi
-          if ! grep -R -Fq "https://omino-api-prod.onrender.com" "$STATIC_DIR"; then
-            echo "::error::Production OMINO API URL is missing from the $APP_NAME Android bundle."
-            exit 1
-          fi
-          if grep -R -E -n 'http://(localhost|127\.0\.0\.1|10\.119\.79\.91)(:[0-9]+)?' "$STATIC_DIR"; then
-            echo "::error::A local API URL was found in the $APP_NAME Android bundle."
-            exit 1
-          fi
-          echo "$APP_NAME Android bundle is configured for the production OMINO API."
+          test -s omino-rider.apk
+          test -s omino-merchant.apk
+          file omino-rider.apk omino-merchant.apk
 
-      - name: Generate Capacitor configuration
-        working-directory: ${{ matrix.directory }}
-        shell: bash
-        run: |
-          cat > capacitor.config.ts <<EOF
-          import type { CapacitorConfig } from "@capacitor/cli";
-          const config: CapacitorConfig = {
-            appId: "$APP_ID",
-            appName: "OMINO ${APP_NAME^}",
-            webDir: "out",
-            bundledWebRuntime: false
-          };
-          export default config;
-          EOF
-          pnpm exec cap add android
-          pnpm exec cap sync android
-
-      - name: Configure Firebase Android messaging
-        shell: bash
-        run: |
-          test -s "$APP_DIRECTORY/google-services.json"
-          cp "$APP_DIRECTORY/google-services.json" "$APP_DIRECTORY/android/app/google-services.json"
-          export ROOT_GRADLE="$APP_DIRECTORY/android/build.gradle"
-          export APP_GRADLE="$APP_DIRECTORY/android/app/build.gradle"
-          node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from "node:fs";
-          const rootPath = process.env.ROOT_GRADLE;
-          const appPath = process.env.APP_GRADLE;
-          let root = readFileSync(rootPath, "utf8");
-          let app = readFileSync(appPath, "utf8");
-          const plugin = "com.google.gms:google-services:4.4.2";
-          if (!root.includes(plugin)) {
-            const dependencies = /dependencies\\s*\\{/;
-            if (!dependencies.test(root)) throw new Error("Android root Gradle dependencies block not found");
-            root = root.replace(dependencies, match => match + '\\n        classpath "' + plugin + '"');
-          }
-          if (!app.includes("com.google.gms.google-services")) {
-            app += '\\n\\napply plugin: "com.google.gms.google-services"\\n';
-          }
-          writeFileSync(rootPath, root);
-          writeFileSync(appPath, app);
-          NODE
-
-      - name: Configure Android version and signing
-        shell: bash
-        run: |
-          KEYSTORE="$GITHUB_WORKSPACE/omino-beta.keystore"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-          chmod 600 "$KEYSTORE"
-          keytool -list -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
-
-          GRADLE_FILE="$APP_DIRECTORY/android/app/build.gradle"
-          test -f "$GRADLE_FILE"
-          export GRADLE_FILE KEYSTORE
-          node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from "node:fs";
-          const path = process.env.GRADLE_FILE;
-          let source = readFileSync(path, "utf8");
-          function findBlock(source, name, from = 0) {
-            const match = new RegExp(name + "\\s*\\{").exec(source.slice(from));
-            if (!match) return null;
-            const open = from + match.index + match[0].lastIndexOf("{");
-            let depth = 0;
-            for (let i = open; i < source.length; i++) {
-              if (source[i] === "{") depth++;
-              else if (source[i] === "}" && --depth === 0) return { start: match.index + from, open, end: i };
-            }
-            throw new Error(`Unclosed Gradle block: ${name}`);
-          }
-          const android = findBlock(source, "android");
-          if (!android) throw new Error("Android Gradle block not found");
-          let signing = findBlock(source, "signingConfigs", android.open);
-          if (!signing) {
-            const config = `signingConfigs {
-                  release {
-                      storeFile file("${process.env.KEYSTORE}")
-                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-                  }
-              }
-          `;
-            source = source.slice(0, android.open + 1) + "\n    " + config + source.slice(android.open + 1);
-          } else {
-            const releaseSigning = findBlock(source, "release", signing.open);
-            if (!releaseSigning) {
-              const config = `release {
-                      storeFile file("${process.env.KEYSTORE}")
-                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-                  }
-              `;
-              source = source.slice(0, signing.end) + "\n        " + config + source.slice(signing.end);
-            }
-          }
-          const buildTypes = findBlock(source, "buildTypes", android.open);
-          if (!buildTypes) throw new Error("Android buildTypes block not found");
-          const release = findBlock(source, "release", buildTypes.open);
-          if (!release) throw new Error("Android release buildType block not found");
-          let releaseBody = source.slice(release.open + 1, release.end);
-          releaseBody = releaseBody.replace(/signingConfig\\s+signingConfigs\\.[A-Za-z0-9_]+/g, "");
-          releaseBody += "\n                signingConfig signingConfigs.release\n            ";
-          source = source.slice(0, release.open + 1) + releaseBody + source.slice(release.end);
-          source = source.replace(/defaultConfig\s*\{/, match => `${match}
-                  versionCode ${process.env.VERSION_CODE}
-                  versionName "${process.env.VERSION_NAME}"`);
-          writeFileSync(path, source);
-          NODE
-
-      - name: Build signed APK and AAB
-        working-directory: ${{ matrix.directory }}/android
-        run: ./gradlew --no-daemon assembleRelease bundleRelease
-
-      - name: Verify signatures and create checksums
-        shell: bash
-        run: |
-          APK="$APP_DIRECTORY/android/app/build/outputs/apk/release/app-release.apk"
-          AAB="$APP_DIRECTORY/android/app/build/outputs/bundle/release/app-release.aab"
-          test -s "$APK"
-          test -s "$AAB"
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose "$APK"
-          jarsigner -verify "$AAB" | grep -qi "jar verified"
-          mkdir -p dist
-          cp "$APK" "dist/OMINO-$APP_NAME-$VERSION_NAME.apk"
-          cp "$AAB" "dist/OMINO-$APP_NAME-$VERSION_NAME.aab"
-          (cd dist && sha256sum *.apk *.aab > "OMINO-$APP_NAME-SHA256SUMS.txt")
-
-      - name: Upload beta build artifacts
+      - name: Upload APKs as workflow artifacts only
         uses: actions/upload-artifact@v4
         with:
-          name: omino-android-beta-${{ matrix.app }}
-          path: dist/*
+          name: omino-rider-merchant-apks
+          path: |
+            omino-rider.apk
+            omino-merchant.apk
           if-no-files-found: error
-          retention-days: 30
-
-  release:
-    name: Publish GitHub beta prerelease
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all app builds
-        uses: actions/download-artifact@v4
-        with:
-          pattern: omino-android-beta-*
-          path: release-assets
-          merge-multiple: true
-
-      - name: Verify release assets
-        run: |
-          test "$(find release-assets -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 4
-          test "$(find release-assets -maxdepth 1 -type f -name '*.aab' | wc -l)" -eq 4
-          test "$(find release-assets -maxdepth 1 -type f -name '*SHA256SUMS.txt' | wc -l)" -eq 4
-          cd release-assets
-          sha256sum --check *SHA256SUMS.txt
-
-      - name: Publish prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="beta-0.1.0-beta.${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" release-assets/*             --repo "$GITHUB_REPOSITORY"             --title "OMINO Android Beta ${GITHUB_RUN_NUMBER}"             --notes "Beta builds for OMINO Client, Admin, Rider, and Merchant. APK and AAB files are signed and checksummed."             --prerelease
+          retention-days: 14
