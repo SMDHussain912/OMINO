@@ -421,7 +421,7 @@ export default function OrdersPage() {
                         </div>
                         <div className="flex items-center gap-2">
                           <Link
-                            href={`/track/${order.id}`}
+                            href={`/track?id=${encodeURIComponent(order.id)}`}
                             className="text-xs font-bold text-[#0C831F] hover:underline"
                           >
                             Track →
