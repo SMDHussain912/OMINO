@@ -1,2 +1,2 @@
-// Temporary explicit production API target for Android testing.
+// Production API used by the Admin web and Android Capacitor app.
 export const API_URL = "https://omino-api-prod.onrender.com";
