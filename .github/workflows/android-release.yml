@@ -105,6 +105,22 @@ jobs:
             exit 1
           fi
 
+          # Verify the exact API origin supplied to the Android bundle before compiling.
+          API_HEALTH_URL="$(node -e 'const u = new URL(process.env.NEXT_PUBLIC_API_URL); u.pathname = u.pathname.replace(/\\/+$/, "").replace(/\\/api$/i, "") + "/health"; u.search = ""; u.hash = ""; process.stdout.write(u.toString())')"
+          API_HEALTH_OK=0
+          for attempt in {1..6}; do
+            if curl --fail --silent --show-error --max-time 10 "$API_HEALTH_URL" | grep -q '"ok":true'; then
+              API_HEALTH_OK=1
+              break
+            fi
+            sleep 5
+          done
+          if [[ "$API_HEALTH_OK" -ne 1 ]]; then
+            echo "::error::OMINO_API_URL did not return {\\"ok\\":true} from /health. Check the repository secret points to the deployed OMINO API origin, without an /api suffix."
+            exit 1
+          fi
+          echo "OMINO API health check passed (host only): $(node -e 'process.stdout.write(new URL(process.env.NEXT_PUBLIC_API_URL).host)')"
+
       - name: Install workspace dependencies
         run: pnpm install --no-frozen-lockfile
 
