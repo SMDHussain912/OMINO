@@ -152,7 +152,7 @@ export function LiveOrderTracker({
             {showFullPageLink && (
               <div className="mt-1.5">
                 <Link
-                  href={`/track/${order.id}`}
+                  href={`/track?id=${encodeURIComponent(order.id)}`}
                   className="text-[11px] font-extrabold text-[#0C831F] hover:underline"
                 >
                   Full live map →
@@ -345,7 +345,7 @@ export function LiveOrderTracker({
               <button
                 type="button"
                 onClick={() => {
-                  const url = `${window.location.origin}/track/${order.id}`;
+                  const url = `${window.location.origin}/track?id=${encodeURIComponent(order.id)}`;
                   navigator.clipboard?.writeText(url).catch(() => undefined);
                   setCopiedLink(true);
                   setTimeout(() => setCopiedLink(false), 2000);
