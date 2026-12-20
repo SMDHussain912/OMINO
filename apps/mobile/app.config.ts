@@ -19,6 +19,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
+    owner: "arc912",
     name: variant.name,
     slug: variant.slug,
     scheme: variant.scheme,
@@ -35,6 +36,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ominoAppVariant: requested,
       publisher: "ArcOrganization",
       apiUrl,
+      eas: {
+        ...config.extra?.eas,
+        projectId: "a846f771-9386-42ed-820b-551e32b49e7f",
+      },
     },
   };
 };
