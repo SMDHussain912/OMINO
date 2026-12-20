@@ -43,6 +43,7 @@ jobs:
       APP_ID: ${{ matrix.app_id }}
       APP_NAME: ${{ matrix.app }}
       NEXT_PUBLIC_API_URL: ${{ secrets.OMINO_API_URL }}
+      NEXT_PUBLIC_ANDROID_BUILD: "true"
       NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -146,7 +147,16 @@ jobs:
           NODE
 
       - name: Build static web app
-        run: pnpm --filter "$APP_PACKAGE" build
+        shell: bash
+        run: |
+          # The client API proxy is server-only and cannot be included in a static export.
+          # Android builds call the configured HTTPS backend directly instead.
+          if [[ "$APP_NAME" == "client" ]]; then
+            ROUTE="$APP_DIRECTORY/src/app/api/[...path]/route.ts"
+            mv "$ROUTE" "${ROUTE}.android-disabled"
+            trap 'mv "${ROUTE}.android-disabled" "$ROUTE"' EXIT
+          fi
+          pnpm --filter "$APP_PACKAGE" build
 
       - name: Generate Capacitor configuration
         working-directory: ${{ matrix.directory }}
