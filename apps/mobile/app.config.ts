@@ -4,6 +4,7 @@ const variants = {
   client: { name: "OMINO", slug: "omino-client", scheme: "ominoclient", package: "com.arcorganization.omino.client" },
   admin: { name: "OMINO Admin", slug: "omino-admin", scheme: "ominoadmin", package: "com.arcorganization.omino.admin" },
   rider: { name: "OMINO Rider", slug: "omino-rider", scheme: "ominorider", package: "com.arcorganization.omino.rider" },
+  merchant: { name: "OMINO Merchant", slug: "omino-merchant", scheme: "ominomerchant", package: "com.arcorganization.omino.merchant" },
 } as const;
 
 export default ({ config }: ConfigContext): ExpoConfig => {
