@@ -1,10 +1,10 @@
 import type { ExpoConfig, ConfigContext } from "expo/config";
 
 const variants = {
-  client: { name: "OMINO", slug: "omino-client", scheme: "ominoclient", package: "com.arcorganization.omino.client" },
-  admin: { name: "OMINO Admin", slug: "omino-admin", scheme: "ominoadmin", package: "com.arcorganization.omino.admin" },
-  rider: { name: "OMINO Rider", slug: "omino-rider", scheme: "ominorider", package: "com.arcorganization.omino.rider" },
-  merchant: { name: "OMINO Merchant", slug: "omino-merchant", scheme: "ominomerchant", package: "com.arcorganization.omino.merchant" },
+  client: { name: "OMINO", slug: "omino-client", scheme: "ominoclient", package: "com.omino.client" },
+  admin: { name: "OMINO Admin", slug: "omino-admin", scheme: "ominoadmin", package: "com.omino.admin" },
+  rider: { name: "OMINO Rider", slug: "omino-rider", scheme: "ominorider", package: "com.omino.rider" },
+  merchant: { name: "OMINO Merchant", slug: "omino-merchant", scheme: "ominomerchant", package: "com.omino.merchant" },
 } as const;
 
 export default ({ config }: ConfigContext): ExpoConfig => {
@@ -27,6 +27,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       ...config.android,
       package: variant.package,
+      googleServicesFile: "./google-services.json",
       versionCode: Number(process.env.OMINO_ANDROID_VERSION_CODE ?? 1),
     },
     extra: {
