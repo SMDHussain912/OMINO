@@ -6,18 +6,23 @@ import { PushNotifications } from "@capacitor/push-notifications";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 const TOKEN_KEY = "omino_token";
-const STORAGE = "localStorage";
 
 function readToken(): string | null {
-  try { return window[STORAGE].getItem(TOKEN_KEY); } catch { return null; }
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function NativePushRegistration() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     let active = true;
+    let registeredForToken: string | null = null;
     let registrationListener: { remove: () => Promise<void> } | undefined;
     let errorListener: { remove: () => Promise<void> } | undefined;
+    let interval: number | undefined;
 
     const setup = async () => {
       const permission = await PushNotifications.checkPermissions();
@@ -27,12 +32,13 @@ export function NativePushRegistration() {
       if (!active || granted.receive !== "granted") return;
 
       registrationListener = await PushNotifications.addListener("registration", async ({ value }) => {
-        const token = readToken();
-        if (!active || !token || !value) return;
+        const authToken = readToken();
+        if (!active || !authToken || !value) return;
+        registeredForToken = authToken;
         try {
           await fetch(`${API_URL}/push/fcm/client`, {
             method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
             body: JSON.stringify({ token: value, platform: Capacitor.getPlatform() }),
           });
         } catch (error) {
@@ -42,12 +48,19 @@ export function NativePushRegistration() {
       errorListener = await PushNotifications.addListener("registrationError", error => {
         console.error("[OMINO push] Native registration failed", error);
       });
-      await PushNotifications.register();
+
+      const syncLogin = () => {
+        const authToken = readToken();
+        if (authToken && authToken !== registeredForToken) void PushNotifications.register();
+      };
+      syncLogin();
+      interval = window.setInterval(syncLogin, 3000);
     };
 
     void setup().catch(error => console.error("[OMINO push] Setup failed", error));
     return () => {
       active = false;
+      if (interval !== undefined) window.clearInterval(interval);
       void registrationListener?.remove();
       void errorListener?.remove();
     };
