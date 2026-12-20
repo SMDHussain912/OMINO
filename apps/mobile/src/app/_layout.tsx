@@ -1,6 +1,7 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import Constants from "expo-constants";
 import * as SplashScreen from "expo-splash-screen";
+import * as Notifications from "expo-notifications";
 import { useEffect } from "react";
 import { useColorScheme } from "react-native";
 
@@ -9,6 +10,15 @@ import AdminApp from "@/apps/AdminApp";
 import RiderApp from "@/apps/RiderApp";
 import MerchantApp from "@/apps/MerchantApp";
 import { OminoProvider } from "@/context/OminoContext";
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 
 SplashScreen.preventAutoHideAsync();
 
