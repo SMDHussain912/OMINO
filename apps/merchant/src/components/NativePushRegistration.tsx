@@ -40,7 +40,7 @@ function notificationId(notification: PushNotificationSchema): number {
   for (let index = 0; index < source.length; index += 1) {
     hash = (hash * 31 + source.charCodeAt(index)) | 0;
   }
-  return Math.abs(hash) || 1;
+  return Math.abs(hash % 2147483647) || 1;
 }
 
 export function NativePushRegistration() {
