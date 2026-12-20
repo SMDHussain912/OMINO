@@ -182,11 +182,11 @@ jobs:
           import { readFileSync, writeFileSync } from "node:fs";
           const path = process.env.APP_DIRECTORY + "/android/app/src/main/AndroidManifest.xml";
           let xml = readFileSync(path, "utf8");
-          if (!/<application\\b/.test(xml)) throw new Error("Android application manifest element not found");
+          if (!/<application\b/.test(xml)) throw new Error("Android application manifest element not found");
           if (/android:usesCleartextTraffic=/.test(xml)) {
             xml = xml.replace(/android:usesCleartextTraffic="[^"]*"/, 'android:usesCleartextTraffic="true"');
           } else {
-            xml = xml.replace(/<application\\b/, '<application android:usesCleartextTraffic="true"');
+            xml = xml.replace(/<application\b/, '<application android:usesCleartextTraffic="true"');
           }
           writeFileSync(path, xml);
           NODE
