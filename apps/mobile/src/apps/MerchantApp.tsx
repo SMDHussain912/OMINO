@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL } from "@/lib/api";
+import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 
 type Merchant = { id: string; name: string; email: string; phone: string; address: string };
 type MerchantOrder = {
@@ -60,7 +61,7 @@ export default function MerchantApp() {
         if (!saved) return;
         try {
           const data = await request<{ merchant: Merchant; orders: MerchantOrder[] }>("/merchant/orders", saved);
-          if (active) { setToken(saved); setMerchant(data.merchant); setOrders(data.orders ?? []); setLastUpdated(new Date()); }
+          if (active) { setToken(saved); setMerchant(data.merchant); setOrders(data.orders ?? []); setLastUpdated(new Date()); void registerNativePush("merchant", saved); }
         } catch (e) {
           if (e instanceof Error && /401|session expired|login required/i.test(e.message)) await SecureStore.deleteItemAsync(TOKEN_KEY);
           else if (active) setError(e instanceof Error ? e.message : "Unable to restore merchant session");
@@ -87,6 +88,7 @@ export default function MerchantApp() {
       });
       await SecureStore.setItemAsync(TOKEN_KEY, data.token);
       setToken(data.token); setMerchant(data.merchant); setPassword("");
+      void registerNativePush("merchant", data.token);
       await loadOrders(data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to sign in"); }
     finally { setBusy(false); }
@@ -119,7 +121,7 @@ export default function MerchantApp() {
   async function signOut() {
     const active = token;
     setBusy(true);
-    try { if (active) await request("/merchant/auth/logout", active, { method: "POST" }); }
+    try { if (active) { await unregisterNativePush("merchant", active); await request("/merchant/auth/logout", active, { method: "POST" }); } }
     catch { /* local session must still be cleared */ }
     finally {
       await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined);
