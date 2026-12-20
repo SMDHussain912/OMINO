@@ -1564,6 +1564,9 @@ app.post("/orders", async (c) => {
   await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
     sendPushToActor("merchant", merchantId, { title: "New OMINO order", body: "A new customer order is waiting in your store.", url: "/", tag: "omino-new-order" })
   ));
+  await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
+    sendFcmToActor("merchant", merchantId, "New OMINO order", "A new customer order is waiting in your store.", { type: "order", orderId, url: "/" })
+  ));
   await sendFcmToAllAdmins("New customer order", `A new OMINO order #${orderId.slice(0, 8)} has been placed.`, { type: "order", orderId })
     .catch((error) => console.warn("[fcm] admin order alert failed", error));
 
@@ -2609,6 +2612,8 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
               url: "/",
               tag: `omino-order-${orderId}`,
             }).catch((error) => console.warn("[web-push] automatic rider assignment alert failed", error));
+            await sendFcmToActor("rider", candidate.id, "New delivery assigned", "A customer order is ready for pickup. Open your OMINO Rider app.", { type: "order", orderId, url: "/" })
+              .catch((error) => console.warn("[fcm] automatic rider assignment alert failed", error));
             break;
           }
         }
@@ -2874,6 +2879,8 @@ app.get("/rider/orders", async (c) => {
           url: "/",
           tag: `omino-order-${waitingOrder.id}`,
         }).catch((error) => console.warn("[web-push] rider claim alert failed", error));
+        await sendFcmToActor("rider", rider.id, "New delivery assigned", "A customer order is ready for pickup. Open your OMINO Rider app.", { type: "order", orderId: waitingOrder.id, url: "/" })
+          .catch((error) => console.warn("[fcm] rider claim alert failed", error));
       }
     }
   }
@@ -3309,6 +3316,9 @@ app.post("/requests", async (c) => {
         tag: "omino-custom-request",
       })
     ));
+    await Promise.allSettled(riderRecipients.map(({ id }) =>
+      sendFcmToActor("rider", id, "New nearby custom request", `A customer in ${body.pincode} needs help. Open Custom Requests to respond.`, { type: "custom_request", url: "/" })
+    ));
   }
 
   return c.json({
@@ -3476,7 +3486,10 @@ app.post("/requests/:id/messages/media", async (c) => {
   }).returning();
   const [assignedRider] = await db.select({ id: riders.id })
     .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
-  if (assignedRider) await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a message about their custom request.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+  if (assignedRider) {
+    await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a message about their custom request.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+    await sendFcmToActor("rider", assignedRider.id, "New customer message", "A customer sent you a message about their custom request.", { type: "chat", requestId, url: "/" }).catch((error) => console.warn("[fcm] rider chat alert failed", error));
+  }
   return c.json({ message: serializeChatMessage(created, new URL(c.req.url).origin, "customer") }, 201);
 });
 
@@ -3497,7 +3510,10 @@ app.post("/requests/:id/messages", async (c) => {
   }).returning();
   const [assignedRider] = await db.select({ id: riders.id })
     .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
-  if (assignedRider) await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a photo or voice message.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+  if (assignedRider) {
+    await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a photo or voice message.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+    await sendFcmToActor("rider", assignedRider.id, "New customer message", "A customer sent you a photo or voice message.", { type: "chat", requestId, url: "/" }).catch((error) => console.warn("[fcm] rider chat alert failed", error));
+  }
   return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
 
@@ -3769,7 +3785,10 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
   if (!updated) {
     return c.json({ error: "Order changed while assigning rider. Refresh and try again." }, 409);
   }
-  if (body.riderId) await sendPushToActor("rider", body.riderId, { title: "New delivery assigned", body: "A delivery is waiting in your Rider app.", url: "/", tag: "omino-new-delivery" }).catch((error) => console.warn("[web-push] rider assignment alert failed", error));
+  if (body.riderId) {
+    await sendPushToActor("rider", body.riderId, { title: "New delivery assigned", body: "A delivery is waiting in your Rider app.", url: "/", tag: "omino-new-delivery" }).catch((error) => console.warn("[web-push] rider assignment alert failed", error));
+    await sendFcmToActor("rider", body.riderId, "New delivery assigned", "A delivery is waiting in your Rider app.", { type: "order", orderId, url: "/" }).catch((error) => console.warn("[fcm] rider assignment alert failed", error));
+  }
 
   return c.json({ order: await serializeOrder(orderId) });
 });
