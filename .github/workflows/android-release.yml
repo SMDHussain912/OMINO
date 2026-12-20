@@ -151,6 +151,24 @@ jobs:
           pnpm exec cap add android
           pnpm exec cap sync android
 
+      - name: Set Android version metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          GRADLE_FILE="$APP_DIR/android/app/build.gradle"
+          test -f "$GRADLE_FILE"
+          GRADLE_FILE="$GRADLE_FILE" VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const path = process.env.GRADLE_FILE;
+          let source = readFileSync(path, "utf8");
+          if (!/versionCode\\s+\\d+/.test(source) || !/versionName\\s+["'][^"']+["']/.test(source)) {
+            throw new Error("Could not locate Android versionCode/versionName in app/build.gradle");
+          }
+          source = source.replace(/versionCode\\s+\\d+/, `versionCode ${process.env.VERSION_CODE}`);
+          source = source.replace(/versionName\\s+["'][^"']+["']/, `versionName "${process.env.VERSION_NAME}"`);
+          writeFileSync(path, source);
+          NODE
+
       - name: Prepare Android signing key
         shell: bash
         run: |
