@@ -272,8 +272,7 @@ export function Storefront() {
           <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center">
             <p className="text-base font-extrabold text-red-800">{error}</p>
             <p className="mt-1 text-xs text-red-600">
-              Start the OMINO API server (<code className="font-mono">pnpm dev:api</code>) on{" "}
-              <code className="font-mono">http://127.0.0.1:4000</code> and retry.
+              Could not connect to the OMINO production API. Check your internet connection and retry.
             </p>
             <button
               type="button"
