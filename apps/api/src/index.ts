@@ -3800,7 +3800,7 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
-const port = Number(process.env.PORT ?? process.env.API_PORT ?? 4000);
+const port = Number(process.env.PORT ?? process.env.API_PORT ?? 5000); // TEMPORARY LAN API port
 if (process.env.NODE_ENV !== "test") {
   // Keep Kakinada as the only active launch service area.
   void (async () => {
