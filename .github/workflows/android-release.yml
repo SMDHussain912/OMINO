@@ -2,33 +2,61 @@ name: OMINO Android Beta Builds
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "beta-*"
 
 permissions:
   contents: read
 
 concurrency:
-  group: omino-android-release-${{ github.ref }}
+  group: omino-android-beta-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build ${{ matrix.variant }} beta
+    name: Build OMINO ${{ matrix.app }} Android beta
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        variant: [client, admin, rider]
+        include:
+          - app: web
+            variant: client
+            app_id: com.omino.client
+            app_name: OMINO Client
+          - app: admin
+            variant: admin
+            app_id: com.omino.admin
+            app_name: OMINO Admin
+          - app: rider
+            variant: rider
+            app_id: com.omino.rider
+            app_name: OMINO Rider
+          - app: merchant
+            variant: merchant
+            app_id: com.omino.merchant
+            app_name: OMINO Merchant
+
     env:
-      OMINO_APP_VARIANT: ${{ matrix.variant }}
-      EXPO_PUBLIC_API_URL: ${{ secrets.OMINO_API_URL }}
+      APP_DIR: apps/${{ matrix.app }}
+      APP_PACKAGE: "@omino/${{ matrix.app }}"
+      APP_ID: ${{ matrix.app_id }}
+      APP_NAME: ${{ matrix.app_name }}
+      API_URL: ${{ secrets.OMINO_API_URL }}
+      GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      OMINO_ANDROID_VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 0.1.0-beta.${{ github.run_number }}
+      VERSION_CODE: ${{ github.run_number }}
+
     steps:
-      - name: Checkout
+      - name: Checkout main source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -45,137 +73,194 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
-
-      - name: Validate release configuration
-        shell: bash
-        run: |
-          test -n "$EXPO_PUBLIC_API_URL" || { echo "::error::Set repository secret OMINO_API_URL to the API URL."; exit 1; }
-          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Configure Android signing secrets before releasing."; exit 1; }
-          test -n "$ANDROID_KEYSTORE_PASSWORD" || exit 1
-          test -n "$ANDROID_KEY_ALIAS" || exit 1
-          test -n "$ANDROID_KEY_PASSWORD" || exit 1
-          if [[ "$EXPO_PUBLIC_API_URL" != https://* ]]; then
-            echo "::error::Production API URL must use HTTPS."
-            exit 1
-          fi
-
-      - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+          java-version: "21"
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Generate native Android project
-        working-directory: apps/mobile
-        env:
-          CI: "1"
+      - name: Validate release secrets
         shell: bash
         run: |
-          export OMINO_APP_VERSION="0.1.0-beta.${GITHUB_RUN_NUMBER}"
-          pnpm exec expo prebuild --platform android --clean --no-install
+          set -euo pipefail
+          test -n "$API_URL" || { echo "::error::Configure OMINO_API_URL repository secret."; exit 1; }
+          [[ "$API_URL" == https://* ]] || { echo "::error::OMINO_API_URL must use HTTPS."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Configure ANDROID_KEYSTORE_BASE64."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Configure ANDROID_KEYSTORE_PASSWORD."; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Configure ANDROID_KEY_ALIAS."; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::Configure ANDROID_KEY_PASSWORD."; exit 1; }
 
-      - name: Configure and validate beta keystore
-        shell: bash
-        run: |
-          mkdir -p apps/mobile/android/app
-          KEYSTORE_OUTPUT="$GITHUB_WORKSPACE/apps/mobile/android/app/omino-beta.keystore"
-          export KEYSTORE_OUTPUT
-          node --input-type=module <<'NODE'
-          import { writeFileSync } from "node:fs";
-          const raw = process.env.ANDROID_KEYSTORE_BASE64 ?? "";
-          const value = raw.trim();
-          if (!value || value.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
-            console.error("ANDROID_KEYSTORE_BASE64 is malformed or truncated. Recreate it from the original keystore file.");
-            process.exit(1);
-          }
-          const bytes = Buffer.from(value, "base64");
-          if (bytes.length < 512) { console.error("Decoded keystore is unexpectedly small."); process.exit(1); }
-          writeFileSync(process.env.KEYSTORE_OUTPUT, bytes, { mode: 0o600 });
-          NODE
-          keytool -list -keystore "$KEYSTORE_OUTPUT" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
-          export OMINO_KEYSTORE_PATH="$KEYSTORE_OUTPUT"
-          echo "OMINO_KEYSTORE_PATH=$KEYSTORE_OUTPUT" >> "$GITHUB_ENV"
-          node scripts/prepare-android-release.mjs
+      - name: Install workspace dependencies
+        run: pnpm install --no-frozen-lockfile
 
-      - name: Check Foojay resolver configuration
+      - name: Install Capacitor for this app
+        run: |
+          pnpm --filter "$APP_PACKAGE" add @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
+
+      - name: Configure Next.js static export
         shell: bash
         run: |
-          # Java 17 is installed by setup-java. Remove the resolver only when
-          # this React Native version actually declares it; newer versions may
-          # already omit the plugin, which is a valid no-op.
-          PLUGIN_SETTINGS="$(find node_modules/.pnpm -path '*/@react-native/gradle-plugin/settings.gradle.kts' -print -quit)"
-          test -n "$PLUGIN_SETTINGS" || { echo "::error::React Native Gradle settings file was not found."; exit 1; }
-          export PLUGIN_SETTINGS
-          node --input-type=module <<'NODE'
+          set -euo pipefail
+          CONFIG="$APP_DIR/next.config.ts"
+          test -f "$CONFIG"
+          CONFIG="$CONFIG" node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from "node:fs";
-          const path = process.env.PLUGIN_SETTINGS;
-          const source = readFileSync(path, "utf8");
-          const plugin = /^\s*id\("org\.gradle\.toolchains\.foojay-resolver-convention"\)\s+version\s+"[^"]+"\s*\r?\n?/m;
-          if (!plugin.test(source)) {
-            console.log("Foojay resolver is not declared by this React Native version; no change needed.");
-          } else {
-            writeFileSync(path, source.replace(plugin, ""));
-            console.log("Removed Foojay resolver; CI uses the preinstalled JDK 17.");
+          const path = process.env.CONFIG;
+          let source = readFileSync(path, "utf8");
+          const marker = "const nextConfig: NextConfig = {";
+          if (!source.includes(marker)) {
+            throw new Error(`Could not find NextConfig object in ${path}`);
           }
+          if (!source.includes('output: "export"')) {
+            source = source.replace(marker, marker + '\n  output: "export",\n  images: { unoptimized: true },');
+          }
+          writeFileSync(path, source);
           NODE
 
-      - name: Build signed APK and AAB
-        working-directory: apps/mobile/android
+      - name: Build static Next.js app
+        env:
+          CAPACITOR_BUILD: "1"
+          NEXT_PUBLIC_API_URL: ${{ secrets.OMINO_API_URL }}
+          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+        run: |
+          pnpm --filter "$APP_PACKAGE" build
+          test -s "$APP_DIR/out/index.html"
+
+      - name: Create Capacitor configuration
         shell: bash
         run: |
-          for attempt in 1 2 3; do
-            echo "Android build attempt ${attempt}/3"
-            if ./gradlew --no-daemon --refresh-dependencies assembleRelease bundleRelease; then
-              exit 0
-            fi
-            if [[ "$attempt" -lt 3 ]]; then
-              echo "Gradle build failed; retrying after a short delay."
-              sleep "$((attempt * 20))"
-            else
-              echo "Final Gradle attempt failed; printing diagnostic stack trace."
-              ./gradlew --no-daemon --stacktrace --info assembleRelease bundleRelease || true
-            fi
-          done
-          exit 1
+          cat > "$APP_DIR/capacitor.config.ts" <<EOF
+          import type { CapacitorConfig } from "@capacitor/cli";
 
-      - name: Verify release signatures
+          const config: CapacitorConfig = {
+            appId: "$APP_ID",
+            appName: "$APP_NAME",
+            webDir: "out",
+            android: {
+              allowMixedContent: false
+            }
+          };
+
+          export default config;
+          EOF
+
+      - name: Generate Android project and sync web assets
         shell: bash
         run: |
-          APK="apps/mobile/android/app/build/outputs/apk/release/app-release.apk"
-          AAB="apps/mobile/android/app/build/outputs/bundle/release/app-release.aab"
-          test -s "$APK"
-          test -s "$AAB"
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose "$APK"
-          # Android upload keys are normally self-signed. -strict treats the
-          # expected untrusted-certificate warning as a fatal error even when
-          # the AAB signature itself is valid. Verify cryptographic integrity
-          # without requiring a public CA trust chain.
-          JARSIGNER_OUTPUT="$(jarsigner -verify "$AAB" 2>&1)" || {
-            printf '%s\n' "$JARSIGNER_OUTPUT"
-            exit 1
-          }
-          printf '%s\n' "$JARSIGNER_OUTPUT"
-          grep -qi "jar verified" <<< "$JARSIGNER_OUTPUT" || {
-            echo "::error::AAB signature verification did not report a verified JAR."
-            exit 1
-          }
+          set -euo pipefail
+          cd "$APP_DIR"
+          pnpm exec cap add android
+          pnpm exec cap sync android
 
-      - name: Prepare release files
+      - name: Prepare Android signing key
         shell: bash
         run: |
-          mkdir -p dist
-          VERSION="0.1.0-beta.${GITHUB_RUN_NUMBER}"
-          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "dist/OMINO-${OMINO_APP_VARIANT}-${VERSION}.apk"
-          cp apps/mobile/android/app/build/outputs/bundle/release/app-release.aab "dist/OMINO-${OMINO_APP_VARIANT}-${VERSION}.aab"
-          sha256sum dist/*.apk dist/*.aab > "dist/OMINO-${OMINO_APP_VARIANT}-SHA256SUMS.txt"
+          set -euo pipefail
+          KEYSTORE="$GITHUB_WORKSPACE/$APP_DIR/android/app/omino-beta.keystore"
+          mkdir -p "$(dirname "$KEYSTORE")"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "OMINO_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
 
-      - name: Upload beta artifacts
+      - name: Build Android APK and AAB
+        working-directory: ${{ matrix.app == 'web' && 'apps/web/android' || format('apps/{0}/android', matrix.app) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --stacktrace assembleRelease bundleRelease
+          APK_UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [[ ! -f "$APK_UNSIGNED" ]]; then
+            APK_UNSIGNED="app/build/outputs/apk/release/app-release.apk"
+          fi
+          AAB_UNSIGNED="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK_UNSIGNED"
+          test -s "$AAB_UNSIGNED"
+
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -n "$BUILD_TOOLS"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_UNSIGNED" app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$OMINO_KEYSTORE_PATH" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out app-release-signed.apk app-release-aligned.apk
+          jarsigner -keystore "$OMINO_KEYSTORE_PATH" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -keypass "$ANDROID_KEY_PASSWORD" \
+            "$AAB_UNSIGNED" "$ANDROID_KEY_ALIAS"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose app-release-signed.apk
+          jarsigner -verify "$AAB_UNSIGNED" | grep -qi "jar verified"
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp app-release-signed.apk "$GITHUB_WORKSPACE/dist/OMINO-${{ matrix.variant }}-$VERSION_NAME.apk"
+          cp "$AAB_UNSIGNED" "$GITHUB_WORKSPACE/dist/OMINO-${{ matrix.variant }}-$VERSION_NAME.aab"
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum "OMINO-${{ matrix.variant }}-$VERSION_NAME.apk" "OMINO-${{ matrix.variant }}-$VERSION_NAME.aab" > "OMINO-${{ matrix.variant }}-SHA256SUMS.txt"
+
+      - name: Upload verified beta files
         uses: actions/upload-artifact@v4
         with:
           name: omino-android-beta-${{ matrix.variant }}
           path: dist/*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
+
+  release:
+    name: Publish GitHub beta release
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - name: Download all app builds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: omino-android-beta-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify release asset set
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in client admin rider merchant; do
+            compgen -G "release-assets/OMINO-$app-*.apk" >/dev/null || { echo "::error::Missing $app APK."; exit 1; }
+            compgen -G "release-assets/OMINO-$app-*.aab" >/dev/null || { echo "::error::Missing $app AAB."; exit 1; }
+            test -s "release-assets/OMINO-$app-SHA256SUMS.txt"
+          done
+          (cd release-assets && sha256sum -c OMINO-*-SHA256SUMS.txt)
+
+      - name: Create or update GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="0.1.0-beta.${GITHUB_RUN_NUMBER}"
+          TAG="beta-${VERSION}"
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          # OMINO Android Beta $VERSION
+
+          Built from commit ${GITHUB_SHA} in `SMDHussain912/OMINO`.
+
+          Included apps:
+          - OMINO Client
+          - OMINO Admin
+          - OMINO Rider
+          - OMINO Merchant
+
+          Each app includes a signed APK for direct installation and a signed AAB for Play Console testing. SHA-256 checksum files are included.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "OMINO Android Beta $VERSION" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease
+          fi
