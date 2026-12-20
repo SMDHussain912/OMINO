@@ -83,6 +83,7 @@ import {
   paymentIntents,
   paymentWebhookEvents,
   paymentRefundAudits,
+  fcmDevices,
 } from "./db/schema";
 import {
   bestsellers,
@@ -97,6 +98,7 @@ import {
 import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
 import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
 import { sendVerificationOtp, sendPasswordReset } from "./lib/email";
+import { sendFirebasePush } from "./lib/firebase-messaging";
 import { dispatchOtp } from "./lib/messaging";
 import {
   createRazorpayRefund,
@@ -2648,6 +2650,81 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   }
   return session;
 }
+
+
+async function registerFcmDevice(c: { req: { json: () => Promise<unknown> } }, actorType: "client" | "admin" | "rider" | "merchant", actorId: string) {
+  const body = await c.req.json().catch(() => ({})) as { token?: unknown; platform?: unknown };
+  if (typeof body.token !== "string" || body.token.length < 40 || body.token.length > 4096) {
+    return { error: "Invalid FCM registration token" as const };
+  }
+  await db.insert(fcmDevices).values({
+    actorType, actorId, token: body.token,
+    platform: body.platform === "ios" ? "ios" : "android",
+    updatedAt: new Date(),
+  }).onConflictDoUpdate({
+    target: fcmDevices.token,
+    set: { actorType, actorId, platform: body.platform === "ios" ? "ios" : "android", updatedAt: new Date() },
+  });
+  return { ok: true as const };
+}
+async function removeFcmDevice(c: { req: { json: () => Promise<unknown> } }, actorType: "client" | "admin" | "rider" | "merchant", actorId: string) {
+  const body = await c.req.json().catch(() => ({})) as { token?: unknown };
+  if (typeof body.token !== "string") return { error: "Invalid FCM registration token" as const };
+  await db.delete(fcmDevices).where(and(eq(fcmDevices.actorType, actorType), eq(fcmDevices.actorId, actorId), eq(fcmDevices.token, body.token)));
+  return { ok: true as const };
+}
+async function sendFcmToActor(actorType: "client" | "admin" | "rider" | "merchant", actorId: string, title: string, body: string, data: Record<string, string> = {}) {
+  const devices = await db.select({ token: fcmDevices.token }).from(fcmDevices)
+    .where(and(eq(fcmDevices.actorType, actorType), eq(fcmDevices.actorId, actorId)));
+  await Promise.allSettled(devices.map(async ({ token }) => {
+    try {
+      const sent = await sendFirebasePush({ token, title, body, data });
+      if (!sent) await db.delete(fcmDevices).where(eq(fcmDevices.token, token));
+    } catch (error) { console.error("[fcm] delivery failed:", error); }
+  }));
+}
+app.post("/push/fcm/client", async (c) => {
+  const user = requireUser(c.get("user"));
+  const result = await registerFcmDevice(c, "client", user.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/push/fcm/client", async (c) => {
+  const user = requireUser(c.get("user"));
+  const result = await removeFcmDevice(c, "client", user.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
+});
+app.post("/push/fcm/admin", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "Admin session required" }, 401);
+  const result = await registerFcmDevice(c, "admin", admin.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/push/fcm/admin", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "Admin session required" }, 401);
+  const result = await removeFcmDevice(c, "admin", admin.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
+});
+app.post("/push/fcm/merchant", async (c) => {
+  const merchant = await requireMerchant(c);
+  const result = await registerFcmDevice(c, "merchant", merchant.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/push/fcm/merchant", async (c) => {
+  const merchant = await requireMerchant(c);
+  const result = await removeFcmDevice(c, "merchant", merchant.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
+});
+app.post("/push/fcm/rider", async (c) => {
+  const rider = await requireRider(c);
+  const result = await registerFcmDevice(c, "rider", rider.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/push/fcm/rider", async (c) => {
+  const rider = await requireRider(c);
+  const result = await removeFcmDevice(c, "rider", rider.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
+});
 
 app.get("/push/vapid-public-key", (c) => {
   const publicKey = getVapidPublicKey();
