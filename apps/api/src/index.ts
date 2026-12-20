@@ -123,19 +123,24 @@ const app = new Hono<{ Variables: Variables }>();
 // Hono is not Express, so its native logger middleware is the compatible choice.
 app.use("*", logger((message) => console.info(`[api] ${message}`)));
 
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
-  : null;
+// Native Capacitor apps use localhost as their WebView origin.
+const allowedOrigins = new Set([
+  ...(process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
+    : []),
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
+]);
 
 app.use(
   "*",
   cors({
     origin: (origin) => {
       if (!origin) return process.env.NODE_ENV === "production" ? "" : "*";
-      if (!allowedOrigins || allowedOrigins.length === 0) {
-        return process.env.NODE_ENV === "production" ? "" : origin;
-      }
-      return allowedOrigins.includes(origin) ? origin : "";
+      if (allowedOrigins.has(origin)) return origin;
+      if (!process.env.ALLOWED_ORIGINS && process.env.NODE_ENV !== "production") return origin;
+      return "";
     },
     allowHeaders: [
       "Content-Type",
@@ -3821,8 +3826,8 @@ if (process.env.NODE_ENV !== "test") {
           },
         });
 
-      serve({ fetch: app.fetch, port }, () => {
-        console.log(`OMINO API on http://127.0.0.1:${port}`);
+      serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {
+        console.log(`OMINO API listening on http://0.0.0.0:${port} (LAN access enabled)`);
       });
     } catch (error) {
       console.error("Failed to initialize OMINO service areas:", error);
