@@ -14,7 +14,8 @@
     "lint": "tsc --noEmit",
     "db:backup:decrypt": "node ../../scripts/decrypt-db-backup.mjs",
     "db:migrate:rider-accounts": "tsx src/db/migrate-rider-accounts.ts",
-    "db:migrate:product-image-columns": "tsx src/db/migrate-product-image-columns.ts"
+    "db:migrate:product-image-columns": "tsx src/db/migrate-product-image-columns.ts",
+    "prestart": "pnpm db:push"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.1",
