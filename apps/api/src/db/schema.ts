@@ -320,6 +320,23 @@ export const pushSubscriptions = pgTable(
   ],
 );
 
+export const fcmDevices = pgTable(
+  "fcm_devices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    actorType: text("actor_type").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    token: text("token").notNull().unique(),
+    platform: text("platform").notNull().default("android"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check("fcm_devices_actor_type_check", sql`${table.actorType} in ('client', 'admin', 'rider', 'merchant')`),
+    index("fcm_devices_actor_idx").on(table.actorType, table.actorId),
+  ],
+);
+
 export const notifications = pgTable("notifications", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id").references(() => users.id),
