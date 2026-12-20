@@ -25,6 +25,7 @@ export function NativePushRegistration() {
     let interval: number | undefined;
 
     const setup = async () => {
+      await PushNotifications.createChannel({ id: "omino_updates", name: "OMINO Updates", description: "Order, delivery, and account notifications", importance: 5, sound: "default", vibration: true });
       const permission = await PushNotifications.checkPermissions();
       const granted = permission.receive === "granted"
         ? permission
