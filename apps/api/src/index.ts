@@ -293,6 +293,12 @@ async function pushNotificationSafely(input: {
 }) {
   try {
     await pushNotification(input);
+    if (input.userId) {
+      void sendFcmToActor("client", input.userId, input.title, input.body, {
+        type: input.type ?? "order",
+        ...(input.orderId ? { orderId: input.orderId } : {}),
+      });
+    }
   } catch (error) {
     // The primary order/request/message write is already committed. A failed
     // notification must not turn that successful action into a misleading 500.
