@@ -1,3 +1,4 @@
+import { NativePushRegistration } from "@/components/NativePushRegistration";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
@@ -28,7 +29,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[#F6F8FA] text-[#14181F]">
-        <OminoProvider>{children}</OminoProvider>
+        <OminoProvider><NativePushRegistration />{children}</OminoProvider>
       </body>
     </html>
   );
