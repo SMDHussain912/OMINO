@@ -130,7 +130,7 @@ jobs:
           if (/\boutput\s*:/.test(source)) {
             source = source.replace(/\boutput\s*:\s*(['"])[^'"]*\1/, 'output: "export"');
           } else {
-            const marker = /const\s+nextConfig\s*=\s*\{/;
+            const marker = /const\s+nextConfig(?:\s*:\s*[^=]+)?\s*=\s*\{/;
             if (!marker.test(source)) throw new Error(`Unsupported Next.js config shape: ${path}`);
             source = source.replace(marker, match => `${match}\n  output: "export",\n  images: { unoptimized: true },`);
           }
