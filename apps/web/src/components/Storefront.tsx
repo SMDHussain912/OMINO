@@ -212,17 +212,6 @@ export function Storefront() {
       />
 
       <main className="omino-page-enter mx-auto max-w-7xl space-y-8 px-4 py-6">
-        <section className="relative overflow-hidden rounded-[28px] border border-[#ded9ff] bg-gradient-to-br from-[#17152B] via-[#28234D] to-[#5141C5] px-5 py-7 text-white shadow-[0_18px_50px_rgba(44,34,110,0.16)] sm:px-8 sm:py-9">
-          <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-[#9B8EFF]/20 blur-3xl" />
-          <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="max-w-xl">
-              <span className="inline-flex rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#DCD7FF]">OMINO for Android</span>
-              <h2 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">Your everyday essentials, one tap away.</h2>
-              <p className="mt-2 max-w-lg text-sm leading-6 text-white/75">A smoother OMINO experience is on mobile. Get the Android app from our official releases page when a signed build is available.</p>
-            </div>
-            <a href="https://github.com/smdgamekingindo-TN/OMINO/releases" target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center justify-center rounded-2xl bg-white px-5 py-3 text-sm font-extrabold text-[#5141C5] shadow-lg transition hover:-translate-y-0.5 hover:bg-[#F1EFFF]">Download OMINO for Android ↗</a>
-          </div>
-        </section>
         {activeOrder && (
           <button
             type="button"
