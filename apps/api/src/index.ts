@@ -1564,7 +1564,8 @@ app.post("/orders", async (c) => {
   await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
     sendPushToActor("merchant", merchantId, { title: "New OMINO order", body: "A new customer order is waiting in your store.", url: "/", tag: "omino-new-order" })
   ));
-  await sendFcmToAllAdmins("New customer order", `A new OMINO order #${orderId.slice(0, 8)} has been placed.`, { type: "order", orderId });
+  await sendFcmToAllAdmins("New customer order", `A new OMINO order #${orderId.slice(0, 8)} has been placed.`, { type: "order", orderId })
+    .catch((error) => console.warn("[fcm] admin order alert failed", error));
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -3289,7 +3290,8 @@ app.post("/requests", async (c) => {
       type: "order",
     });
   }
-  await sendFcmToAllAdmins("New custom request", `A customer submitted a custom request in ${body.pincode}.`, { type: "custom_request" });
+  await sendFcmToAllAdmins("New custom request", `A customer submitted a custom request in ${body.pincode}.`, { type: "custom_request" })
+    .catch((error) => console.warn("[fcm] admin custom-request alert failed", error));
   if (nearbyRiders.length > 0) {
     const riderRecipients = await db.select({ id: riders.id }).from(riders)
       .where(and(
