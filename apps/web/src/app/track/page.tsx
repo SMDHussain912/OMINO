@@ -51,7 +51,7 @@ function TrackOrderContent() {
       requestInFlight = true;
       const startedAtEventVersion = eventVersion;
       api
-        .order(params.id)
+        .order(orderId)
         .then((res) => {
           // An SSE update received during this request is newer than its snapshot.
           if (active && startedAtEventVersion === eventVersion) {
