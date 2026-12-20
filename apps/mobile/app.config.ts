@@ -1,10 +1,10 @@
 import type { ExpoConfig, ConfigContext } from "expo/config";
 
 const variants = {
-  client: { name: "OMINO", slug: "omino-client", scheme: "ominoclient", package: "com.omino.client" },
-  admin: { name: "OMINO Admin", slug: "omino-admin", scheme: "ominoadmin", package: "com.omino.admin" },
-  rider: { name: "OMINO Rider", slug: "omino-rider", scheme: "ominorider", package: "com.omino.rider" },
-  merchant: { name: "OMINO Merchant", slug: "omino-merchant", scheme: "ominomerchant", package: "com.omino.merchant" },
+  client: { name: "OMINO", scheme: "ominoclient", package: "com.omino.client" },
+  admin: { name: "OMINO Admin", scheme: "ominoadmin", package: "com.omino.admin" },
+  rider: { name: "OMINO Rider", scheme: "ominorider", package: "com.omino.rider" },
+  merchant: { name: "OMINO Merchant", scheme: "ominomerchant", package: "com.omino.merchant" },
 } as const;
 
 export default ({ config }: ConfigContext): ExpoConfig => {
@@ -21,7 +21,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     owner: "arc912",
     name: variant.name,
-    slug: variant.slug,
+    // All app variants share one EAS project; keep its registered slug stable.
+    slug: "omino-client",
     scheme: variant.scheme,
     plugins: [...(config.plugins ?? []), ["expo-secure-store", { configureAndroidBackup: true }], ["expo-notifications", { defaultChannel: "omino_updates", color: "#B7F36B" }]],
     version: process.env.OMINO_APP_VERSION ?? config.version ?? "1.0.0",
