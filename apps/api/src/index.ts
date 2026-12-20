@@ -1564,6 +1564,7 @@ app.post("/orders", async (c) => {
   await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
     sendPushToActor("merchant", merchantId, { title: "New OMINO order", body: "A new customer order is waiting in your store.", url: "/", tag: "omino-new-order" })
   ));
+  await sendFcmToAllAdmins("New customer order", `A new OMINO order #${orderId.slice(0, 8)} has been placed.`, { type: "order", orderId });
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -2689,6 +2690,12 @@ async function sendFcmToActor(actorType: "client" | "admin" | "rider" | "merchan
     } catch (error) { console.error("[fcm] delivery failed:", error); }
   }));
 }
+
+async function sendFcmToAllAdmins(title: string, body: string, data: Record<string, string> = {}) {
+  const admins = await db.select({ id: adminAccounts.id }).from(adminAccounts)
+    .where(eq(adminAccounts.isActive, true));
+  await Promise.allSettled(admins.map(({ id }) => sendFcmToActor("admin", id, title, body, data)));
+}
 app.post("/push/fcm/client", async (c) => {
   const user = requireUser(c.get("user"));
   const result = await registerFcmDevice(c, "client", user.id);
@@ -3282,6 +3289,7 @@ app.post("/requests", async (c) => {
       type: "order",
     });
   }
+  await sendFcmToAllAdmins("New custom request", `A customer submitted a custom request in ${body.pincode}.`, { type: "custom_request" });
   if (nearbyRiders.length > 0) {
     const riderRecipients = await db.select({ id: riders.id }).from(riders)
       .where(and(
