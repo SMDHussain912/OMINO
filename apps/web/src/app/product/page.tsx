@@ -60,7 +60,7 @@ function ProductDetailContent() {
     let active = true;
     setLoading(true);
     api
-      .productReviews(params.id)
+      .productReviews(productId)
       .then((res) => {
         if (!active) return;
         setReviews(res.reviews);
@@ -68,7 +68,7 @@ function ProductDetailContent() {
       })
       .catch(() => undefined);
     api
-      .product(params.id)
+      .product(productId)
       .then(async (res) => {
         if (!active) return;
         setProduct(res.product);
