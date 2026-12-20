@@ -483,7 +483,7 @@ describe("OMINO API endpoints", () => {
         tracking?: {
           progressPercent: number;
           rider: { name: string };
-          riderCoords: { lat: number; lng: number };
+          riderCoords: { lat: number; lng: number } | null;
         };
       };
     };
@@ -496,7 +496,8 @@ describe("OMINO API endpoints", () => {
     assert.ok(order.tracking);
     assert.ok(order.tracking.progressPercent >= 14);
     assert.ok(order.tracking.rider.name.length > 0);
-    assert.ok(typeof order.tracking.riderCoords.lat === "number");
+    // Coordinates must remain unavailable until a rider sends verified GPS data.
+    assert.equal(order.tracking.riderCoords, null);
 
     const gpsRes = await app.request(`/rider/orders/${order.id}/location`, {
       method: "POST",
