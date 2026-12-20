@@ -214,7 +214,7 @@ jobs:
                   }
               }
           `;
-            source = source.slice(0, android.open + 1) + "\\n    " + config + source.slice(android.open + 1);
+            source = source.slice(0, android.open + 1) + "\n    " + config + source.slice(android.open + 1);
           } else {
             const releaseSigning = findBlock(source, "release", signing.open);
             if (!releaseSigning) {
@@ -225,7 +225,7 @@ jobs:
                       keyPassword System.getenv("ANDROID_KEY_PASSWORD")
                   }
               `;
-              source = source.slice(0, signing.end) + "\\n        " + config + source.slice(signing.end);
+              source = source.slice(0, signing.end) + "\n        " + config + source.slice(signing.end);
             }
           }
           const buildTypes = findBlock(source, "buildTypes", android.open);
@@ -234,7 +234,7 @@ jobs:
           if (!release) throw new Error("Android release buildType block not found");
           let releaseBody = source.slice(release.open + 1, release.end);
           releaseBody = releaseBody.replace(/signingConfig\\s+signingConfigs\\.[A-Za-z0-9_]+/g, "");
-          releaseBody += "\\n                signingConfig signingConfigs.release\\n            ";
+          releaseBody += "\n                signingConfig signingConfigs.release\n            ";
           source = source.slice(0, release.open + 1) + releaseBody + source.slice(release.end);
           source = source.replace(/defaultConfig\s*\{/, match => `${match}
                   versionCode ${process.env.VERSION_CODE}
