@@ -42,7 +42,7 @@ jobs:
       APP_DIRECTORY: ${{ matrix.directory }}
       APP_ID: ${{ matrix.app_id }}
       APP_NAME: ${{ matrix.app }}
-      NEXT_PUBLIC_API_URL: http://10.119.79.91:5000
+      NEXT_PUBLIC_API_URL: https://omino-api-prod.onrender.com
       NEXT_PUBLIC_ANDROID_BUILD: "true"
       NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -96,12 +96,14 @@ jobs:
               exit 1
             fi
           done
-          # TEMPORARY: Android builds target the developer's LAN API.
-          # GitHub-hosted runners cannot reach this private network address.
-          if [[ "$NEXT_PUBLIC_API_URL" != "http://10.119.79.91:5000" ]]; then
-            echo "::error::Unexpected temporary OMINO LAN API URL."
+          if [[ -z "$NEXT_PUBLIC_API_URL" ]]; then
+            echo "::error::NEXT_PUBLIC_API_URL is required."
             exit 1
           fi
+          node -e 'const u = new URL(process.env.NEXT_PUBLIC_API_URL); if (u.protocol !== "https:" || u.hostname === "localhost" || u.hostname === "127.0.0.1") process.exit(1)'
+          HEALTH_URL="$(node -e 'const u = new URL(process.env.NEXT_PUBLIC_API_URL); u.pathname = u.pathname.replace(/\\/$/, "").replace(/\\/api$/i, "") + "/health"; process.stdout.write(u.toString())')"
+          curl --fail --silent --show-error --max-time 30 "$HEALTH_URL" >/dev/null
+          echo "OMINO production API health check passed."
 
       - name: Install workspace dependencies
         run: pnpm install --no-frozen-lockfile
@@ -148,7 +150,7 @@ jobs:
         shell: bash
         run: |
           # The client API proxy is server-only and cannot be included in a static export.
-          # Android builds call the temporary LAN backend directly instead.
+          # Android builds call the configured production HTTPS backend directly instead.
           if [[ "$APP_NAME" == "client" ]]; then
             ROUTE="$APP_DIRECTORY/src/app/api/[...path]/route.ts"
             mv "$ROUTE" "${ROUTE}.android-disabled"
@@ -172,24 +174,6 @@ jobs:
           EOF
           pnpm exec cap add android
           pnpm exec cap sync android
-
-      - name: Allow temporary LAN HTTP traffic in Android
-        shell: bash
-        run: |
-          MANIFEST="$APP_DIRECTORY/android/app/src/main/AndroidManifest.xml"
-          test -f "$MANIFEST"
-          node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from "node:fs";
-          const path = process.env.APP_DIRECTORY + "/android/app/src/main/AndroidManifest.xml";
-          let xml = readFileSync(path, "utf8");
-          if (!/<application\b/.test(xml)) throw new Error("Android application manifest element not found");
-          if (/android:usesCleartextTraffic=/.test(xml)) {
-            xml = xml.replace(/android:usesCleartextTraffic="[^"]*"/, 'android:usesCleartextTraffic="true"');
-          } else {
-            xml = xml.replace(/<application\b/, '<application android:usesCleartextTraffic="true"');
-          }
-          writeFileSync(path, xml);
-          NODE
 
       - name: Configure Firebase Android messaging
         shell: bash
