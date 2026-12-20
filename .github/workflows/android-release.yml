@@ -81,7 +81,9 @@ jobs:
       - name: Install Android platform and build tools
         shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null
+          # setup-android already accepted the SDK licenses. Do not pipe `yes` here:
+          # sdkmanager exits before consuming stdin, which makes `yes` fail with EPIPE
+          # under the runner's pipefail setting.
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Validate signing configuration
