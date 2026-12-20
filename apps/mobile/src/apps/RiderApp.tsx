@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
+import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 
 type RiderOrder = {
   id: string; status: string; paymentMethod: string; paymentStatus?: string;
@@ -83,7 +84,7 @@ export default function RiderApp() {
         const saved = mobileStorage.getToken();
         if (saved) {
           activeTokenRef.current = saved;
-          try { await refreshWorkspace(saved); if (active) { setToken(saved); setRiderName(mobileStorage.getRiderName() ?? "Rider"); } }
+          try { await refreshWorkspace(saved); if (active) { setToken(saved); setRiderName(mobileStorage.getRiderName() ?? "Rider"); void registerNativePush("rider", saved); } }
           catch { await mobileStorage.setToken(null); await mobileStorage.setRiderName(null); }
         }
       } catch (e) { if (active) setError(e instanceof Error ? e.message : "Unable to restore secure session"); }
@@ -187,6 +188,7 @@ export default function RiderApp() {
       await mobileStorage.setToken(data.token);
       await mobileStorage.setRiderName(data.rider?.name ?? "Rider");
       setToken(data.token); setRiderName(data.rider?.name ?? "Rider");
+      void registerNativePush("rider", data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Sign in failed"); }
     finally { setBusy(false); }
   }
@@ -228,7 +230,7 @@ export default function RiderApp() {
 
   async function signOut() {
     activeTokenRef.current = null;
-    if (token) await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+    if (token) { await unregisterNativePush("rider", token); await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined); }
     await mobileStorage.setToken(null);
     await mobileStorage.setRiderName(null);
     setToken(null); setOrders([]); setRequests([]); setRiderName("");
