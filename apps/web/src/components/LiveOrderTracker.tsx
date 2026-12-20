@@ -369,7 +369,7 @@ export function LiveOrderTracker({
               <button
                 type="button"
                 onClick={() => {
-                  const url = `${window.location.origin}/track/${order.id}`;
+                  const url = `${window.location.origin}/track?id=${encodeURIComponent(order.id)}`;
                   navigator.clipboard?.writeText(url).catch(() => undefined);
                   setCopiedLink(true);
                   setTimeout(() => setCopiedLink(false), 2000);
