@@ -15,7 +15,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "@capacitor/core": "^7.0.0",
-    "@capacitor/push-notifications": "^7.0.2"
+    "@capacitor/push-notifications": "^7.0.2",
+    "@capacitor/local-notifications": "^7.0.2"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
