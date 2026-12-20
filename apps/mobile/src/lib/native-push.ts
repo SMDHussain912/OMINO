@@ -7,10 +7,10 @@ export type PushActor = "merchant" | "rider";
 const tokenKey = (actor: PushActor) => `omino_${actor}_fcm_token`;
 
 export async function registerNativePush(actor: PushActor, authToken: string): Promise<void> {
-  if (Platform.OS === "web") return;
+  if (Platform.OS !== "android") return;
   try {
     if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("omino-orders", {
+      await Notifications.setNotificationChannelAsync("omino_updates", {
         name: "Orders and delivery updates",
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
@@ -39,7 +39,7 @@ export async function registerNativePush(actor: PushActor, authToken: string): P
 }
 
 export async function unregisterNativePush(actor: PushActor, authToken: string | null): Promise<void> {
-  if (!authToken || Platform.OS === "web") return;
+  if (!authToken || Platform.OS !== "android") return;
   try {
     const savedToken = await SecureStore.getItemAsync(tokenKey(actor));
     if (savedToken) {
