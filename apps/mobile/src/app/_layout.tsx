@@ -7,6 +7,7 @@ import { useColorScheme } from "react-native";
 import AppTabs from "@/components/app-tabs";
 import AdminApp from "@/apps/AdminApp";
 import RiderApp from "@/apps/RiderApp";
+import MerchantApp from "@/apps/MerchantApp";
 import { OminoProvider } from "@/context/OminoContext";
 
 SplashScreen.preventAutoHideAsync();
@@ -21,7 +22,7 @@ export default function TabLayout() {
 
   return (
     <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
-      {variant === "admin" ? <AdminApp /> : variant === "rider" ? <RiderApp /> : <OminoProvider><AppTabs /></OminoProvider>}
+      {variant === "admin" ? <AdminApp /> : variant === "rider" ? <RiderApp /> : variant === "merchant" ? <MerchantApp /> : <OminoProvider><AppTabs /></OminoProvider>}
     </ThemeProvider>
   );
 }
