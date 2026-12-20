@@ -2,10 +2,10 @@
 
 import { useEffect } from "react";
 import { Capacitor } from "@capacitor/core";
+import { API_URL } from "@/lib/api";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { PushNotifications, type PushNotificationSchema } from "@capacitor/push-notifications";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 const TOKEN_KEY = "omino_rider_token";
 const REGISTRATION_ENDPOINT = `${API_URL}/push/fcm/rider`;
 
