@@ -180,21 +180,30 @@ jobs:
           import { readFileSync, writeFileSync } from "node:fs";
           const path = process.env.GRADLE_FILE;
           let source = readFileSync(path, "utf8");
-          if (!source.includes("signingConfigs {")) throw new Error("Android signingConfigs block not found");
-          source = source.replace("signingConfigs {", `signingConfigs {
-              release {
-                  storeFile file("${process.env.KEYSTORE}")
-                  storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                  keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                  keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-              }`);
-          source = source.replace(/buildTypes\s*\{([\s\S]*?)release\s*\{/, match => match);
-          const releaseBlock = /release\s*\{([\s\S]*?)\n\s*\}/m;
-          const found = source.match(releaseBlock);
-          if (!found) throw new Error("Android release buildType block not found");
-          let body = found[1].replace(/signingConfig\s+signingConfigs\.debug/, "");
-          body += '\n            signingConfig signingConfigs.release\n';
-          source = source.replace(releaseBlock, `release {${body}\n        }`);
+          // Capacitor's generated Gradle template may not include signingConfigs.
+          // Insert a release signing config into the android block when absent.
+          const signing = `signingConfigs {
+                  release {
+                      storeFile file("${process.env.KEYSTORE}")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }`;
+          if (!source.includes("signingConfigs {")) {
+            if (!/android\s*\{/.test(source)) throw new Error("Android Gradle block not found");
+            source = source.replace(/android\s*\{/, match => `${match}\n    ${signing}`);
+          } else if (!/signingConfigs\s*\{[\s\S]*?release\s*\{/.test(source)) {
+            source = source.replace(/signingConfigs\s*\{/, match => `${match}\n        ${signing}`);
+          }
+          const buildTypes = source.match(/buildTypes\s*\{([\s\S]*?)\n\s*\}/m);
+          if (!buildTypes) throw new Error("Android buildTypes block not found");
+          const releaseMatch = buildTypes[1].match(/release\s*\{([\s\S]*?)\n\s*\}/m);
+          if (!releaseMatch) throw new Error("Android release buildType block not found");
+          let releaseBody = releaseMatch[1].replace(/signingConfig\s+signingConfigs\.[A-Za-z0-9_]+/, "");
+          releaseBody += "\\n            signingConfig signingConfigs.release\\n";
+          const updatedBuildTypes = buildTypes[0].replace(releaseMatch[0], `release {${releaseBody}\n            }`);
+          source = source.replace(buildTypes[0], updatedBuildTypes);
           source = source.replace(/defaultConfig\s*\{/, match => `${match}
                   versionCode ${process.env.VERSION_CODE}
                   versionName "${process.env.VERSION_NAME}"`);
