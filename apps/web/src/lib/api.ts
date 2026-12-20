@@ -8,10 +8,10 @@ function normalizeAndroidApiUrl(value: string | undefined): string {
   if (!configured) return "/api";
   try {
     const url = new URL(configured);
-    url.pathname = url.pathname.replace(/\\/+$/, "").replace(/\\/api$/i, "");
+    url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/api$/i, "");
     url.search = "";
     url.hash = "";
-    return url.toString().replace(/\\/$/, "");
+    return url.toString().replace(/\/$/, "");
   } catch {
     return "/api";
   }
