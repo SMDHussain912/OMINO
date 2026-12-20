@@ -169,7 +169,7 @@ jobs:
             echo "::error::Production OMINO API URL is missing from the $APP_NAME Android bundle."
             exit 1
           fi
-          if grep -R -E -n 'http://(localhost|127\\.0\\.0\\.1|10\\.119\\.79\\.91)(:[0-9]+)?' "$STATIC_DIR"; then
+          if grep -R -E -n 'http://(localhost|127\.0\.0\.1|10\.119\.79\.91)(:[0-9]+)?' "$STATIC_DIR"; then
             echo "::error::A local API URL was found in the $APP_NAME Android bundle."
             exit 1
           fi
