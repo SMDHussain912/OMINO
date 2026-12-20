@@ -1,12 +1,11 @@
 import { createApiClient } from "@omino/shared";
 
-// TEMPORARY LAN BACKEND FOR ANDROID TESTING.
-// Switch back to the deployed HTTPS API before publishing a public release.
+// Android builds call the deployed OMINO API directly.
+// Browser builds continue using the same-origin Next.js proxy.
 export const API_URL =
   process.env.NEXT_PUBLIC_ANDROID_BUILD === "true"
-    ? "http://10.119.79.91:5000"
+    ? "https://omino-api-prod.onrender.com"
     : "/api";
-
 const TOKEN_KEY = "omino_token";
 const CART_ID_KEY = "omino_cart_id";
 const PINCODE_KEY = "omino_pincode";
