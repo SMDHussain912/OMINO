@@ -43,7 +43,6 @@ jobs:
       APP_ID: ${{ matrix.app_id }}
       APP_NAME: ${{ matrix.app }}
       NEXT_PUBLIC_API_URL: https://omino-api-prod.onrender.com
-      NEXT_PUBLIC_ANDROID_BUILD: "true"
       NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -157,6 +156,24 @@ jobs:
             trap 'mv "${ROUTE}.android-disabled" "$ROUTE"' EXIT
           fi
           pnpm --filter "$APP_PACKAGE" build
+
+      - name: Verify production API in Android bundle
+        shell: bash
+        run: |
+          STATIC_DIR="$APP_DIRECTORY/out/_next/static"
+          if [[ ! -d "$STATIC_DIR" ]]; then
+            echo "::error::Static Next.js bundle was not generated for $APP_NAME."
+            exit 1
+          fi
+          if ! grep -R -Fq "https://omino-api-prod.onrender.com" "$STATIC_DIR"; then
+            echo "::error::Production OMINO API URL is missing from the $APP_NAME Android bundle."
+            exit 1
+          fi
+          if grep -R -E -n 'http://(localhost|127\\.0\\.0\\.1|10\\.119\\.79\\.91)(:[0-9]+)?' "$STATIC_DIR"; then
+            echo "::error::A local API URL was found in the $APP_NAME Android bundle."
+            exit 1
+          fi
+          echo "$APP_NAME Android bundle is configured for the production OMINO API."
 
       - name: Generate Capacitor configuration
         working-directory: ${{ matrix.directory }}
