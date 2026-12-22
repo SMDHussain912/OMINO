@@ -123,3 +123,41 @@ jobs:
 
       - name: Typecheck mobile app
         run: pnpm --filter @omino/mobile typecheck
+
+      - name: Validate all four Expo app variants and Android bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variant in client admin rider merchant; do
+            case "$variant" in
+              client) expected_package="com.omino.client" ;;
+              admin) expected_package="com.omino.admin" ;;
+              rider) expected_package="com.omino.rider" ;;
+              merchant) expected_package="com.omino.merchant" ;;
+            esac
+
+            echo "Validating Expo config for $variant ($expected_package)"
+            config_file="/tmp/omino-config-$variant.json"
+            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-api-prod.onrender.com" \
+              pnpm --filter @omino/mobile exec expo config --type public --json > "$config_file"
+
+            node - "$config_file" "$variant" "$expected_package" <<'NODE'
+          const fs = require("node:fs");
+          const [file, variant, expectedPackage] = process.argv.slice(2);
+          const config = JSON.parse(fs.readFileSync(file, "utf8"));
+          const failures = [];
+          if (config.slug !== "omino-client") failures.push("unexpected EAS slug: " + config.slug);
+          if (config.android?.package !== expectedPackage) failures.push("unexpected Android package: " + config.android?.package);
+          if (config.extra?.ominoAppVariant !== variant) failures.push("wrong app variant: " + config.extra?.ominoAppVariant);
+          if (config.extra?.apiUrl !== "https://omino-api-prod.onrender.com") failures.push("wrong production API URL: " + config.extra?.apiUrl);
+          if (failures.length) {
+            console.error(failures.join("\\n"));
+            process.exit(1);
+          }
+          console.log("Expo config OK:", variant, config.android.package);
+          NODE
+
+            echo "Bundling Android JavaScript for $variant"
+            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-api-prod.onrender.com" \
+              pnpm --filter @omino/mobile exec expo export --platform android --output-dir "/tmp/omino-export-$variant"
+          done
