@@ -293,17 +293,17 @@ export default function OrdersScreen() {
               </View>
             </View>
             <View style={styles.card}>
-              <View style={styles.row}>
+              <View style={styles.profileRow}>
                 <TextInput
                   value={nameInput}
                   onChangeText={setNameInput}
                   placeholder="Your name"
-                  style={styles.input}
+                  style={[styles.input, styles.profileNameInput]}
                 />
                 <Pressable
                   onPress={handleSaveProfile}
                   disabled={!nameInput.trim() || profileBusy}
-                  style={[styles.btn, { opacity: !nameInput.trim() || profileBusy ? 0.55 : 1 }]}
+                  style={[styles.btn, styles.profileSaveButton, { opacity: !nameInput.trim() || profileBusy ? 0.55 : 1 }]}
                 >
                   <Text style={styles.btnText}>{profileBusy ? "Saving…" : "Save"}</Text>
                 </Pressable>
@@ -507,6 +507,9 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 15, fontWeight: "800", color: "#14181F" },
   linkText: { color: "#6554D9", fontSize: 13, fontWeight: "800" },
   row: { flexDirection: "row", gap: 8 },
+  profileRow: { flexDirection: "row", alignItems: "center", gap: 8, width: "100%" },
+  profileNameInput: { flex: 1, minWidth: 0, width: undefined },
+  profileSaveButton: { width: 88, flexShrink: 0 },
   input: { flex: 1, borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, width: "100%", paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: "#14181F", backgroundColor: "#FFFFFF" },
   passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   passwordInput: { flex: 1, color: "#14181F", fontFamily: "sans-serif" },
