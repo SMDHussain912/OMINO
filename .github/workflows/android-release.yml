@@ -1,6 +1,11 @@
 name: OMINO Native Android Builds
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/android-release.yml"
   workflow_dispatch:
     inputs:
       build_apks:
@@ -81,7 +86,7 @@ jobs:
           done
 
   build:
-    if: ${{ inputs.build_apks }}
+    if: ${{ github.event_name == 'push' || inputs.build_apks }}
     name: Build ${{ matrix.label }} APK
     needs: validate
     runs-on: ubuntu-latest
