@@ -4,6 +4,24 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "client-preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "env": {
+        "OMINO_APP_VARIANT": "client",
+        "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
+      },
+      "android": { "buildType": "apk" }
+    },
+    "admin-preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "env": {
+        "OMINO_APP_VARIANT": "admin",
+        "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
+      },
+      "android": { "buildType": "apk" }
+    },
     "rider-preview": {
       "distribution": "internal",
       "channel": "preview",
@@ -11,9 +29,7 @@
         "OMINO_APP_VARIANT": "rider",
         "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
       },
-      "android": {
-        "buildType": "apk"
-      }
+      "android": { "buildType": "apk" }
     },
     "merchant-preview": {
       "distribution": "internal",
@@ -22,9 +38,7 @@
         "OMINO_APP_VARIANT": "merchant",
         "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
       },
-      "android": {
-        "buildType": "apk"
-      }
+      "android": { "buildType": "apk" }
     },
     "rider-production": {
       "channel": "production",
@@ -32,9 +46,7 @@
         "OMINO_APP_VARIANT": "rider",
         "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
       },
-      "android": {
-        "buildType": "app-bundle"
-      }
+      "android": { "buildType": "app-bundle" }
     },
     "merchant-production": {
       "channel": "production",
@@ -42,9 +54,7 @@
         "OMINO_APP_VARIANT": "merchant",
         "EXPO_PUBLIC_API_URL": "https://omino-api-prod.onrender.com"
       },
-      "android": {
-        "buildType": "app-bundle"
-      }
+      "android": { "buildType": "app-bundle" }
     }
   }
 }
