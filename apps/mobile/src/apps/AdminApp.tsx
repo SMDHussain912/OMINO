@@ -565,8 +565,18 @@ export default function AdminApp() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim(), password }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Admin sign-in failed");
+      const responseText = await response.text();
+      let data: { token?: string; error?: string } = {};
+      try {
+        data = responseText ? JSON.parse(responseText) as { token?: string; error?: string } : {};
+      } catch {
+        const isHtml = /^\s*</.test(responseText);
+        throw new Error(isHtml
+          ? `Admin API returned an HTML response (HTTP ${response.status}). Check the API deployment and endpoint.`
+          : `Admin API returned an invalid response (HTTP ${response.status}).`);
+      }
+      if (!response.ok) throw new Error(data.error ?? `Admin sign-in failed (HTTP ${response.status})`);
+      if (!data.token) throw new Error("Admin API did not return a session token.");
       await loadOverview(data.token);
       await mobileStorage.setToken(data.token);
       setToken(data.token);
