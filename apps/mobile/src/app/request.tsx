@@ -22,6 +22,7 @@ export default function RequestScreen() {
   const [description, setDescription] = useState("");
   const [addressLine, setAddressLine] = useState("");
   const [contactPhone, setContactPhone] = useState(user?.phone ?? "");
+  const [requestImage, setRequestImage] = useState<{ uri: string; dataUrl: string } | null>(null);
   const [coordinates, setCoordinates] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -199,6 +200,25 @@ export default function RequestScreen() {
     };
   }, [user?.id, chatRequestId, chatIsActive]);
 
+  async function pickRequestImage() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) { setError("Allow photo library access to attach an image."); return; }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      quality: 0.65,
+      base64: true,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    if (!asset.base64) { setError("Could not read the selected image. Choose another photo."); return; }
+    const mimeType = asset.mimeType ?? "image/jpeg";
+    const dataUrl = `data:${mimeType};base64,${asset.base64}`;
+    if (dataUrl.length > 1_500_000) { setError("Choose a smaller image (maximum 1 MB)."); return; }
+    setRequestImage({ uri: asset.uri, dataUrl });
+    setError("");
+  }
+
   async function useCurrentLocation() {
     setLocating(true); setError("");
     try {
@@ -224,11 +244,13 @@ export default function RequestScreen() {
       const result = await api.createCustomRequest({
         description: description.trim(), pincode: cleanPin,
         addressLine: addressLine.trim(), contactPhone: contactPhone.trim(),
+        ...(requestImage ? { imageDataUrl: requestImage.dataUrl } : {}),
         ...(coordinates ?? {}),
       });
       setRequests(current => [result.request, ...current.filter(item => item.id !== result.request.id)]);
       setMatchedRiders(result.nearbyRiders ?? []);
       setDescription("");
+      setRequestImage(null);
       setSuccess(result.nearbyRiders.length ? `Request sent to ${result.nearbyRiders.length} nearby rider(s).` : "Request created. We will notify you when a rider is available.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not send your request");
@@ -275,6 +297,13 @@ export default function RequestScreen() {
               <TextInput value={pin} onChangeText={value => setPin(value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit pincode" placeholderTextColor="#706D83" keyboardType="number-pad" maxLength={6} style={styles.input} />
               <TextInput value={addressLine} onChangeText={setAddressLine} placeholder="Full delivery / pickup address (optional)" placeholderTextColor="#706D83" style={styles.input} maxLength={200} />
               <TextInput value={contactPhone} onChangeText={setContactPhone} placeholder="Contact phone" placeholderTextColor="#706D83" keyboardType="phone-pad" style={styles.input} maxLength={20} />
+              <View style={styles.attachmentRow}>
+                {requestImage ? <Image source={{ uri: requestImage.uri }} style={styles.attachmentPreview} /> : null}
+                <Pressable onPress={pickRequestImage} style={styles.attachmentButton}>
+                  <Text style={styles.attachmentText}>{requestImage ? "Change attachment" : "Attach a photo"}</Text>
+                </Pressable>
+                {requestImage ? <Pressable onPress={() => setRequestImage(null)} style={styles.removeAttachment}><Text style={styles.removeAttachmentText}>Remove</Text></Pressable> : null}
+              </View>
               <Pressable onPress={useCurrentLocation} disabled={locating} style={styles.locationButton}><Text style={styles.locationText}>{locating ? "Getting location…" : coordinates ? "✓ Current location attached · Update" : "📍 Attach current location"}</Text></Pressable>
               <Pressable onPress={submitRequest} disabled={submitting || description.trim().length < 3} style={[styles.primary, (submitting || description.trim().length < 3) && styles.disabled]}>
                 {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Send custom request</Text>}
@@ -338,6 +367,7 @@ const styles = StyleSheet.create({
   fieldLabel: { color: "#525C6A", fontSize: 10, fontWeight: "900", textTransform: "uppercase", letterSpacing: 1 },
   promptList: { gap: 7 }, prompt: { borderWidth: 1, borderColor: "#D7D1FF", backgroundColor: "#EFEDFF", borderRadius: 10, padding: 10 },
   promptText: { color: "#5141C5", fontSize: 12, fontWeight: "700" }, locationButton: { borderWidth: 1, borderColor: "#6554D9", borderRadius: 11, padding: 12, alignItems: "center" },
+  attachmentRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }, attachmentPreview: { width: 56, height: 56, borderRadius: 9 }, attachmentButton: { borderWidth: 1, borderColor: "#6554D9", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 11 }, attachmentText: { color: "#6554D9", fontSize: 12, fontWeight: "800" }, removeAttachment: { padding: 10 }, removeAttachmentText: { color: "#DC2626", fontSize: 12, fontWeight: "700" },
   locationText: { color: "#6554D9", fontSize: 12, fontWeight: "900" }, primary: { backgroundColor: "#6554D9", borderRadius: 11, padding: 14, alignItems: "center" },
   primaryText: { color: "#FFFFFF", fontWeight: "900", fontSize: 13 }, disabled: { opacity: 0.5 },
   success: { backgroundColor: "#EFEDFF", borderRadius: 12, padding: 12 }, successText: { color: "#5141C5", fontSize: 12, fontWeight: "800" },
