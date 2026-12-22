@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   cartCount: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: "700",
     color: "#E6E2FF",
   },
@@ -149,6 +149,8 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   nav: {
+    width: "100%",
+    minHeight: 64,
     flexDirection: "row",
     borderTopWidth: 1,
     borderTopColor: "#E4E4E7",
@@ -156,9 +158,10 @@ const styles = StyleSheet.create({
   },
   tab: {
     flex: 1,
+    minWidth: 0,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 8,
+    paddingVertical: 9,
     gap: 4,
   },
   tabGlyph: {
