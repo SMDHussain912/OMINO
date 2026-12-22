@@ -2,6 +2,12 @@ name: OMINO Native Android Builds
 
 on:
   workflow_dispatch:
+    inputs:
+      build_apks:
+        description: "Build the four APKs after validation succeeds"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -75,6 +81,7 @@ jobs:
           done
 
   build:
+    if: ${{ inputs.build_apks }}
     name: Build ${{ matrix.label }} APK
     needs: validate
     runs-on: ubuntu-latest
