@@ -1,5 +1,6 @@
 "use client";
 
+import { OminoLoader } from "@/components/OminoLoader";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -17,7 +18,7 @@ export default function TrackOrderPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F6F8FA] p-6">
-          <div className="mx-auto h-80 max-w-3xl animate-pulse rounded-2xl bg-zinc-200" />
+          <OminoLoader label="Opening tracking" />
         </div>
       }
     >
@@ -29,6 +30,11 @@ export default function TrackOrderPage() {
 function TrackOrderContent() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get("id");
+  const { user } = useOmino();
+  return <OrderDetails key={JSON.stringify([user?.id, orderId])} orderId={orderId} />;
+}
+
+function OrderDetails({ orderId }: { orderId: string | null }) {
   const { user, cancelOrder, reorder } = useOmino();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,10 +45,7 @@ function TrackOrderContent() {
   const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
-    if (!orderId || !user) {
-      setLoading(false);
-      return;
-    }
+    if (!orderId || !user) return;
     let active = true;
     let requestInFlight = false;
     let eventVersion = 0;
@@ -115,7 +118,7 @@ function TrackOrderContent() {
           >
             ← All Orders
           </Link>
-          <span>Live auto-updating every 4s</span>
+          <span>Live tracking · Checks every 8s</span>
         </div>
 
         {!user ? (
@@ -130,8 +133,8 @@ function TrackOrderContent() {
               Go to Login
             </Link>
           </div>
-        ) : loading ? (
-          <div className="h-80 animate-pulse rounded-2xl bg-zinc-200" />
+        ) : orderId && loading ? (
+          <OminoLoader label="Locating your order" />
         ) : error || !order ? (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center text-sm font-bold text-red-700">
             {error ?? "Order not found"}

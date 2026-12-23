@@ -5,9 +5,11 @@ import { API_URL } from "@/lib/api";
 
 export const metadata = { title: "OMINO apps | Shop, deliver or sell" };
 
+// Set this only on the directory deployment. The storefront keeps its own root.
+const customerUrl = process.env.OMINO_CUSTOMER_WEB_URL || "/";
 const apps = [
   { role: "customer", title: "Customer", Icon: ShoppingBasket, color: "#ceefbb", ink: "#174721",
-    text: "Shop for daily essentials, save favourites and follow your delivery.", scheme: "ominoclient", web: "/" },
+    text: "Shop for daily essentials, save favourites and follow your delivery.", scheme: "ominoclient", web: customerUrl },
   { role: "rider", title: "Rider", Icon: Bike, color: "#ffdf9c", ink: "#603501",
     text: "See assigned orders, get directions and share delivery updates.", scheme: "ominorider", web: process.env.OMINO_RIDER_WEB_URL },
   { role: "merchant", title: "Merchant", Icon: Store, color: "#dfd6ff", ink: "#402394",
@@ -19,12 +21,12 @@ export default function AppsPage() {
     <div className="min-h-screen bg-[#f8f7fc] px-5 pb-16 text-[#191530]">
       <div className="mx-auto max-w-6xl">
         <header className="flex items-center justify-between py-6">
-          <Link href="/" className="flex items-center gap-2 text-2xl font-black tracking-tight">
+          <Link href={customerUrl} className="flex items-center gap-2 text-2xl font-black tracking-tight">
             <span className="relative size-8 rounded-full border-[7px] border-[#6554d9]">
               <span className="absolute -right-2 -top-2 size-3 rounded-full bg-lime-400 ring-2 ring-white" />
             </span> OMINO
           </Link>
-          <Link href="/" className="flex items-center gap-1 text-sm font-bold">Shop online <ArrowUpRight size={17}/></Link>
+          <Link href={customerUrl} className="flex items-center gap-1 text-sm font-bold">Shop online <ArrowUpRight size={17}/></Link>
         </header>
         <section className="relative isolate overflow-hidden rounded-[2rem] bg-[#241c4b] px-7 py-12 text-white sm:p-14">
           <div aria-hidden className="absolute -right-28 -top-32 -z-10 size-[480px] rounded-full border-[75px] border-[#6752cf] opacity-30 md:opacity-100">
