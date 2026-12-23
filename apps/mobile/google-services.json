@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "12371938377",
+    "project_id": "omino-64a6d",
+    "storage_bucket": "omino-64a6d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:12371938377:android:f16eba3bd609db9a9c8398",
+        "android_client_info": { "package_name": "com.omino.admin" }
+      },
+      "oauth_client": [],
+      "api_key": [{ "current_key": "AIzaSyCuXknjnk_tsW-7aKK4QSXtKpnNk6w6I1w" }],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:12371938377:android:564925128fd7eb099c8398",
+        "android_client_info": { "package_name": "com.omino.client" }
+      },
+      "oauth_client": [],
+      "api_key": [{ "current_key": "AIzaSyCuXknjnk_tsW-7aKK4QSXtKpnNk6w6I1w" }],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:12371938377:android:bf22160b93db96999c8398",
+        "android_client_info": { "package_name": "com.omino.merchant" }
+      },
+      "oauth_client": [],
+      "api_key": [{ "current_key": "AIzaSyCuXknjnk_tsW-7aKK4QSXtKpnNk6w6I1w" }],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:12371938377:android:f8229ab7c6e759029c8398",
+        "android_client_info": { "package_name": "com.omino.rider" }
+      },
+      "oauth_client": [],
+      "api_key": [{ "current_key": "AIzaSyCuXknjnk_tsW-7aKK4QSXtKpnNk6w6I1w" }],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+    }
+  ],
+  "configuration_version": "1"
+}

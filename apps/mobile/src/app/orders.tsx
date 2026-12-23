@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
+  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -10,7 +11,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { formatInr, type OrderStatus } from "@omino/shared";
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { deliveryDirections, validPoint, formatInr, type OrderStatus } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
 import { api } from "@/lib/api";
 
@@ -20,6 +22,25 @@ const STEPS: { id: OrderStatus; label: string }[] = [
   { id: "out_for_delivery", label: "On the way" },
   { id: "delivered", label: "Delivered" },
 ];
+
+function DeliveryProgress({ progress, status }: { progress: number; status: OrderStatus }) {
+  const value = useSharedValue(progress);
+  useEffect(() => {
+    value.set(withTiming(progress, { duration: 650, reduceMotion: ReduceMotion.System }));
+  }, [progress, value]);
+  const fill = useAnimatedStyle(() => ({ width: `${value.get()}%` as const }));
+  const pin = useAnimatedStyle(() => ({
+    left: `${Math.min(92, Math.max(4, value.get()))}%` as const,
+  }));
+  return (
+    <View style={styles.routeTrack}>
+      <Animated.View style={[styles.routeFill, fill]} />
+      <Animated.View style={[styles.riderPin, pin]}>
+        <Text style={{ fontSize: 16 }}>{status === "out_for_delivery" ? "🛵" : "📦"}</Text>
+      </Animated.View>
+    </View>
+  );
+}
 
 export default function OrdersScreen() {
   const {
@@ -154,12 +175,16 @@ export default function OrdersScreen() {
     }
   }
 
+  const [authBusy, setAuthBusy] = useState(false);
   async function handleAuth() {
+    if (authBusy) return;
+    setAuthBusy(true);
     setErr(null);
     try {
       if (authMode === "register") {
         const result = await register(email.trim(), password, fullName.trim() || undefined);
         setOtp(result.devOtp ?? "");
+        setPassword("");
         setAuthMode("verify");
       } else if (authMode === "forgot") {
         await forgotPassword(email.trim());
@@ -169,15 +194,19 @@ export default function OrdersScreen() {
         setOtp("");
       } else {
         await login(email.trim(), password);
+        setPassword("");
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Authentication failed");
+    } finally {
+      setAuthBusy(false);
+      setShowPassword(false);
     }
   }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={styles.headerRow}>
           <View>
             <Text style={styles.title}>Orders & Account</Text>
@@ -243,8 +272,8 @@ export default function OrdersScreen() {
                 <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="Enter 6-digit code" style={styles.input} />
               </View>
             ) : null}
-            <Pressable onPress={handleAuth} style={styles.btn}>
-              <Text style={styles.btnText}>{authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
+            <Pressable onPress={handleAuth} disabled={authBusy} style={styles.btn}>
+              <Text style={styles.btnText}>{authBusy ? "Please wait…" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
             </Pressable>
             <View style={{ flexDirection: "row", gap: 16 }}>
               {authMode === "login" ? (
@@ -283,7 +312,7 @@ export default function OrdersScreen() {
                   <Pressable
                     onPress={handleSubscribePass}
                     disabled={passBusy}
-                    style={[styles.btn, { backgroundColor: "#F8CB46", opacity: passBusy ? 0.55 : 1 }]}
+                    style={[styles.btn, { backgroundColor: "#17152B", opacity: passBusy ? 0.55 : 1 }]}
                   >
                     <Text style={[styles.btnText, { color: "#14181F" }]}>
                       {passBusy ? "Activating…" : "Pass ₹99"}
@@ -293,17 +322,17 @@ export default function OrdersScreen() {
               </View>
             </View>
             <View style={styles.card}>
-              <View style={styles.row}>
+              <View style={styles.profileRow}>
                 <TextInput
                   value={nameInput}
                   onChangeText={setNameInput}
                   placeholder="Your name"
-                  style={styles.input}
+                  style={[styles.input, styles.profileNameInput]}
                 />
                 <Pressable
                   onPress={handleSaveProfile}
                   disabled={!nameInput.trim() || profileBusy}
-                  style={[styles.btn, { opacity: !nameInput.trim() || profileBusy ? 0.55 : 1 }]}
+                  style={[styles.btn, styles.profileSaveButton, { opacity: !nameInput.trim() || profileBusy ? 0.55 : 1 }]}
                 >
                   <Text style={styles.btnText}>{profileBusy ? "Saving…" : "Save"}</Text>
                 </Pressable>
@@ -339,16 +368,16 @@ export default function OrdersScreen() {
                 <View style={styles.mapBox}>
                   <View style={styles.mapLabels}>
                     <Text style={styles.mapPoint}>🏪 Store</Text>
-                    {order.tracking?.riderLocationLive && order.tracking.riderCoords && (
+                    {order.status === "out_for_delivery" && order.tracking?.riderLocationLive && validPoint(order.tracking.riderCoords) && (
                       <Pressable
                         onPress={() => {
-                          const c = order.tracking!.riderCoords;
-                          Linking.openURL(
-                            `https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lng}#map=16/${c.lat}/${c.lng}`,
-                          ).catch(() => undefined);
+                          const c = order.tracking?.riderCoords;
+                          if (!validPoint(c)) return;
+                          const url = deliveryDirections(order.address, order.tracking?.customerCoords, c);
+                          Linking.openURL(url).catch(() => Alert.alert("Could not open Google Maps", "Check your maps app and try again."));
                         }}
                       >
-                        <Text style={styles.openMapLink}>🗺️ Open Map →</Text>
+                        <Text style={styles.openMapLink}>🗺️ View route →</Text>
                       </Pressable>
                     )}
                     <Text style={styles.mapPoint}>
@@ -358,27 +387,13 @@ export default function OrdersScreen() {
                   <Text style={styles.locationStatus}>
                     {order.status === "out_for_delivery"
                       ? order.tracking?.riderLocationLive
-                        ? "● Live rider GPS · refreshes automatically"
+                        ? "● Latest rider position · refreshes automatically"
                         : "Waiting for the rider's first GPS update…"
                       : order.status === "delivered"
                         ? "Delivery completed"
-                        : "Live rider tracking starts when the order is out for delivery."}
+                        : order.status === "cancelled" ? "Tracking ended" : "Tracking starts after pickup."}
                   </Text>
-                  <View style={styles.routeTrack}>
-                    <View
-                      style={[styles.routeFill, { width: `${progress}%` }]}
-                    />
-                    <View
-                      style={[
-                        styles.riderPin,
-                        { left: `${Math.min(92, Math.max(4, progress))}%` },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 16 }}>
-                        {order.status === "delivered" ? "📦" : "🛵"}
-                      </Text>
-                    </View>
-                  </View>
+                  <DeliveryProgress progress={progress} status={order.status} />
                 </View>
 
                 {rider && (
@@ -494,216 +509,77 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
-  fieldLabel: { color: "#6554D9", fontSize: 12, fontWeight: "800", letterSpacing: 0.3 },
-  safeArea: { flex: 1, backgroundColor: "#fafafa" },
-  content: { flexGrow: 1, padding: 20, paddingBottom: 110, gap: 14, justifyContent: "center", alignItems: "center" },
-  headerRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  title: { fontSize: 22, fontWeight: "800", color: "#18181b" },
-  subtitle: { fontSize: 12, color: "#71717a", marginTop: 2 },
-  logoutBtn: {
-    borderWidth: 1,
-    borderColor: "#d4d4d8",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  logoutText: { fontSize: 12, fontWeight: "700", color: "#3f3f46" },
-  card: {
-    width: "100%",
-    maxWidth: 520,
-    alignSelf: "center",
-    backgroundColor: "#ffffff",
-    borderRadius: 18,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: "#e4e4e7",
-    gap: 10,
-  },
-  cardTitle: { fontSize: 15, fontWeight: "700", color: "#18181b" },
-  linkText: { color: "#0C831F", fontSize: 13, fontWeight: "800" },
+  fieldLabel: { color: "#6554D9", fontSize: 11, fontWeight: "800", letterSpacing: 0.4, textTransform: "uppercase" },
+  safeArea: { flex: 1, backgroundColor: "#F7F6FC" },
+  content: { flexGrow: 1, padding: 16, paddingBottom: 150, gap: 14 },
+  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 },
+  title: { fontSize: 22, fontWeight: "800", color: "#14181F" },
+  subtitle: { fontSize: 12, color: "#706D83", marginTop: 2 },
+  logoutBtn: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "#FFFFFF" },
+  logoutText: { fontSize: 12, fontWeight: "700", color: "#3F3F46" },
+  card: { width: "100%", backgroundColor: "#FFFFFF", borderRadius: 16, padding: 16, borderWidth: 1, borderColor: "#E8E5F2", gap: 10 },
+  cardTitle: { fontSize: 15, fontWeight: "800", color: "#14181F" },
+  linkText: { color: "#6554D9", fontSize: 13, fontWeight: "800" },
   row: { flexDirection: "row", gap: 8 },
-  input: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: "#d4d4d8",
-    borderRadius: 10,
-    width: "100%",
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    fontSize: 15,
-  },
-  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1, color: "#18181b", fontFamily: "sans-serif" }, visibilityButton: { borderWidth: 1, borderColor: "#d4d4d8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13, minHeight: 48, justifyContent: "center" }, visibilityText: { color: "#0C831F", fontWeight: "800", fontSize: 12 },
-  btn: {
-    width: "100%",
-    minHeight: 48,
-    backgroundColor: "#0C831F",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  btnText: { color: "#fff", fontWeight: "700", fontSize: 13 },
-  devOtp: {
-    backgroundColor: "#fef3c7",
-    color: "#92400e",
-    padding: 8,
-    borderRadius: 8,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  err: { color: "#dc2626", fontSize: 12, fontWeight: "600" },
-  emptyCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
-    padding: 32,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#e4e4e7",
-  },
-  emptyTitle: {
-    marginTop: 8,
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#18181b",
-  },
-  emptySub: { marginTop: 4, fontSize: 13, color: "#71717a", textAlign: "center" },
-  etaBadge: { fontSize: 11, fontWeight: "800", color: "#047857" },
-  orderId: { fontSize: 15, fontWeight: "800", color: "#18181b" },
-  subtext: { fontSize: 11, color: "#71717a", marginTop: 1 },
-  orderTotal: { fontSize: 15, fontWeight: "800", color: "#18181b" },
-  feedbackCard: { backgroundColor: "#F0FDF4", borderColor: "#BBF7D0", borderWidth: 1, borderRadius: 12, padding: 12, gap: 10 },
-  feedbackTitle: { fontSize: 14, fontWeight: "800", color: "#166534" },
-  feedbackHint: { fontSize: 12, color: "#4B5563" },
-  feedbackItem: { borderTopWidth: 1, borderTopColor: "#D1FAE5", paddingTop: 10, gap: 8 },
-  feedbackName: { fontSize: 13, fontWeight: "700", color: "#18181B" },
+  profileRow: { flexDirection: "row", alignItems: "center", gap: 8, width: "100%" },
+  profileNameInput: { flex: 1, minWidth: 0, width: undefined },
+  profileSaveButton: { width: 88, flexShrink: 0 },
+  input: { flex: 1, borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, width: "100%", paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: "#14181F", backgroundColor: "#FFFFFF" },
+  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  passwordInput: { flex: 1, color: "#14181F", fontFamily: "sans-serif" },
+  visibilityButton: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, minHeight: 46, justifyContent: "center", backgroundColor: "#FFFFFF" },
+  visibilityText: { color: "#6554D9", fontWeight: "800", fontSize: 12 },
+  btn: { width: "100%", minHeight: 46, backgroundColor: "#6554D9", borderRadius: 12, paddingHorizontal: 16, alignItems: "center", justifyContent: "center" },
+  btnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
+  devOtp: { backgroundColor: "#FEF3C7", color: "#92400E", padding: 8, borderRadius: 8, fontSize: 12, fontWeight: "700" },
+  err: { color: "#DC2626", fontSize: 12, fontWeight: "600" },
+  emptyCard: { width: "100%", backgroundColor: "#FFFFFF", borderRadius: 16, padding: 32, alignItems: "center", borderWidth: 1, borderColor: "#E8E5F2" },
+  emptyTitle: { marginTop: 8, fontSize: 16, fontWeight: "800", color: "#14181F" },
+  emptySub: { marginTop: 4, fontSize: 13, color: "#71717A", textAlign: "center" },
+  walletCard: { width: "100%", backgroundColor: "#EFEDFF", borderRadius: 16, padding: 16, borderWidth: 1, borderColor: "#D7D1FF", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  walletBalance: { fontSize: 22, fontWeight: "900", color: "#14181F", marginTop: 2 },
+  etaBadge: { fontSize: 10, fontWeight: "800", letterSpacing: 0.4, color: "#6554D9", textTransform: "uppercase" },
+  orderId: { fontSize: 15, fontWeight: "800", color: "#14181F", marginTop: 2 },
+  subtext: { fontSize: 11, color: "#706D83", marginTop: 1 },
+  orderTotal: { fontSize: 15, fontWeight: "800", color: "#14181F" },
+  mapBox: { backgroundColor: "#F1F5F9", borderRadius: 14, padding: 12, gap: 12 },
+  mapLabels: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 },
+  mapPoint: { fontSize: 11, fontWeight: "700", color: "#14181F" },
+  openMapLink: { fontSize: 11, fontWeight: "800", color: "#6554D9" },
+  locationStatus: { fontSize: 11, color: "#6554D9", fontWeight: "700" },
+  routeTrack: { height: 8, borderRadius: 4, backgroundColor: "#E2E8F0", justifyContent: "center" },
+  routeFill: { height: 8, borderRadius: 4, backgroundColor: "#6554D9" },
+  riderPin: { position: "absolute", marginLeft: -16, marginTop: -12, width: 32, height: 32, borderRadius: 16, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: "#6554D9", alignItems: "center", justifyContent: "center" },
+  riderCard: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, borderRadius: 12, borderWidth: 1, borderColor: "#E8E5F2", backgroundColor: "#FFFFFF", padding: 12 },
+  riderName: { fontSize: 13, fontWeight: "800", color: "#14181F" },
+  riderPhone: { fontSize: 12, fontWeight: "800", color: "#6554D9" },
+  riderVehicle: { fontSize: 11, color: "#706D83", marginTop: 2 },
+  stepsRow: { flexDirection: "row", gap: 8 },
+  stepItem: { flex: 1, gap: 4 },
+  stepBar: { height: 6, borderRadius: 3, backgroundColor: "#E4E4E7" },
+  stepBarDone: { backgroundColor: "#6554D9" },
+  stepLabel: { fontSize: 10, fontWeight: "700", color: "#A1A1AA" },
+  stepLabelDone: { color: "#6554D9" },
+  itemsList: { borderTopWidth: 1, borderTopColor: "#F4F4F5", paddingTop: 10, gap: 4 },
+  itemLine: { fontSize: 12, color: "#52525B" },
+  feedbackCard: { backgroundColor: "#EFEDFF", borderColor: "#D7D1FF", borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 },
+  feedbackTitle: { fontSize: 14, fontWeight: "800", color: "#5141C5" },
+  feedbackHint: { fontSize: 12, color: "#52525B" },
+  feedbackItem: { borderTopWidth: 1, borderTopColor: "#DCD7FF", paddingTop: 10, gap: 8 },
+  feedbackName: { fontSize: 13, fontWeight: "700", color: "#14181F" },
   ratingRow: { flexDirection: "row", gap: 6 },
-  ratingButton: { flex: 1, paddingVertical: 8, borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 8, alignItems: "center" },
-  ratingButtonActive: { backgroundColor: "#166534", borderColor: "#166534" },
+  ratingButton: { flex: 1, paddingVertical: 8, borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 8, alignItems: "center", backgroundColor: "#FFFFFF" },
+  ratingButtonActive: { backgroundColor: "#6554D9", borderColor: "#6554D9" },
   ratingText: { color: "#374151", fontSize: 12, fontWeight: "700" },
   ratingTextActive: { color: "#FFFFFF" },
-  reviewInput: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 8, padding: 10, fontSize: 12, backgroundColor: "#FFFFFF" },
-  feedbackSubmit: { backgroundColor: "#166534", borderRadius: 8, padding: 10, alignItems: "center" },
+  reviewInput: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 8, padding: 10, fontSize: 12, backgroundColor: "#FFFFFF", color: "#14181F" },
+  feedbackSubmit: { backgroundColor: "#6554D9", borderRadius: 8, padding: 10, alignItems: "center" },
   feedbackSubmitDisabled: { opacity: 0.45 },
   feedbackSubmitText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
-  feedbackDone: { color: "#166534", fontSize: 12, fontWeight: "700" },
-  locationStatus: { fontSize: 11, color: "#0C831F", fontWeight: "700", marginTop: 6 },
-  mapBox: {
-    backgroundColor: "#f1f5f9",
-    borderRadius: 12,
-    padding: 12,
-    gap: 14,
-  },
-  mapLabels: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  mapPoint: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#18181b",
-  },
-  openMapLink: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#0C831F",
-  },
-  walletCard: {
-    backgroundColor: "#ECFDF3",
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#BCEAD0",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  walletBalance: {
-    fontSize: 22,
-    fontWeight: "900",
-    color: "#14181F",
-  },
-  routeTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#e2e8f0",
-    justifyContent: "center",
-  },
-  routeFill: {
-    height: "100%",
-    borderRadius: 3,
-    backgroundColor: "#0C831F",
-  },
-  riderPin: {
-    position: "absolute",
-    top: -12,
-    marginLeft: -14,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "#ffffff",
-    borderWidth: 2,
-    borderColor: "#0C831F",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  riderCard: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: "#f8fafc",
-    borderRadius: 10,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-  },
-  riderName: { fontSize: 12, fontWeight: "800", color: "#18181b" },
-  riderVehicle: { fontSize: 11, color: "#64748b", marginTop: 1 },
-  riderPhone: { fontSize: 11, fontWeight: "700", color: "#0C831F" },
-  stepsRow: { flexDirection: "row", gap: 6 },
-  stepItem: { flex: 1, gap: 4 },
-  stepBar: { height: 5, borderRadius: 4, backgroundColor: "#e4e4e7" },
-  stepBarDone: { backgroundColor: "#047857" },
-  stepLabel: { fontSize: 10, color: "#a1a1aa", fontWeight: "600" },
-  stepLabelDone: { color: "#065f46" },
-  itemsList: {
-    borderTopWidth: 1,
-    borderTopColor: "#f4f4f5",
-    paddingTop: 8,
-    gap: 4,
-  },
-  itemLine: { fontSize: 12, color: "#3f3f46" },
-  actionRow: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 8,
-  },
-  cancelBtn: {
-    backgroundColor: "#fef2f2",
-    borderWidth: 1,
-    borderColor: "#fecaca",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  cancelText: {
-    color: "#dc2626",
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  reorderBtn: {
-    alignSelf: "flex-end",
-    backgroundColor: "#0C831F",
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  reorderText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "800",
-  },
+  feedbackDone: { color: "#5141C5", fontSize: 12, fontWeight: "700" },
+  actionRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, borderTopWidth: 1, borderTopColor: "#F4F4F5", paddingTop: 10 },
+  cancelBtn: { borderRadius: 10, borderWidth: 1, borderColor: "#FECACA", backgroundColor: "#FEF2F2", paddingHorizontal: 12, paddingVertical: 8 },
+  cancelText: { fontSize: 12, fontWeight: "800", color: "#DC2626" },
+  reorderBtn: { borderRadius: 10, backgroundColor: "#6554D9", paddingHorizontal: 16, paddingVertical: 8 },
+  reorderText: { fontSize: 12, fontWeight: "800", color: "#FFFFFF" },
 });

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { eq, or } from "drizzle-orm";
-import { calculateBill } from "@omino/shared";
+import { calculateBill, deliveryDirections } from "@omino/shared";
 import { db, sql } from "./db/client";
 import {
   addresses,
   adminAccounts,
+  partnerApplications,
   adminSessions,
   cartItems,
   carts,
@@ -31,7 +32,7 @@ import {
 } from "./db/schema";
 import app from "./index";
 import { hashPassword, hashValue } from "./lib/crypto";
-import { statusFromAge } from "./lib/status";
+import { statusFromAge, trackingFromOrder } from "./lib/status";
 
 after(async () => {
   try {
@@ -193,6 +194,114 @@ describe("pricing & status helpers", () => {
 });
 
 describe("OMINO API endpoints", () => {
+  for (const role of ["merchant", "rider"] as const) {
+    it(`requires admin approval before a new ${role} can sign in`, async () => {
+      const email = `applicant-${role}-${Date.now()}@example.com`;
+      const credentials = { email, password: "SamplePass123!" };
+      const profile = {
+        role, ...credentials, name: "Test Partner", phone: "9876500001",
+        ...(role === "merchant" ? { address: "Market Road, 533001" } : { vehicle: "Bike 01", pincode: "533001" }),
+      };
+      const admin = { "X-Admin-Key": "omino-admin-2026" };
+      const post = (path: string, body: object, authorized = false) => app.request(path, {
+        method: "POST", headers: { "Content-Type": "application/json", ...(authorized ? admin : {}) },
+        body: JSON.stringify(body),
+      });
+      const login = () => post(`/${role}/auth/login`, credentials);
+      const apply = () => post("/partner-applications", profile);
+      const pending = async () => {
+        const res = await app.request("/admin/overview", { headers: admin });
+        const { applications } = await res.json();
+        const row = applications.find((item: { email: string }) => item.email === email);
+        assert.ok(row);
+        assert.equal("passwordHash" in row, false);
+        return `/admin/partner-applications/${row.id}/review`;
+      };
+      try {
+        assert.equal((await post("/partner-applications", { ...profile, isActive: true })).status, 400);
+        assert.equal((await apply()).status, 202);
+        assert.equal((await apply()).status, 409);
+        assert.equal((await login()).status, 401);
+        const first = await pending();
+        assert.equal((await post(first, { decision: "approve" })).status, 401);
+        assert.equal((await post(first, { decision: "reject" }, true)).status, 200);
+        assert.equal((await login()).status, 401);
+        assert.equal((await apply()).status, 202);
+        const second = await pending();
+        const approve = () => post(second, { decision: "approve" }, true);
+        const results = await Promise.all([approve(), approve()]);
+        assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+        assert.equal((await login()).status, 200);
+        assert.equal((await apply()).status, 409);
+      } finally {
+        await db.delete(partnerApplications).where(eq(partnerApplications.email, email));
+        if (role === "merchant") await db.delete(merchants).where(eq(merchants.email, email));
+        else {
+          const [rider] = await db.select().from(riders).where(eq(riders.email, email));
+          if (rider) {
+            await db.delete(riderSessions).where(eq(riderSessions.riderId, rider.id));
+            await db.delete(riders).where(eq(riders.id, rider.id));
+          }
+        }
+      }
+    });
+  }
+
+  it("handles bad request data without creating carts for health checks", async () => {
+    assert.equal((await app.request("/health")).headers.get("X-Cart-Id"), null);
+    assert.equal((await app.request("/products/invalid")).status, 400);
+    const response = await app.request("/cart", { headers: { "X-Cart-Id": "stale" } });
+    assert.equal(response.status, 200);
+    const cartId = response.headers.get("X-Cart-Id");
+    assert.ok(cartId);
+    try {
+      const malformed = await app.request("/cart", {
+        method: "POST",
+        headers: { "X-Cart-Id": cartId, "Content-Type": "application/json" },
+        body: "{",
+      });
+      assert.equal(malformed.status, 400);
+    } finally {
+      await db.delete(carts).where(eq(carts.id, cartId));
+    }
+  });
+
+  it("serializes duplicate cart taps into one line", async () => {
+    const [product] = await db.select({ id: products.id }).from(products).limit(1);
+    const [cart] = await db.insert(carts).values({}).returning();
+    try {
+      const updates = await Promise.all(Array.from({ length: 5 }, () =>
+        app.request("/cart", {
+          method: "POST",
+          headers: { "X-Cart-Id": cart.id, "Content-Type": "application/json" },
+          body: JSON.stringify({ productId: product.id, quantity: 2 }),
+        }),
+      ));
+      assert.ok(updates.every(res => res.status === 200));
+      const rows = await db.select().from(cartItems).where(eq(cartItems.cartId, cart.id));
+      assert.deepEqual(rows.map(row => row.quantity), [2]);
+    } finally {
+      await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+      await db.delete(carts).where(eq(carts.id, cart.id));
+    }
+  });
+
+  it("uses pins or full addresses for directions and hides inactive GPS", () => {
+    const address = { line1: "A & B", landmark: "Gate #2", city: "Kakinada", pincode: "533001" };
+    const point = { lat: 16.98, lng: 82.24 };
+    const url = new URL(deliveryDirections(address, { lat: 91, lng: 0 }, point));
+    assert.equal(url.searchParams.get("destination"), "A & B, Gate #2, Kakinada, 533001, India");
+    assert.equal(url.searchParams.get("origin"), "16.98,82.24");
+    const pinned = new URL(deliveryDirections(address, point));
+    assert.equal(pinned.searchParams.get("destination"), "16.98,82.24");
+    assert.equal(pinned.searchParams.has("origin"), false);
+    const now = new Date();
+    const track = (status: string) => trackingFromOrder("id", address.city, address.pincode, now, now, null, status, point);
+    assert.deepEqual(track("out_for_delivery").riderCoords, point);
+    assert.equal(track("delivered").riderCoords, null);
+    assert.equal(track("cancelled").riderCoords, null);
+  });
+
   it("serves health, serviceability, and home catalog", async () => {
     const healthRes = await app.request("/health");
     assert.equal(healthRes.status, 200);
@@ -230,6 +339,42 @@ describe("OMINO API endpoints", () => {
     }
   });
 
+  it("preserves prices and promotions across edits and finds the updated listing", async () => {
+    const home = await (await app.request("/home")).json();
+    const headers = { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" };
+    const created = await app.request("/admin/products", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        name: "Catalog fixture", brand: "Testshop", unit: "1 pack",
+        categoryId: home.categories[0].children?.[0]?.id ?? home.categories[0].id,
+        pricePaise: 4995, mrpPaise: 5500, isBestseller: true, isDeal: false,
+      }),
+    });
+    assert.equal(created.status, 200);
+    const { product } = await created.json();
+    const patch = (fields: object) => app.request(`/admin/products/${product.id}`, {
+      method: "PATCH", headers, body: JSON.stringify(fields),
+    });
+    try {
+      assert.equal((await patch({ mrpPaise: 4900 })).status, 400);
+      assert.equal((await patch({ name: "   " })).status, 400);
+      const updated = await patch({ name: "Fixture oats", unit: "375 g", brand: "Grainlab" });
+      assert.equal(updated.status, 200);
+      const result = await (await app.request("/search?q=375%20GRAINLAB%20oats")).json();
+      const match = result.products.find((item: { id: string }) => item.id === product.id);
+      assert.ok(match);
+      assert.equal(match.pricePaise, 4995);
+      assert.equal(match.mrpPaise, 5500);
+      assert.equal(match.isBestseller, true);
+      assert.equal(match.isDeal, false);
+      const literal = await (await app.request("/search?q=grainlab%20%25")).json();
+      assert.ok(!literal.products.some((item: { id: string }) => item.id === product.id));
+    } finally {
+      await db.delete(products).where(eq(products.id, product.id));
+    }
+  });
+
   it("supports email auth, profile update, address CRUD, and order lifecycle", async () => {
     const registerRes = await app.request("/auth/register", {
       method: "POST",
@@ -250,6 +395,12 @@ describe("OMINO API endpoints", () => {
       token: string;
       cart: { id: string };
     };
+
+    const guestResponse = await app.request("/cart", { headers: { "X-Cart-Id": session.cart.id } });
+    const guestCart = (await guestResponse.json()).cart;
+    assert.notEqual(guestCart.id, session.cart.id);
+    assert.equal(guestCart.itemCount, 0);
+    await db.delete(carts).where(eq(carts.id, guestCart.id));
 
     const loginRes = await app.request("/auth/login", {
       method: "POST",
@@ -483,7 +634,7 @@ describe("OMINO API endpoints", () => {
         tracking?: {
           progressPercent: number;
           rider: { name: string };
-          riderCoords: { lat: number; lng: number };
+          riderCoords: { lat: number; lng: number } | null;
         };
       };
     };
@@ -496,7 +647,8 @@ describe("OMINO API endpoints", () => {
     assert.ok(order.tracking);
     assert.ok(order.tracking.progressPercent >= 14);
     assert.ok(order.tracking.rider.name.length > 0);
-    assert.ok(typeof order.tracking.riderCoords.lat === "number");
+    // Coordinates must remain unavailable until a rider sends verified GPS data.
+    assert.equal(order.tracking.riderCoords, null);
 
     const gpsRes = await app.request(`/rider/orders/${order.id}/location`, {
       method: "POST",

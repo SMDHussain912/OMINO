@@ -100,6 +100,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ "$APP_DIR" = "apps/web" ]; then
+            # Server routes are hosted on Vercel, outside the Capacitor bundle.
+            mv "$APP_DIR/src/app/api" "$RUNNER_TEMP/server-api"
+            mv "$APP_DIR/src/app/apps/download" "$RUNNER_TEMP/server-download"
+          fi
           CONFIG="$APP_DIR/next.config.ts"
           test -f "$CONFIG"
           CONFIG="$CONFIG" node --input-type=module <<'NODE'
@@ -113,14 +118,17 @@ jobs:
           if (!source.includes('output: "export"')) {
             source = source.replace(marker, marker + '\n  output: "export",\n  images: { unoptimized: true },');
           }
+          source = source.replace("cacheComponents: true", "cacheComponents: false")
+                         .replace("partialPrefetching: true", "partialPrefetching: false");
           writeFileSync(path, source);
           NODE
 
       - name: Build static Next.js app
         env:
           CAPACITOR_BUILD: "1"
-          NEXT_PUBLIC_API_URL: ${{ secrets.OMINO_API_URL }}
-          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          NEXT_PUBLIC_API_URL: ${{ secrets.OMINO_API_URL || 'https://omino-api-prod.onrender.com' }}
+          NEXT_PUBLIC_APP_DIRECTORY: https://omino-gamma.vercel.app
+          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
         run: |
           pnpm --filter "$APP_PACKAGE" build
           test -s "$APP_DIR/out/index.html"

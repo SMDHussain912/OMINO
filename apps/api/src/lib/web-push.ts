@@ -8,7 +8,8 @@ import {
 } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
-import { pushSubscriptions } from "../db/schema";
+import { fcmDevices, pushSubscriptions } from "../db/schema";
+import { sendFirebasePush } from "./firebase-messaging";
 
 type PushActor = "rider" | "merchant";
 type PushPayload = { title: string; body: string; url?: string; tag?: string };
@@ -123,6 +124,17 @@ export async function sendPushToActor(
     body: "You have a new update. Open OMINO to view it.",
   },
 ): Promise<void> {
+  const devices = await db.select({ token: fcmDevices.token }).from(fcmDevices).where(and(
+    eq(fcmDevices.actorType, actorType),
+    eq(fcmDevices.actorId, actorId),
+  ));
+  await Promise.allSettled(devices.map(async ({ token }) => {
+    try {
+      const sent = await sendFirebasePush({ token, title: payload.title, body: payload.body, data: { ...(payload.url ? { url: payload.url } : {}), ...(payload.tag ? { tag: payload.tag } : {}) } });
+      if (!sent) await db.delete(fcmDevices).where(eq(fcmDevices.token, token));
+    } catch (error) { console.warn("[fcm] delivery failed", error); }
+  }));
+
   const publicKey = getVapidPublicKey();
   if (!publicKey || !process.env.VAPID_PRIVATE_KEY) return;
 

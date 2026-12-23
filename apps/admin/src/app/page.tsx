@@ -5,6 +5,7 @@ import * as XLSX from "xlsx";
 import {
   discountPercent,
   formatInr,
+  type PartnerApplication,
   type AdminOrder,
   type Merchant,
   type AdminStats,
@@ -24,6 +25,7 @@ import {
 } from "@/lib/sound";
 
 type AdminTab =
+  | "applications"
   | "orders"
   | "products"
   | "riders"
@@ -62,6 +64,7 @@ type RefundLedgerRow = {
 };
 
 type OverviewPayload = {
+  applications?: PartnerApplication[];
   stats: AdminStats;
   products: Product[];
   orders: AdminOrder[];
@@ -89,6 +92,7 @@ export default function AdminPage() {
   const [showRiderPassword, setShowRiderPassword] = useState(false);
   const [showRiderPasswordConfirm, setShowRiderPasswordConfirm] = useState(false);
   const [riderPasswordConfirm, setRiderPasswordConfirm] = useState("");
+  const [reviewing, setReviewing] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -119,7 +123,15 @@ export default function AdminPage() {
 
   const [prodSearch, setProdSearch] = useState("");
   const [showNewProd, setShowNewProd] = useState(false);
-  const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", password: "", address: "" });
+  const [showCategoryCreator, setShowCategoryCreator] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategoryParentId, setNewCategoryParentId] = useState("");
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const [newMerchant, setNewMerchant] = useState({ name: "", phone: "", email: "", password: "", confirmPassword: "", address: "" });
+  const [showMerchantPassword, setShowMerchantPassword] = useState(false);
+  const [showMerchantConfirmPassword, setShowMerchantConfirmPassword] = useState(false);
+  const [showMerchantAccessPassword, setShowMerchantAccessPassword] = useState(false);
+  const [productMerchantDropdownOpen, setProductMerchantDropdownOpen] = useState(false);
   const [merchantAccess, setMerchantAccess] = useState({ merchantId: "", email: "", password: "" });
   const [merchantAccessBusy, setMerchantAccessBusy] = useState(false);
   const [merchantBusy, setMerchantBusy] = useState(false);
@@ -214,16 +226,16 @@ export default function AdminPage() {
   }
 
   const openEditProductModal = (p: Product) => {
-    const price = Math.round(p.pricePaise / 100);
-    const mrp = Math.round(p.mrpPaise / 100);
+    const price = p.pricePaise / 100;
+    const mrp = p.mrpPaise / 100;
     const pct = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
     setEditModal({
       product: p,
       priceRupees: String(price),
       mrpRupees: String(mrp),
       discountPct: String(pct),
-      isBestseller: false,
-      isDeal: p.mrpPaise > p.pricePaise,
+      isBestseller: p.isBestseller ?? false,
+      isDeal: p.isDeal ?? false,
       imageDataUrl: undefined,
     });
   };
@@ -617,12 +629,22 @@ export default function AdminPage() {
   const leafCategories = useMemo(() => {
     const list: { id: string; label: string }[] = [];
     for (const parent of data?.categories ?? []) {
+      if (!parent.children?.length) list.push({ id: parent.id, label: parent.name });
       for (const child of parent.children ?? []) {
         list.push({ id: child.id, label: `${parent.name} → ${child.name}` });
       }
     }
     return list;
   }, [data?.categories]);
+
+  useEffect(() => {
+    if (!leafCategories.length) return;
+    setNewProd((current) =>
+      leafCategories.some((category) => category.id === current.categoryId)
+        ? current
+        : { ...current, categoryId: leafCategories[0].id },
+    );
+  }, [leafCategories]);
 
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
@@ -637,6 +659,23 @@ export default function AdminPage() {
 
 
 
+
+  async function reviewApplication(application: PartnerApplication, decision: "approve" | "reject") {
+    const action = decision === "approve" ? "Approve" : "Reject";
+    if (reviewing || !window.confirm(`${action} ${application.role} application for ${application.email}?`)) return;
+    setReviewing(true);
+    try {
+      await adminFetch(`/admin/partner-applications/${application.id}/review`, {
+        method: "POST", body: JSON.stringify({ decision }),
+      });
+      notify(decision === "approve" ? "Partner account activated" : "Application rejected");
+      await loadOverview();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Review failed");
+    } finally {
+      setReviewing(false);
+    }
+  }
 
   if (!adminToken) {
     return (
@@ -663,12 +702,15 @@ export default function AdminPage() {
             <input
               required
               type="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@omino.app"
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#6554D9] focus:outline-none"
             />
-            <div className="flex gap-2"><input required type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="current-password" className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-[#14181F] focus:border-[#6554D9] focus:outline-none" /><button type="button" onClick={() => setShowPassword(v => !v)} className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold text-[#6554D9]">{showPassword ? "Hide" : "Show"}</button></div>
+            <div className="flex gap-2"><input required type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="current-password" className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-[#14181F] focus:border-[#6554D9] focus:outline-none" /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-bold text-[#6554D9] active:bg-[#EFEDFF]">{showPassword ? "Hide" : "Show"}</button></div>
             {authError && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
                 {authError}
@@ -766,6 +808,7 @@ export default function AdminPage() {
             {([
               { id: "orders", label: `Orders (${orderTotal})` },
               { id: "products", label: `Products (${data?.products.length ?? 0})` },
+              { id: "applications", label: `Applications (${data?.applications?.length ?? 0})` },
               { id: "merchants", label: `Merchants (${data?.merchants.length ?? 0})` },
               { id: "riders", label: `Riders (${data?.riders?.length ?? 0})` },
               { id: "coupons", label: `Coupons (${data?.coupons?.length ?? 0})` },
@@ -779,6 +822,26 @@ export default function AdminPage() {
 
         {loading && !data ? (
           <div className="h-64 animate-pulse rounded-2xl bg-zinc-200" />
+        ) : tab === "applications" ? (
+          <section className="space-y-3">
+            <h2 className="text-xl font-black">Partner applications</h2>
+            <p className="text-sm">Verify the identity and contact details before approving access. Rejecting deletes the application.</p>
+            {!data?.applications?.length && <p className="rounded-xl bg-white p-5">No applications waiting for review.</p>}
+            {data?.applications?.map(item => (
+              <article key={item.id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-violet-100 bg-white p-5">
+                <div className="min-w-0 space-y-1 text-sm break-words">
+                  <p className="text-xs font-bold uppercase text-violet-700">{item.role} · {new Date(item.createdAt).toLocaleDateString()}</p>
+                  <h3 className="text-lg font-bold">{item.name}</h3>
+                  <p>{item.email} · {item.phone}</p>
+                  <p>{item.details}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button disabled={reviewing} onClick={() => reviewApplication(item, "reject")} className="rounded-xl border px-4 py-2 font-bold text-red-700">Reject</button>
+                  <button disabled={reviewing} onClick={() => reviewApplication(item, "approve")} className="rounded-xl bg-violet-700 px-4 py-2 font-bold text-white">Approve</button>
+                </div>
+              </article>
+            ))}
+          </section>
         ) : tab === "orders" ? (
           <section className="space-y-3">
             {orders.length === 0 ? (
@@ -887,14 +950,27 @@ export default function AdminPage() {
           </section>
         ) : tab === "merchants" ? (
           <section className="space-y-4">
-            <form onSubmit={async (e) => { e.preventDefault(); setMerchantBusy(true); try { await adminFetch("/admin/merchants", { method: "POST", body: JSON.stringify(newMerchant) }); setNewMerchant({ name: "", phone: "", email: "", password: "", address: "" }); notify("Merchant added"); loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not add merchant"); } finally { setMerchantBusy(false); } }} className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-2">
+            <form onSubmit={async (e) => {
+              e.preventDefault();
+              if (newMerchant.password !== newMerchant.confirmPassword) { notify("Passwords do not match"); return; }
+              setMerchantBusy(true);
+              try {
+                const { confirmPassword, ...merchantPayload } = newMerchant;
+                await adminFetch("/admin/merchants", { method: "POST", body: JSON.stringify(merchantPayload) });
+                setNewMerchant({ name: "", phone: "", email: "", password: "", confirmPassword: "", address: "" });
+                setShowMerchantPassword(false); setShowMerchantConfirmPassword(false);
+                notify("Merchant added"); await loadOverview();
+              } catch (err) { notify(err instanceof Error ? err.message : "Could not add merchant"); }
+              finally { setMerchantBusy(false); }
+            }} className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-2">
               <div className="sm:col-span-2"><h2 className="text-sm font-extrabold text-[#14181F]">Merchants</h2><p className="mt-1 text-xs text-[#706D83]">Add stores here, set their login credentials, then assign products to them.</p></div>
               <input required value={newMerchant.name} onChange={(e) => setNewMerchant((m) => ({ ...m, name: e.target.value }))} placeholder="Merchant name" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input value={newMerchant.phone} onChange={(e) => setNewMerchant((m) => ({ ...m, phone: e.target.value }))} placeholder="Contact phone" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
               <input required type="email" value={newMerchant.email} onChange={(e) => setNewMerchant((m) => ({ ...m, email: e.target.value }))} placeholder="Merchant login email" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-              <input required type="password" minLength={10} value={newMerchant.password} onChange={(e) => setNewMerchant((m) => ({ ...m, password: e.target.value }))} placeholder="Temporary password (10+ characters)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+              <div className="relative"><input required type={showMerchantPassword ? "text" : "password"} minLength={10} value={newMerchant.password} onChange={(e) => setNewMerchant((m) => ({ ...m, password: e.target.value }))} placeholder="Password (10+ characters)" className="w-full rounded-xl border border-zinc-200 px-3 py-2 pr-16 text-xs" /><button type="button" onClick={() => setShowMerchantPassword((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[10px] font-bold text-[#5143B8]">{showMerchantPassword ? "Hide" : "Show"}</button></div>
+              <div className="relative"><input required type={showMerchantConfirmPassword ? "text" : "password"} minLength={10} value={newMerchant.confirmPassword} onChange={(e) => setNewMerchant((m) => ({ ...m, confirmPassword: e.target.value }))} placeholder="Confirm password" className="w-full rounded-xl border border-zinc-200 px-3 py-2 pr-16 text-xs" /><button type="button" onClick={() => setShowMerchantConfirmPassword((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[10px] font-bold text-[#5143B8]">{showMerchantConfirmPassword ? "Hide" : "Show"}</button></div>
               <input value={newMerchant.address} onChange={(e) => setNewMerchant((m) => ({ ...m, address: e.target.value }))} placeholder="Address (optional)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
-              <button disabled={merchantBusy} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantBusy ? "Saving…" : "+ Add Merchant"}</button>
+              <button disabled={merchantBusy || newMerchant.password.length < 10 || newMerchant.password !== newMerchant.confirmPassword} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantBusy ? "Saving…" : "+ Add Merchant"}</button>
               <div className="sm:col-span-2 space-y-2">
                 <p className="text-[11px] font-extrabold text-[#706D83]">Existing stores · select one to set or reset its login</p>
                 <div className="flex flex-wrap gap-2">{(data?.merchants ?? []).map((merchant) => <button type="button" key={merchant.id} onClick={() => setMerchantAccess({ merchantId: merchant.id, email: merchant.email ?? "", password: "" })} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${merchantAccess.merchantId === merchant.id ? "bg-[#6554D9] text-white" : "bg-[#F4F2FF] text-[#5143B8]"}`}>{merchant.name}{merchant.email ? ` · ${merchant.email}` : " · Login not set"}</button>)}</div>
@@ -902,8 +978,8 @@ export default function AdminPage() {
               {merchantAccess.merchantId && <div className="sm:col-span-2 grid gap-2 rounded-xl border border-[#DCD6FF] bg-[#F8F7FF] p-3 sm:grid-cols-2">
                 <p className="sm:col-span-2 text-xs font-extrabold text-[#5143B8]">Set login credentials for selected store</p>
                 <input type="email" value={merchantAccess.email} onChange={(event) => setMerchantAccess((current) => ({ ...current, email: event.target.value }))} placeholder="Login email" className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
-                <input type="password" minLength={10} value={merchantAccess.password} onChange={(event) => setMerchantAccess((current) => ({ ...current, password: event.target.value }))} placeholder="New password (10+ characters)" className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs" />
-                <button type="button" disabled={merchantAccessBusy || !/^\S+@\S+\.\S+$/.test(merchantAccess.email) || merchantAccess.password.length < 10} onClick={async () => { setMerchantAccessBusy(true); try { await adminFetch(`/admin/merchants/${merchantAccess.merchantId}/credentials`, { method: "PATCH", body: JSON.stringify({ email: merchantAccess.email, password: merchantAccess.password }) }); notify("Merchant login credentials saved"); setMerchantAccess((current) => ({ ...current, password: "" })); await loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not save merchant login"); } finally { setMerchantAccessBusy(false); } }} className="rounded-xl bg-[#5143B8] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantAccessBusy ? "Saving…" : "Save merchant login"}</button>
+                <div className="relative"><input type={showMerchantAccessPassword ? "text" : "password"} minLength={10} value={merchantAccess.password} onChange={(event) => setMerchantAccess((current) => ({ ...current, password: event.target.value }))} placeholder="New password (10+ characters)" className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 pr-16 text-xs" /><button type="button" onClick={() => setShowMerchantAccessPassword((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[10px] font-bold text-[#5143B8]">{showMerchantAccessPassword ? "Hide" : "Show"}</button></div>
+                <button type="button" disabled={merchantAccessBusy || !/^\\S+@\\S+\\.\\S+$/.test(merchantAccess.email) || merchantAccess.password.length < 10} onClick={async () => { setMerchantAccessBusy(true); try { await adminFetch(`/admin/merchants/${merchantAccess.merchantId}/credentials`, { method: "PATCH", body: JSON.stringify({ email: merchantAccess.email, password: merchantAccess.password }) }); notify("Merchant login credentials saved"); setMerchantAccess((current) => ({ ...current, password: "" })); await loadOverview(); } catch (err) { notify(err instanceof Error ? err.message : "Could not save merchant login"); } finally { setMerchantAccessBusy(false); } }} className="rounded-xl bg-[#5143B8] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{merchantAccessBusy ? "Saving…" : "Save merchant login"}</button>
               </div>}
             </form>
             <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4">
@@ -955,10 +1031,41 @@ export default function AdminPage() {
               </div>
             </div>
 
+            <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-sm font-extrabold text-[#14181F]">Categories</h2><p className="mt-1 text-xs text-[#706D83]">Create main categories and nested subcategories for products.</p></div>
+                <button type="button" onClick={() => setShowCategoryCreator((value) => !value)} className="rounded-xl border border-[#6554D9] bg-[#EFEDFF] px-3 py-2 text-xs font-extrabold text-[#5143B8]">{showCategoryCreator ? "Close" : "+ Create Category"}</button>
+              </div>
+              {showCategoryCreator && <form onSubmit={async (event) => {
+                event.preventDefault();
+                const name = newCategoryName.trim();
+                if (name.length < 2) { notify("Category name must contain at least 2 characters."); return; }
+                setCategoryBusy(true);
+                try {
+                  await adminFetch("/admin/categories", { method: "POST", body: JSON.stringify({ name, parentId: newCategoryParentId || null, tint: "#EFEDFF" }) });
+                  setNewCategoryName("");
+                  await loadOverview();
+                  notify(newCategoryParentId ? "Subcategory created." : "Main category created. You can now add subcategories.");
+                } catch (err) { notify(err instanceof Error ? err.message : "Could not create category"); }
+                finally { setCategoryBusy(false); }
+              }} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                <input required minLength={2} maxLength={60} value={newCategoryName} onChange={(event) => setNewCategoryName(event.target.value)} placeholder="Category name (e.g. Dairy)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
+                <select value={newCategoryParentId} onChange={(event) => setNewCategoryParentId(event.target.value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"><option value="">Main category (no parent)</option>{(data?.categories ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
+                <button type="submit" disabled={categoryBusy || newCategoryName.trim().length < 2} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{categoryBusy ? "Creating…" : "Create"}</button>
+              </form>}
+              <div className="mt-3 flex flex-wrap gap-2">{(data?.categories ?? []).map((category) => <span key={category.id} className="rounded-lg bg-[#F4F2FF] px-2.5 py-1.5 text-[11px] font-bold text-[#5143B8]">{category.name} <span className="font-normal text-[#706D83]">({category.children?.length ?? 0} subcategories)</span></span>)}{!(data?.categories ?? []).length && <p className="text-xs text-[#706D83]">No categories yet. Create your first main category.</p>}</div>
+            </div>
+
             {showNewProd && (
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (!newProd.merchantId) { notify("Choose an active merchant."); return; }
+                  if (!newProd.categoryId || !leafCategories.some((category) => category.id === newProd.categoryId)) { notify("Choose a valid product category."); return; }
+                  const pricePaise = Math.round(Number(newProd.priceRupees) * 100);
+                  const mrpPaise = Math.round(Number(newProd.mrpRupees) * 100);
+                  if (!Number.isFinite(pricePaise) || pricePaise < 100 || !Number.isFinite(mrpPaise) || mrpPaise < 100) { notify("Price and MRP must each be at least ₹1."); return; }
+                  try {
                   await adminFetch("/admin/products", {
                     method: "POST",
                     body: JSON.stringify({
@@ -967,8 +1074,8 @@ export default function AdminPage() {
                       unit: newProd.unit,
                       emoji: newProd.emoji,
                       tint: newProd.tint,
-                      pricePaise: Math.round(Number(newProd.priceRupees) * 100),
-                      mrpPaise: Math.round(Number(newProd.mrpRupees) * 100),
+                      pricePaise,
+                      mrpPaise,
                       merchantId: newProd.merchantId,
                       categoryId: newProd.categoryId,
                       imageDataUrl: newProd.imageDataUrl,
@@ -977,7 +1084,10 @@ export default function AdminPage() {
                   setShowNewProd(false);
                   setNewProd((p) => ({ ...p, name: "", imageDataUrl: null }));
                   notify("Product created");
-                  loadOverview();
+                  await loadOverview();
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : "Could not create product");
+                  }
                 }}
                 className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-4"
               >
@@ -1037,20 +1147,25 @@ export default function AdminPage() {
                   placeholder="MRP (₹)"
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 />
-                <div className="space-y-1">
-                  <input type="search" value={merchantSearch} onChange={(e) => setMerchantSearch(e.target.value)} placeholder="Search merchants..." className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" aria-label="Search merchants" />
-                  <select required value={newProd.merchantId} onChange={(e) => setNewProd((p) => ({ ...p, merchantId: e.target.value }))} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs">
-                    <option value="">Choose merchant</option>
-                    {(data?.merchants ?? []).filter((merchant) => merchant.isActive && (!merchantSearch.trim() || merchant.name.toLowerCase().includes(merchantSearch.trim().toLowerCase()) || (merchant.email ?? "").toLowerCase().includes(merchantSearch.trim().toLowerCase()))).map((merchant) => <option key={merchant.id} value={merchant.id}>{merchant.name}{merchant.email ? ` · ${merchant.email}` : ""}</option>)}
-                  </select>
+                <div className="relative space-y-1">
+                  <label className="text-[11px] font-bold text-[#706D83]">Merchant</label>
+                  <input type="search" value={merchantSearch} onFocus={() => setProductMerchantDropdownOpen(true)} onChange={(e) => { setMerchantSearch(e.target.value); setProductMerchantDropdownOpen(true); setNewProd((p) => ({ ...p, merchantId: "" })); }} placeholder="Search and choose a merchant..." className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs" aria-label="Search and choose merchant" aria-expanded={productMerchantDropdownOpen} />
+                  {productMerchantDropdownOpen && <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-[#DCD6FF] bg-white p-1 shadow-xl">
+                    {(data?.merchants ?? []).filter((merchant) => merchant.isActive && (!merchantSearch.trim() || [merchant.name, merchant.email ?? "", merchant.phone ?? ""].some((value) => value.toLowerCase().includes(merchantSearch.trim().toLowerCase())))).map((merchant) => <button type="button" key={merchant.id} onClick={() => { setNewProd((p) => ({ ...p, merchantId: merchant.id })); setMerchantSearch(merchant.name); setProductMerchantDropdownOpen(false); }} className={`block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-[#EFEDFF] ${newProd.merchantId === merchant.id ? "bg-[#EFEDFF] font-bold text-[#5143B8]" : "text-[#14181F]"}`}>{merchant.name}{merchant.email ? ` · ${merchant.email}` : ""}</button>)}
+                    {(data?.merchants ?? []).filter((merchant) => merchant.isActive && (!merchantSearch.trim() || [merchant.name, merchant.email ?? "", merchant.phone ?? ""].some((value) => value.toLowerCase().includes(merchantSearch.trim().toLowerCase())))).length === 0 && <p className="px-3 py-2 text-xs text-[#706D83]">No active merchants found.</p>}
+                  </div>}
+                  {!productMerchantDropdownOpen && newProd.merchantId && <p className="text-[10px] font-semibold text-emerald-700">Merchant selected</p>}
+                  <input required readOnly value={newProd.merchantId} className="sr-only" aria-label="Selected merchant ID" />
                 </div>
                 <select
+                  required
                   value={newProd.categoryId}
                   onChange={(e) =>
                     setNewProd((p) => ({ ...p, categoryId: e.target.value }))
                   }
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 >
+                  <option value="">Choose category</option>
                   {leafCategories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.label}
@@ -1737,29 +1852,38 @@ export default function AdminPage() {
             onClick={(e) => e.stopPropagation()}
             onSubmit={async (e) => {
               e.preventDefault();
-              await adminFetch(`/admin/products/${editModal.product.id}`, {
-                method: "PATCH",
-                body: JSON.stringify({
-                  pricePaise: Math.max(
-                    100,
-                    Math.round(Number(editModal.priceRupees) * 100),
-                  ),
-                  mrpPaise: Math.max(
-                    100,
-                    Math.round(Number(editModal.mrpRupees) * 100),
-                  ),
-                  isBestseller: editModal.isBestseller,
-                  isDeal: editModal.isDeal,
-                  ...(editModal.imageDataUrl !== undefined
-                    ? { imageDataUrl: editModal.imageDataUrl }
-                    : {}),
-                }),
-              });
-              notify(`Saved ${editModal.product.name}`);
-              setEditModal(null);
-              loadOverview();
+              try {
+                await adminFetch(`/admin/products/${editModal.product.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({
+                    name: editModal.product.name,
+                    brand: editModal.product.brand,
+                    unit: editModal.product.unit,
+                    description: editModal.product.description,
+                    categoryId: editModal.product.categoryId,
+                    pricePaise: Math.max(
+                      100,
+                      Math.round(Number(editModal.priceRupees) * 100),
+                    ),
+                    mrpPaise: Math.max(
+                      100,
+                      Math.round(Number(editModal.mrpRupees) * 100),
+                    ),
+                    isBestseller: editModal.isBestseller,
+                    isDeal: editModal.isDeal,
+                    ...(editModal.imageDataUrl !== undefined
+                      ? { imageDataUrl: editModal.imageDataUrl }
+                      : {}),
+                  }),
+                });
+                notify(`Saved ${editModal.product.name}`);
+                setEditModal(null);
+                loadOverview();
+              } catch (err) {
+                notify(err instanceof Error ? err.message : "Unable to save product");
+              }
             }}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-6 shadow-2xl"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -1787,6 +1911,41 @@ export default function AdminPage() {
               </button>
             </div>
 
+            <div className="grid grid-cols-2 gap-3">
+              {(["name", "brand", "unit", "description"] as const).map((field) => (
+                <label key={field} className={`text-xs font-bold capitalize ${field === "name" || field === "description" ? "col-span-2" : ""}`}>
+                  {field}
+                  <input
+                    required={field !== "description"}
+                    minLength={field === "name" ? 2 : undefined}
+                    maxLength={{ name: 80, brand: 60, unit: 30, description: 300 }[field]}
+                    value={editModal.product[field]}
+                    onChange={(e) => setEditModal({
+                      ...editModal,
+                      product: { ...editModal.product, [field]: e.target.value },
+                    })}
+                    className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+              ))}
+              <label className="col-span-2 text-xs font-bold">
+                Category
+                <select
+                  value={editModal.product.categoryId}
+                  onChange={(e) => setEditModal({
+                    ...editModal,
+                    product: { ...editModal.product, categoryId: e.target.value },
+                  })}
+                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-normal"
+                >
+                  {!leafCategories.some(c => c.id === editModal.product.categoryId) && (
+                    <option value={editModal.product.categoryId}>{editModal.product.categoryName}</option>
+                  )}
+                  {leafCategories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                </select>
+              </label>
+            </div>
+
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] font-extrabold uppercase text-[#706D83]">
@@ -1796,6 +1955,7 @@ export default function AdminPage() {
                   required
                   type="number"
                   min={1}
+                  step="0.01"
                   value={editModal.mrpRupees}
                   onChange={(e) => {
                     const mrp = Number(e.target.value) || 0;
@@ -1826,6 +1986,8 @@ export default function AdminPage() {
                   required
                   type="number"
                   min={1}
+                  step="0.01"
+                  max={editModal.mrpRupees}
                   value={editModal.priceRupees}
                   onChange={(e) => {
                     const price = Number(e.target.value) || 0;
@@ -1865,7 +2027,7 @@ export default function AdminPage() {
                     const mrp = Number(editModal.mrpRupees) || 0;
                     const newPrice = Math.max(
                       1,
-                      Math.round(mrp * (1 - pct / 100)),
+                      Math.round(mrp * (100 - pct)) / 100,
                     );
                     setEditModal((prev) =>
                       prev
@@ -1949,6 +2111,7 @@ export default function AdminPage() {
               <button
                 type="button"
                 onClick={async () => {
+                  if (!window.confirm("Permanently delete this product?")) return;
                   try {
                     await adminFetch(`/admin/products/${editModal.product.id}`, {
                       method: "DELETE",

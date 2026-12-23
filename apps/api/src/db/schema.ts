@@ -320,6 +320,23 @@ export const pushSubscriptions = pgTable(
   ],
 );
 
+export const fcmDevices = pgTable(
+  "fcm_devices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    actorType: text("actor_type").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    token: text("token").notNull().unique(),
+    platform: text("platform").notNull().default("android"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check("fcm_devices_actor_type_check", sql`${table.actorType} in ('client', 'admin', 'rider', 'merchant')`),
+    index("fcm_devices_actor_idx").on(table.actorType, table.actorId),
+  ],
+);
+
 export const notifications = pgTable("notifications", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id").references(() => users.id),
@@ -478,3 +495,19 @@ export const paymentRefundAudits = pgTable("payment_refund_audits", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+// Pending applications have no account or session. Review consumes the row.
+export const partnerApplications = pgTable("partner_applications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  role: text("role").$type<"merchant" | "rider">().notNull(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  address: text("address"),
+  vehicle: text("vehicle"),
+  pincode: text("pincode"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, table => [
+  uniqueIndex("partner_pending_email").on(table.role, table.email),
+  check("partner_role", sql`${table.role} in ('merchant', 'rider')`),
+]);

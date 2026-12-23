@@ -14,10 +14,8 @@ async function loadGoogleMaps() {
   if (window.google?.maps) return window.google.maps;
   if (!mapsLoader) {
     mapsLoader = (async () => {
-      const response = await fetch("/api/maps/config", { cache: "no-store" });
-      if (!response.ok) throw new Error("Google Maps key is not configured.");
-      const config = await response.json();
-      if (!config.apiKey) throw new Error("GOOGLE_MAPS_API_KEY is missing in Vercel.");
+      const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+      if (!apiKey) throw new Error("Google Maps is not configured.");
       await new Promise<void>((resolve, reject) => {
         const existing = document.querySelector<HTMLScriptElement>('script[data-omino-google-maps]');
         if (existing) {
@@ -28,7 +26,7 @@ async function loadGoogleMaps() {
         }
         const script = document.createElement("script");
         script.dataset.ominoGoogleMaps = "true";
-        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(config.apiKey)}&v=weekly`;
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`;
         script.async = true;
         script.defer = true;
         script.onload = () => resolve();

@@ -8,15 +8,7 @@ async function proxyRequest(
   request: NextRequest,
   context: RouteContext,
 ): Promise<Response> {
-  const backendUrl = process.env.BACKEND_URL;
-
-  if (!backendUrl) {
-    return Response.json(
-      { error: "Backend is not configured. Set BACKEND_URL in the deployment environment." },
-      { status: 503 },
-    );
-  }
-
+  const backendUrl = process.env.BACKEND_URL || "https://omino-api-prod.onrender.com";
   const { path } = await context.params;
   const backendBase = backendUrl.endsWith("/") ? backendUrl : `${backendUrl}/`;
   const upstreamUrl = new URL(path.map(encodeURIComponent).join("/"), backendBase);

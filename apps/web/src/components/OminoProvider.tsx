@@ -12,6 +12,7 @@ import React, {
 import type {
   Address,
   AddressInput,
+  AuthSession,
   AppNotification,
   Cart,
   ComboCrate,
@@ -21,7 +22,8 @@ import type {
   Serviceability,
   User,
 } from "@omino/shared";
-import { api, storage } from "@/lib/api";
+import { ApiError } from "@omino/shared";
+import { api, storage, API_URL } from "@/lib/api";
 import { notifyBrowser, playChime } from "@/lib/sound";
 
 type OminoContextValue = {
@@ -108,7 +110,10 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
 
   const refreshNotifications = useCallback(async () => {
     try {
+      const token = storage.getToken();
+      if (!token) return;
       const res = await api.notifications();
+      if (storage.getToken() !== token) return;
       if (
         prevUnreadRef.current !== null &&
         res.unreadCount > prevUnreadRef.current &&
@@ -158,12 +163,13 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshNotifications();
+    if (!user?.id) return;
+    const initial = setTimeout(refreshNotifications, 0);
     const timer = setInterval(refreshNotifications, 10000);
-    return () => clearInterval(timer);
-  }, [refreshNotifications]);
+    return () => { clearTimeout(initial); clearInterval(timer); };
+  }, [refreshNotifications, user?.id]);
 
-  useEffect(() => {
+  function restoreSavedTheme() {
     try {
       const savedTheme = window.localStorage.getItem("omino_theme");
       const isDark = savedTheme === "dark";
@@ -172,7 +178,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-  }, []);
+  }
 
   const toggleDarkMode = useCallback(() => {
     setDarkMode((prev) => {
@@ -187,14 +193,14 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  useEffect(() => {
+  function restoreFavorites() {
     try {
       const raw = window.localStorage.getItem("omino_favorites");
       if (raw) setFavorites(JSON.parse(raw));
     } catch {
       // ignore
     }
-  }, []);
+  }
 
   const toggleFavorite = useCallback((productId: string) => {
     setFavorites((prev) => {
@@ -241,9 +247,12 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       setUser(meRes.user);
       setAddresses(addrRes.addresses);
       setOrders(ordRes.orders);
-    } catch {
+    } catch (error) {
       if (storage.getToken() !== token) return;
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
       storage.setToken(null);
+      storage.setCartId(null);
+      setCart(null);
       setUser(null);
       setAddresses([]);
       setOrders([]);
@@ -297,14 +306,20 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, [loadAuthedData, syncCart]);
 
   useEffect(() => {
-    loadInitial();
+    const initial = setTimeout(() => {
+      restoreSavedTheme();
+      restoreFavorites();
+      void loadInitial();
+    }, 0);
+    return () => clearTimeout(initial);
   }, [loadInitial]);
 
   const setItemQty = useCallback(
     async (productId: string, quantity: number) => {
       try {
+        const token = storage.getToken();
         const res = await api.setCartItem(productId, Math.max(0, quantity));
-        syncCart(res.cart);
+        if (token === storage.getToken()) syncCart(res.cart);
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Could not update cart");
       }
@@ -325,7 +340,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     return api.requestEmailOtp(email);
   }, []);
 
-  const completeEmailLogin = useCallback(async (session: Awaited<ReturnType<typeof api.verifyEmailOtp>>) => {
+  const completeEmailLogin = useCallback(async (session: AuthSession) => {
     storage.setToken(session.token);
     setUser(session.user);
     syncCart(session.cart);
@@ -368,7 +383,17 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, [loadAuthedData, syncCart]);
 
   const logout = useCallback(() => {
+    const token = storage.getToken();
+    if (token) void fetch(`${API_URL}/auth/logout`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}` }, keepalive: true,
+    }).catch(() => undefined);
     storage.setToken(null);
+    storage.setCartId(null);
+    setCart(null);
+    prevUnreadRef.current = null;
+    setNotifications([]);
+    setUnreadCount(0);
+    setNotificationsError(null);
     setUser(null);
     setAddresses([]);
     setOrders([]);
@@ -415,7 +440,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       }
       showToast(`${crate.title} added to cart`);
     },
-    [cart?.items, showToast, syncCart],
+    [cart, showToast, syncCart],
   );
 
   const saveAddress = useCallback(

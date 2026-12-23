@@ -1,14 +1,18 @@
+import { PartnerForm } from "@/components/PartnerForm";
+import { deliveryDirections, type LatLng } from "@omino/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
+import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 
 type RiderOrder = {
   id: string; status: string; paymentMethod: string; paymentStatus?: string;
   etaMinutes?: number; bill: { grandTotalPaise: number };
-  address: { label?: string; line1: string; city: string; pincode: string };
+  tracking?: { customerCoords?: LatLng | null };
+  address: { label?: string; line1: string; line2?: string; landmark?: string; city: string; pincode: string };
   customerPhone?: string; customerName?: string | null;
-  items?: Array<{ productId: string; name: string; emoji?: string; unit?: string; quantity: number }>;
+  items?: { productId: string; name: string; emoji?: string; unit?: string; quantity: number }[];
 };
 type RiderRequest = {
   id: string; status: string; pincode: string; description: string;
@@ -83,7 +87,7 @@ export default function RiderApp() {
         const saved = mobileStorage.getToken();
         if (saved) {
           activeTokenRef.current = saved;
-          try { await refreshWorkspace(saved); if (active) { setToken(saved); setRiderName(mobileStorage.getRiderName() ?? "Rider"); } }
+          try { await refreshWorkspace(saved); if (active) { setToken(saved); setRiderName(mobileStorage.getRiderName() ?? "Rider"); void registerNativePush("rider", saved); } }
           catch { await mobileStorage.setToken(null); await mobileStorage.setRiderName(null); }
         }
       } catch (e) { if (active) setError(e instanceof Error ? e.message : "Unable to restore secure session"); }
@@ -106,16 +110,7 @@ export default function RiderApp() {
 
   const chatRequestIsActive = requests.some(item => item.id === chatRequestId && item.status === "accepted");
   useEffect(() => {
-    if (!token || !chatRequestId) {
-      setChatMessages([]);
-      setChatDraft("");
-      return;
-    }
-    if (!chatRequestIsActive) {
-      setChatRequestId(null);
-      setChatMessages([]);
-      return;
-    }
+    if (!token || !chatRequestId || !chatRequestIsActive) return;
     let cancelled = false;
     const loadMessages = async () => {
       if (chatPollInFlightRef.current === chatRequestId) return;
@@ -186,7 +181,8 @@ export default function RiderApp() {
       await refreshWorkspace(data.token);
       await mobileStorage.setToken(data.token);
       await mobileStorage.setRiderName(data.rider?.name ?? "Rider");
-      setToken(data.token); setRiderName(data.rider?.name ?? "Rider");
+      setPassword(""); setShowPassword(false); setToken(data.token); setRiderName(data.rider?.name ?? "Rider");
+      void registerNativePush("rider", data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Sign in failed"); }
     finally { setBusy(false); }
   }
@@ -228,10 +224,10 @@ export default function RiderApp() {
 
   async function signOut() {
     activeTokenRef.current = null;
-    if (token) await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+    if (token) { await unregisterNativePush("rider", token); await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined); }
     await mobileStorage.setToken(null);
     await mobileStorage.setRiderName(null);
-    setToken(null); setOrders([]); setRequests([]); setRiderName("");
+    setLastLocationAt(""); setToken(null); setOrders([]); setRequests([]); setRiderName("");
     setChatRequestId(null); setChatMessages([]); setChatDraft("");
   }
 
@@ -241,35 +237,26 @@ export default function RiderApp() {
     .map(order => order.id)
     .join(",");
 
-  useEffect(() => {
-    if (!token) {
-      setGpsStatus("Sign in to enable delivery location sharing");
-      return;
-    }
-    if (!online) {
-      setGpsStatus("Location sharing paused while offline");
-      return;
-    }
-    if (!activeDeliveryIds) {
-      setGpsStatus("Waiting for an active delivery");
-      return;
-    }
-    if (Platform.OS === "web") {
-      setGpsStatus("Live GPS tracking is available in the Android and iOS app");
-      return;
-    }
+  const gpsPaused = !token ? "Sign in to enable delivery location sharing"
+    : !online ? "Location sharing paused while offline"
+    : !activeDeliveryIds ? "Waiting for an active delivery"
+    : Platform.OS === "web" ? "Live GPS tracking is available in the Android and iOS app"
+    : null;
 
+  useEffect(() => {
+    if (gpsPaused || !token) return;
     let cancelled = false;
     let subscription: Location.LocationSubscription | null = null;
+    let receivedFix = false;
 
     async function startLocationSharing() {
-      setGpsStatus("Requesting location permission…");
       const permission = await Location.requestForegroundPermissionsAsync();
+      if (cancelled) return;
       if (permission.status !== "granted") {
         setGpsStatus("Location permission denied — enable it in device settings");
         return;
       }
-      if (cancelled) return;
+      setGpsStatus("Starting location sharing…");
 
       subscription = await Location.watchPositionAsync(
         {
@@ -279,7 +266,7 @@ export default function RiderApp() {
         },
         async position => {
           if (cancelled) return;
-          setLastLocationAt(new Date(position.timestamp).toLocaleTimeString());
+          receivedFix = true;
           const coordinates = {
             lat: position.coords.latitude,
             lng: position.coords.longitude,
@@ -301,7 +288,10 @@ export default function RiderApp() {
               const data = await failed.json().catch(() => ({}));
               throw new Error(data.error ?? "Unable to share rider location");
             }
-            if (!cancelled) setGpsStatus("Sharing live location with the customer");
+            if (!cancelled) {
+              setLastLocationAt(new Date(position.timestamp).toLocaleTimeString());
+              setGpsStatus("Sharing live location with the customer");
+            }
           } catch (e) {
             if (!cancelled) {
               setGpsStatus(e instanceof Error ? e.message : "Location update failed");
@@ -310,7 +300,7 @@ export default function RiderApp() {
         },
       );
       if (cancelled) subscription.remove();
-      else setGpsStatus("GPS active — waiting for first location fix");
+      else if (!receivedFix) setGpsStatus("GPS active — waiting for first location fix");
     }
 
     void startLocationSharing().catch(e => {
@@ -321,32 +311,33 @@ export default function RiderApp() {
       cancelled = true;
       subscription?.remove();
     };
-  }, [token, online, activeDeliveryIds]);
+  }, [token, gpsPaused, activeDeliveryIds]);
 
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>OMINO <Text style={styles.accent}>RIDER</Text></Text>
         <Text style={styles.sub}>ArcOrganization · Delivery partner</Text>
-        {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#b6f36b" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
+        {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#6554D9" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
           <View style={styles.panel}>
             <Text style={styles.heading}>Rider sign in</Text>
-            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="Rider email address" placeholderTextColor="#8b95a5" style={styles.input} />
-            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#8b95a5" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
-            <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>Sign in</Text>}</Pressable>
+            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="Rider email address" placeholderTextColor="#A1A1AA" style={styles.input} />
+            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#A1A1AA" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
+            <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Sign in</Text>}</Pressable>
+            <PartnerForm role="rider" />
           </View>
         ) : (
           <>
             <View style={styles.toolbar}>
               <View><Text style={styles.heading}>Hello, {riderName}</Text><Text style={styles.muted}>Your delivery workspace</Text></View>
               <View style={styles.toolbarActions}>
-                <Pressable onPress={() => setOnline(v => !v)}><Text style={[styles.link, { color: online ? "#b6f36b" : "#9aa5b4" }]}>{online ? "● Online" : "○ Offline"}</Text></Pressable>
+                <Pressable onPress={() => setOnline(v => !v)}><Text style={[styles.link, { color: online ? "#6554D9" : "#706D83" }]}>{online ? "● Online" : "○ Offline"}</Text></Pressable>
                 <Pressable onPress={() => refreshWorkspace(token).catch(e => setError(e.message))}><Text style={styles.link}>Refresh</Text></Pressable>
               </View>
             </View>
             <View style={styles.gpsPanel}>
-              <Text style={styles.gpsText}>📍 {gpsStatus}</Text>
-              {!!lastLocationAt && <Text style={styles.gpsTime}>Last location update: {lastLocationAt}</Text>}
+              <Text style={styles.gpsText}>📍 {gpsPaused ?? gpsStatus}</Text>
+              {!gpsPaused && !!lastLocationAt && <Text style={styles.gpsTime}>Last location update: {lastLocationAt}</Text>}
             </View>
             <View style={styles.tabs}>
               <Pressable onPress={() => setActiveTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>📦 Deliveries ({activeOrders.length})</Text></Pressable>
@@ -364,7 +355,11 @@ export default function RiderApp() {
                   <Text style={styles.muted}>{new Date(request.createdAt).toLocaleString()}</Text>
                   <View style={styles.requestActions}>
                     {request.status === "dispatched" && <Pressable disabled={busy} onPress={() => updateRequest(request, "accept")} style={styles.requestAccept}><Text style={styles.primaryText}>Accept request</Text></Pressable>}
-                    {request.status === "accepted" && <Pressable onPress={() => setChatRequestId(current => current === request.id ? null : request.id)} style={styles.secondary}><Text style={styles.secondaryText}>{chatRequestId === request.id ? "Close chat" : "Chat with customer"}</Text></Pressable>}
+                    {request.status === "accepted" && <Pressable onPress={() => {
+                      setChatMessages([]);
+                      setChatDraft("");
+                      setChatRequestId(current => current === request.id ? null : request.id);
+                    }} style={styles.secondary}><Text style={styles.secondaryText}>{chatRequestId === request.id ? "Close chat" : "Chat with customer"}</Text></Pressable>}
                     {request.status !== "completed" && <Pressable disabled={busy} onPress={() => updateRequest(request, "complete")} style={styles.primary}><Text style={styles.primaryText}>Mark completed</Text></Pressable>}
                   </View>
                   {chatRequestId === request.id && request.status === "accepted" && (
@@ -380,7 +375,7 @@ export default function RiderApp() {
                         ))}
                       </ScrollView>
                       <View style={styles.chatComposer}>
-                        <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message the customer…" placeholderTextColor="#8b95a5" style={[styles.input, styles.chatInput]} multiline maxLength={1000} />
+                        <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message the customer…" placeholderTextColor="#A1A1AA" style={[styles.input, styles.chatInput]} multiline maxLength={1000} />
                         <Pressable disabled={chatSending || !chatDraft.trim()} onPress={sendChatMessage} style={[styles.chatSend, (chatSending || !chatDraft.trim()) && { opacity: 0.5 }]}>
                           <Text style={styles.primaryText}>{chatSending ? "…" : "Send"}</Text>
                         </Pressable>
@@ -397,7 +392,12 @@ export default function RiderApp() {
                   <Text style={styles.address}>{order.address.label ? `${order.address.label}: ` : ""}{order.address.line1}, {order.address.city} - {order.address.pincode}</Text>
                   {(order.items ?? []).map(item => <Text key={item.productId} style={styles.muted}>{item.emoji ?? "•"} {item.name} ({item.unit ?? "unit"}) × {item.quantity}</Text>)}
                   {!!order.customerPhone && <Pressable onPress={() => Linking.openURL(`tel:${order.customerPhone}`)}><Text style={styles.link}>📞 Call customer · {order.customerPhone}</Text></Pressable>}
-                  <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${order.address.line1}, ${order.address.city}, ${order.address.pincode}`)}`)}><Text style={styles.link}>🗺️ Navigate to customer</Text></Pressable>
+                  <Pressable onPress={() => {
+                    Linking.openURL(deliveryDirections(order.address, order.tracking?.customerCoords))
+                      .catch(() => Alert.alert("Could not open Maps", "Open your maps app and enter the delivery address."));
+                  }}>
+                    <Text style={styles.link}>🗺️ Navigate to customer</Text>
+                  </Pressable>
                   <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
                   {order.status === "packing" && <Pressable disabled={busy} onPress={() => updateStatus(order, "out_for_delivery")} style={styles.primary}><Text style={styles.primaryText}>📦 Pick up crate / Start delivery</Text></Pressable>}
                   {order.status === "out_for_delivery" && <Pressable disabled={busy} onPress={() => updateStatus(order, "delivered")} style={styles.primary}><Text style={styles.primaryText}>{order.paymentMethod === "cod" ? `Collect ${money(order.bill.grandTotalPaise)} & deliver` : "Confirm delivery"}</Text></Pressable>}
@@ -415,30 +415,55 @@ export default function RiderApp() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0c1118" }, content: { flexGrow: 1, padding: 22, paddingBottom: 48, gap: 16 },
-  brand: { color: "#f5f7fa", fontSize: 30, fontWeight: "900", letterSpacing: 1 }, accent: { color: "#b6f36b" },
-  sub: { color: "#9aa5b4", marginTop: -12 }, panel: { backgroundColor: "#171f2b", borderRadius: 18, padding: 18, gap: 14, marginTop: 24 },
-  heading: { color: "#f5f7fa", fontSize: 19, fontWeight: "800" }, input: { backgroundColor: "#0c1118", borderWidth: 1, borderColor: "#303b4b", borderRadius: 12, padding: 14, color: "#fff" }, passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 }, passwordInput: { flex: 1 }, visibilityButton: { borderWidth: 1, borderColor: "#465365", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 13 }, visibilityText: { color: "#b6f36b", fontWeight: "900" },
-  primary: { backgroundColor: "#b6f36b", borderRadius: 12, padding: 14, alignItems: "center", marginTop: 8 }, primaryText: { color: "#111820", fontWeight: "900" },
-  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, toolbarActions: { flexDirection: "row", gap: 12 },
-  gpsPanel: { backgroundColor: "#14231b", borderColor: "#355a3d", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 }, gpsText: { color: "#b6f36b", fontSize: 12, fontWeight: "800" }, gpsTime: { color: "#9aa5b4", fontSize: 11 }, link: { color: "#b6f36b", fontWeight: "800", fontSize: 12 },
-  muted: { color: "#9aa5b4", fontSize: 12, marginTop: 5 }, order: { backgroundColor: "#171f2b", borderRadius: 14, padding: 16, gap: 8 },
-  orderTitle: { color: "#fff", fontSize: 17, fontWeight: "900" }, address: { color: "#dce3ec", lineHeight: 20 }, amount: { color: "#b6f36b", fontSize: 20, fontWeight: "900" },
-  empty: { color: "#dce3ec", backgroundColor: "#171f2b", padding: 20, borderRadius: 14, textAlign: "center" },
-  tabs: { flexDirection: "row", gap: 8 }, tab: { flex: 1, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: "#465365", alignItems: "center" }, tabActive: { backgroundColor: "#b6f36b", borderColor: "#b6f36b" }, tabText: { color: "#dce3ec", fontSize: 12, fontWeight: "800" }, tabTextActive: { color: "#111820" },
-  requestBadge: { color: "#b6f36b", fontWeight: "900", fontSize: 11 }, requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: "#0c1118" }, requestActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, requestAccept: { backgroundColor: "#17152B", borderRadius: 12, padding: 14, alignItems: "center" },
-  chatPanel: { backgroundColor: "#0c1118", borderRadius: 12, padding: 12, gap: 10, borderWidth: 1, borderColor: "#303b4b" },
-  chatHeading: { color: "#f5f7fa", fontWeight: "900", fontSize: 14 },
+  safe: { flex: 1, backgroundColor: "#F7F6FC" },
+  content: { flexGrow: 1, padding: 16, paddingBottom: 48, gap: 14 },
+  brand: { alignSelf: "flex-start", backgroundColor: "#17152B", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6, color: "#FFFFFF", fontSize: 15, fontWeight: "900", letterSpacing: 0.5, overflow: "hidden" },
+  accent: { color: "#B7ADFF" },
+  sub: { color: "#706D83", fontSize: 12, marginTop: -8 },
+  panel: { backgroundColor: "#FFFFFF", borderRadius: 16, borderWidth: 1, borderColor: "#E8E5F2", padding: 18, gap: 14, marginTop: 12 },
+  heading: { color: "#14181F", fontSize: 19, fontWeight: "800" },
+  input: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 12, padding: 13, color: "#14181F" },
+  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  passwordInput: { flex: 1 },
+  visibilityButton: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  visibilityText: { color: "#6554D9", fontWeight: "900" },
+  primary: { backgroundColor: "#6554D9", borderRadius: 12, padding: 14, alignItems: "center", marginTop: 4 },
+  primaryText: { color: "#FFFFFF", fontWeight: "900" },
+  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  toolbarActions: { flexDirection: "row", gap: 12 },
+  gpsPanel: { backgroundColor: "#EFEDFF", borderColor: "#D7D1FF", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
+  gpsText: { color: "#5141C5", fontSize: 12, fontWeight: "800" },
+  gpsTime: { color: "#706D83", fontSize: 11 },
+  link: { color: "#6554D9", fontWeight: "800", fontSize: 12 },
+  muted: { color: "#706D83", fontSize: 12, marginTop: 4 },
+  order: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 16, padding: 16, gap: 8 },
+  orderTitle: { color: "#14181F", fontSize: 17, fontWeight: "800" },
+  address: { color: "#52525B", lineHeight: 20 },
+  amount: { color: "#6554D9", fontSize: 20, fontWeight: "900" },
+  empty: { color: "#52525B", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", padding: 20, borderRadius: 16, textAlign: "center" },
+  tabs: { flexDirection: "row", gap: 8 },
+  tab: { flex: 1, padding: 11, borderRadius: 12, borderWidth: 1, borderColor: "#D4D4D8", alignItems: "center", backgroundColor: "#FFFFFF" },
+  tabActive: { backgroundColor: "#EFEDFF", borderColor: "#6554D9" },
+  tabText: { color: "#706D83", fontSize: 12, fontWeight: "800" },
+  tabTextActive: { color: "#6554D9" },
+  requestBadge: { color: "#6554D9", fontWeight: "900", fontSize: 11 },
+  requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: "#F7F6FC" },
+  requestActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  requestAccept: { backgroundColor: "#6554D9", borderRadius: 12, padding: 14, alignItems: "center" },
+  chatPanel: { backgroundColor: "#F7F6FC", borderRadius: 12, padding: 12, gap: 10, borderWidth: 1, borderColor: "#E8E5F2" },
+  chatHeading: { color: "#14181F", fontWeight: "900", fontSize: 14 },
   chatMessages: { maxHeight: 240 },
   chatBubble: { borderRadius: 10, padding: 10, marginBottom: 8, maxWidth: "92%" },
-  chatBubbleOwn: { backgroundColor: "#24351f", alignSelf: "flex-end" },
-  chatBubbleOther: { backgroundColor: "#202a38", alignSelf: "flex-start" },
-  chatSender: { color: "#b6f36b", fontSize: 10, fontWeight: "900", marginBottom: 3 },
-  chatMessage: { color: "#f5f7fa", fontSize: 13, lineHeight: 18 },
-  chatTime: { color: "#9aa5b4", fontSize: 9, marginTop: 4, textAlign: "right" },
+  chatBubbleOwn: { backgroundColor: "#EFEDFF", alignSelf: "flex-end" },
+  chatBubbleOther: { backgroundColor: "#FFFFFF", alignSelf: "flex-start", borderWidth: 1, borderColor: "#E8E5F2" },
+  chatSender: { color: "#6554D9", fontSize: 10, fontWeight: "900", marginBottom: 3 },
+  chatMessage: { color: "#14181F", fontSize: 13, lineHeight: 18 },
+  chatTime: { color: "#706D83", fontSize: 9, marginTop: 4, textAlign: "right" },
   chatComposer: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   chatInput: { flex: 1, minHeight: 42, maxHeight: 100, textAlignVertical: "top" },
-  chatSend: { backgroundColor: "#b6f36b", borderRadius: 10, paddingHorizontal: 16, paddingVertical: 13, alignItems: "center" },
-  secondary: { borderWidth: 1, borderColor: "#465365", padding: 14, borderRadius: 12, alignItems: "center" }, secondaryText: { color: "#fff", fontWeight: "800" },
-  error: { color: "#ff8c8c", backgroundColor: "#381d25", padding: 12, borderRadius: 10 }, footer: { color: "#657184", textAlign: "center", marginTop: 22, fontSize: 11 },
+  chatSend: { backgroundColor: "#6554D9", borderRadius: 10, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" },
+  secondary: { borderWidth: 1, borderColor: "#D4D4D8", padding: 13, borderRadius: 12, alignItems: "center", backgroundColor: "#FFFFFF" },
+  secondaryText: { color: "#14181F", fontWeight: "800" },
+  error: { color: "#B42318", backgroundColor: "#FEECEB", padding: 12, borderRadius: 10 },
+  footer: { color: "#706D83", textAlign: "center", marginTop: 22, fontSize: 11 },
 });

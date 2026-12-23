@@ -1,11 +1,4 @@
-import { NextResponse } from "next/server";
-
-export async function GET() {
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ error: "Google Maps is not configured." }, { status: 503 });
-  }
-  return NextResponse.json({ apiKey }, {
-    headers: { "Cache-Control": "no-store" },
-  });
+// Server-only credentials are never returned to browsers.
+export function GET() {
+  return Response.json({ enabled: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY) });
 }

@@ -9,6 +9,7 @@ import React, {
 import type {
   Address,
   AddressInput,
+  AuthSession,
   AppNotification,
   Cart,
   ComboCrate,
@@ -19,7 +20,7 @@ import type {
   User,
 } from "@omino/shared";
 import { ApiError } from "@omino/shared";
-import { api, mobileStorage } from "@/lib/api";
+import { api, mobileStorage, API_URL } from "@/lib/api";
 
 type OminoContextValue = {
   home: HomePayload | null;
@@ -31,6 +32,7 @@ type OminoContextValue = {
   serviceability: Serviceability | null;
   loading: boolean;
   error: string | null;
+  retryInit: () => Promise<void>;
   favorites: string[];
   toggleFavorite: (productId: string) => void;
   isFavorite: (productId: string) => boolean;
@@ -198,14 +200,16 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshNotifications();
+    if (!user?.id) return;
+    const initial = setTimeout(refreshNotifications, 0);
     const timer = setInterval(refreshNotifications, 8000);
     return () => {
+      clearTimeout(initial);
       clearInterval(timer);
       if (toastTimer.current) clearTimeout(toastTimer.current);
       toastTimer.current = null;
     };
-  }, [refreshNotifications]);
+  }, [refreshNotifications, user?.id]);
 
   const loadAuthedData = useCallback(async () => {
     await mobileStorage.initialize();
@@ -229,7 +233,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       // A temporary network/server failure must not sign the customer out.
       // Only discard the saved session when the API explicitly rejects it.
       if (error instanceof ApiError && error.status === 401) {
-        await mobileStorage.setToken(null);
+        setCart(null);
+        await Promise.all([mobileStorage.setToken(null), mobileStorage.setCartId(null)]);
         if (sessionVersion === customerSessionVersion.current) {
           customerSessionVersion.current += 1;
           setUser(null);
@@ -254,51 +259,55 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     return res;
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    async function init() {
-      setLoading(true);
-      setError(null);
-      try {
-        await mobileStorage.initialize();
-        const savedPin = mobileStorage.getPincode();
-        if (active) {
-          setPincode(savedPin);
-          setFavorites(mobileStorage.getFavorites());
-        }
-        const [homeRes, cartRes, svcRes] = await Promise.all([
-          api.home(savedPin),
-          api.getCart(),
-          api.serviceability(savedPin).catch(() => null),
-        ]);
-        if (!active) return;
-        setHome(homeRes);
-        syncCart(cartRes.cart);
-        if (svcRes) setServiceability(svcRes);
-        if (mobileStorage.getToken()) {
-          await loadAuthedData();
-        }
-      } catch (err) {
-        if (!active) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to connect to OMINO API",
-        );
-      } finally {
-        if (active) setLoading(false);
+  const initVersion = React.useRef(0);
+  const retryInit = useCallback(async () => {
+    const version = ++initVersion.current;
+    setLoading(true);
+    setError(null);
+    try {
+      await mobileStorage.initialize();
+      const savedPin = mobileStorage.getPincode();
+      if (version === initVersion.current) {
+        setPincode(savedPin);
+        setFavorites(mobileStorage.getFavorites());
       }
+      const [homeRes, cartRes, svcRes] = await Promise.all([
+        api.home(savedPin),
+        api.getCart(),
+        api.serviceability(savedPin).catch(() => null),
+      ]);
+      if (version !== initVersion.current) return;
+      setHome(homeRes);
+      syncCart(cartRes.cart);
+      if (svcRes) setServiceability(svcRes);
+      if (mobileStorage.getToken()) {
+        await loadAuthedData();
+      }
+    } catch (err) {
+      if (version !== initVersion.current) return;
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to connect to OMINO API",
+      );
+    } finally {
+      if (version === initVersion.current) setLoading(false);
     }
-    init();
-    return () => {
-      active = false;
-    };
   }, [loadAuthedData, syncCart]);
+
+  useEffect(() => {
+    const initial = setTimeout(retryInit, 0);
+    return () => {
+      clearTimeout(initial);
+      initVersion.current += 1;
+    };
+  }, [retryInit]);
 
   const setItemQty = useCallback(
     async (productId: string, quantity: number) => {
+      const version = customerSessionVersion.current;
       const res = await api.setCartItem(productId, Math.max(0, quantity));
-      syncCart(res.cart);
+      if (version === customerSessionVersion.current) syncCart(res.cart);
     },
     [syncCart],
   );
@@ -316,7 +325,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     return api.requestEmailOtp(email);
   }, []);
 
-  const completeEmailLogin = useCallback(async (session: Awaited<ReturnType<typeof api.verifyEmailOtp>>) => {
+  const completeEmailLogin = useCallback(async (session: AuthSession) => {
     await mobileStorage.setToken(session.token);
     customerSessionVersion.current += 1;
     setUser(session.user);
@@ -365,7 +374,12 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     ordersRefreshVersion.current += 1;
     orderRefreshVersions.current.clear();
     notificationsSessionVersion.current += 1;
-    await mobileStorage.setToken(null);
+    const token = mobileStorage.getToken();
+    if (token) void fetch(`${API_URL}/auth/logout`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
+    setCart(null);
+    await Promise.all([mobileStorage.setToken(null), mobileStorage.setCartId(null)]);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = null;
     seenNotifIds.current.clear();
@@ -574,6 +588,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
         serviceability,
         loading,
         error,
+        retryInit,
         favorites,
         toggleFavorite,
         isFavorite,

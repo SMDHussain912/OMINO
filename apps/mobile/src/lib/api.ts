@@ -1,6 +1,8 @@
 import { Platform } from "react-native";
 import { createApiClient } from "@omino/shared";
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:4000";
+// Keep Expo native builds on the deployed API unless explicitly overridden for development.
+const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://omino-api-prod.onrender.com";
+export const API_URL = configuredApiUrl.endsWith("/") ? configuredApiUrl.slice(0, -1) : configuredApiUrl;
 const memoryStore = new Map<string, string>();
 let initialization: Promise<void> | null = null;
 function readValue(key: string): string | null {
@@ -34,7 +36,7 @@ export const mobileStorage = {
   setToken: (v: string | null) => writeValue("omino_token", v),
   getCartId: () => readValue("omino_cart_id"),
   setCartId: (v: string | null) => writeValue("omino_cart_id", v),
-  getPincode: () => readValue("omino_pincode") ?? "560034",
+  getPincode: () => readValue("omino_pincode") ?? "533001",
   setPincode: (v: string) => writeValue("omino_pincode", v),
   getRiderName: () => readValue("omino_rider_name"),
   setRiderName: (v: string | null) => writeValue("omino_rider_name", v),

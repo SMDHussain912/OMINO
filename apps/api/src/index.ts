@@ -1,6 +1,8 @@
+import { hashPartnerPassword } from "./lib/crypto";
+import { z } from "zod";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
-import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { cors } from "hono/cors";
@@ -23,6 +25,7 @@ import {
   adminProductPatchSchema,
   adminRiderInputSchema,
   adminRiderCreateSchema,
+  partnerApplicationSchema,
   riderLoginSchema,
   merchantLoginSchema,
   adminServiceAreaInputSchema,
@@ -54,6 +57,7 @@ import { db } from "./db/client";
 import {
   addresses,
   adminAccounts,
+  partnerApplications,
   adminSessions,
   banners,
   cartItems,
@@ -83,6 +87,7 @@ import {
   paymentIntents,
   paymentWebhookEvents,
   paymentRefundAudits,
+  fcmDevices,
 } from "./db/schema";
 import {
   bestsellers,
@@ -97,6 +102,7 @@ import {
 import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
 import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
 import { sendVerificationOtp, sendPasswordReset } from "./lib/email";
+import { sendFirebasePush } from "./lib/firebase-messaging";
 import { dispatchOtp } from "./lib/messaging";
 import {
   createRazorpayRefund,
@@ -121,19 +127,24 @@ const app = new Hono<{ Variables: Variables }>();
 // Hono is not Express, so its native logger middleware is the compatible choice.
 app.use("*", logger((message) => console.info(`[api] ${message}`)));
 
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
-  : null;
+// Native Capacitor apps use localhost as their WebView origin.
+const allowedOrigins = new Set([
+  ...(process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
+    : []),
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
+]);
 
 app.use(
   "*",
   cors({
     origin: (origin) => {
       if (!origin) return process.env.NODE_ENV === "production" ? "" : "*";
-      if (!allowedOrigins || allowedOrigins.length === 0) {
-        return process.env.NODE_ENV === "production" ? "" : origin;
-      }
-      return allowedOrigins.includes(origin) ? origin : "";
+      if (allowedOrigins.has(origin)) return origin;
+      if (!process.env.ALLOWED_ORIGINS && process.env.NODE_ENV !== "production") return origin;
+      return "";
     },
     allowHeaders: [
       "Content-Type",
@@ -219,6 +230,11 @@ function safeKeyMatch(provided: string | undefined, expected: string | undefined
   return timingSafeEqual(a, b);
 }
 
+const resourceId = z.string().uuid();
+const cartEndpoints = new Set([
+  "/cart", "/orders", "/auth/login", "/auth/email/otp/verify", "/auth/otp/verify",
+]);
+
 app.use("*", async (c, next) => {
   const header = c.req.header("authorization");
   const token = header?.startsWith("Bearer ")
@@ -251,9 +267,12 @@ app.use("*", async (c, next) => {
     }
   }
 
-  const incomingCartId = c.req.header("x-cart-id");
-  const cartId = await ensureCart(incomingCartId, user?.id);
   c.set("user", user);
+  // Polling, health probes and image requests must not create guest carts.
+  if (!cartEndpoints.has(c.req.path)) return next();
+  const headerId = resourceId.safeParse(c.req.header("x-cart-id"));
+  const incomingCartId = headerId.success ? headerId.data : undefined;
+  const cartId = await ensureCart(incomingCartId, user?.id);
   c.set("cartId", cartId);
   c.header("X-Cart-Id", cartId);
   await next();
@@ -291,6 +310,12 @@ async function pushNotificationSafely(input: {
 }) {
   try {
     await pushNotification(input);
+    if (input.userId) {
+      void sendFcmToActor("client", input.userId, input.title, input.body, {
+        type: input.type ?? "order",
+        ...(input.orderId ? { orderId: input.orderId } : {}),
+      });
+    }
   } catch (error) {
     // The primary order/request/message write is already committed. A failed
     // notification must not turn that successful action into a misleading 500.
@@ -424,16 +449,19 @@ async function serializeOrder(
 }
 
 app.onError((error, c) => {
-  if (error.name !== "ZodError") {
-    // Keep details in server logs only; never return stack traces to clients.
-    console.error("[api] Unhandled request error", {
-      method: c.req.method,
-      path: c.req.path,
-      error,
-    });
+  if (error instanceof SyntaxError && c.req.raw.bodyUsed && /JSON/i.test(error.message)) {
+    return c.json({ error: "Invalid JSON request body" }, 400);
   }
-  if (error.name === "ZodError") {
-    return c.json({ error: "Invalid request" }, 400);
+  if (error.name === "ZodError" && "issues" in error && Array.isArray(error.issues)) {
+    const details = error.issues
+      .map((issue) => {
+        const path = Array.isArray(issue.path) ? issue.path.join(".") : "";
+        return path ? `${path}: ${issue.message}` : issue.message;
+      })
+      .slice(0, 5);
+    return c.json({
+      error: details.length ? `Invalid request: ${details.join("; ")}` : "Invalid request",
+    }, 400);
   }
   const status = "status" in error && typeof error.status === "number" ? error.status : 500;
   if (status >= 500) {
@@ -1271,13 +1299,13 @@ app.get("/categories", async (c) => {
 });
 
 app.get("/categories/:id/products", async (c) => {
-  const payload = await productsForCategory(c.req.param("id"));
+  const payload = await productsForCategory(resourceId.parse(c.req.param("id")));
   if (!payload) return c.json({ error: "Category not found" }, 404);
   return c.json(payload);
 });
 
 app.get("/products/:id", async (c) => {
-  const product = await getProduct(c.req.param("id"));
+  const product = await getProduct(resourceId.parse(c.req.param("id")));
   if (!product) return c.json({ error: "Product not found" }, 404);
   return c.json({ product });
 });
@@ -1289,7 +1317,7 @@ app.get("/products/:id/image", async (c) => {
       imageDriveFileId: products.imageDriveFileId,
     })
     .from(products)
-    .where(eq(products.id, c.req.param("id")))
+    .where(eq(products.id, resourceId.parse(c.req.param("id"))))
     .limit(1);
   if (!row?.imageDriveFileId && !row?.imageDataUrl) return c.json({ error: "Image not found" }, 404);
 
@@ -1318,6 +1346,9 @@ app.get("/products/:id/image", async (c) => {
 app.get("/search", async (c) => {
   const query = (c.req.query("q") ?? "").trim();
   if (!query) return c.json({ query, products: [] });
+  if (query.length > 160 || query.split(/\s+/).length > 16) {
+    return c.json({ error: "Use up to 16 words and 160 characters." }, 400);
+  }
   return c.json({ query, products: await searchProducts(query) });
 });
 
@@ -1363,7 +1394,7 @@ app.patch("/addresses/:id", async (c) => {
   const [existing] = await db
     .select()
     .from(addresses)
-    .where(and(eq(addresses.id, c.req.param("id")), eq(addresses.userId, user.id)))
+    .where(and(eq(addresses.id, resourceId.parse(c.req.param("id"))), eq(addresses.userId, user.id)))
     .limit(1);
   if (!existing) return c.json({ error: "Address not found" }, 404);
   const [area] = await db
@@ -1385,7 +1416,7 @@ app.delete("/addresses/:id", async (c) => {
   const [existing] = await db
     .select()
     .from(addresses)
-    .where(and(eq(addresses.id, c.req.param("id")), eq(addresses.userId, user.id)))
+    .where(and(eq(addresses.id, resourceId.parse(c.req.param("id"))), eq(addresses.userId, user.id)))
     .limit(1);
   if (!existing) return c.json({ error: "Address not found" }, 404);
 
@@ -1483,7 +1514,7 @@ app.post("/orders", async (c) => {
   const orderId = await db.transaction(async (tx) => {
     // Serialize checkout submissions for one cart across API instances.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cartId}))`);
-    const lockedCart = await readCart(cartId);
+    const lockedCart = await readCart(cartId, tx);
     if (!lockedCart.items.length) {
       throw Object.assign(new Error("This cart has already been checked out"), { status: 409 });
     }
@@ -1491,7 +1522,8 @@ app.post("/orders", async (c) => {
       lockedCart.items.length !== cart.items.length ||
       lockedCart.items.some((item) => {
         const previous = cart.items.find((entry) => entry.product.id === item.product.id);
-        return !previous || previous.quantity !== item.quantity;
+        return !previous || previous.quantity !== item.quantity ||
+          previous.product.pricePaise !== item.product.pricePaise;
       });
     if (cartChanged) {
       throw Object.assign(new Error("Cart changed during checkout; please retry"), { status: 409 });
@@ -1568,6 +1600,11 @@ app.post("/orders", async (c) => {
   await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
     sendPushToActor("merchant", merchantId, { title: "New OMINO order", body: "A new customer order is waiting in your store.", url: "/", tag: "omino-new-order" })
   ));
+  await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
+    sendFcmToActor("merchant", merchantId, "New OMINO order", "A new customer order is waiting in your store.", { type: "order", orderId, url: "/" })
+  ));
+  await sendFcmToAllAdmins("New customer order", `A new OMINO order #${orderId.slice(0, 8)} has been placed.`, { type: "order", orderId })
+    .catch((error) => console.warn("[fcm] admin order alert failed", error));
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -1592,7 +1629,7 @@ app.get("/orders/:id", async (c) => {
   const [row] = await db
     .select()
     .from(orders)
-    .where(and(eq(orders.id, c.req.param("id")), eq(orders.userId, user.id)))
+    .where(and(eq(orders.id, resourceId.parse(c.req.param("id"))), eq(orders.userId, user.id)))
     .limit(1);
   if (!row) return c.json({ error: "Order not found" }, 404);
   return c.json({ order: await serializeOrder(row.id) });
@@ -1603,7 +1640,7 @@ app.post("/orders/:id/cancel", async (c) => {
   const [row] = await db
     .select()
     .from(orders)
-    .where(and(eq(orders.id, c.req.param("id")), eq(orders.userId, user.id)))
+    .where(and(eq(orders.id, resourceId.parse(c.req.param("id"))), eq(orders.userId, user.id)))
     .limit(1);
   if (!row) return c.json({ error: "Order not found" }, 404);
 
@@ -1737,7 +1774,7 @@ app.get("/notifications", async (c) => {
 
 app.post("/notifications/:id/read", async (c) => {
   const user = requireUser(c.get("user"));
-  const notificationId = c.req.param("id");
+  const notificationId = resourceId.parse(c.req.param("id"));
   const [row] = await db.select({ id: notifications.id, userId: notifications.userId })
     .from(notifications)
     .where(and(eq(notifications.id, notificationId), or(eq(notifications.userId, user.id), isNull(notifications.userId))))
@@ -1764,7 +1801,7 @@ app.post("/notifications/read-all", async (c) => {
 
 app.get("/orders/:id/stream", async (c) => {
   const user = requireUser(c.get("user"));
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const [row] = await db
     .select()
     .from(orders)
@@ -1828,7 +1865,8 @@ async function requireAdmin(c: { req: { header: (name: string) => string | undef
   if (process.env.NODE_ENV === "production") {
     throw Object.assign(new Error("Admin session required"), { status: 401 });
   }
-  const expected = process.env.ADMIN_KEY ?? "omino-admin-2026";
+  const expected = process.env.ADMIN_KEY ?? (process.env.NODE_ENV === "test" ? "omino-admin-2026" : "");
+  if (!expected) throw Object.assign(new Error("Admin session required"), { status: 401 });
   const provided = c.req.header("x-admin-key");
   if (!safeKeyMatch(provided, expected)) {
     throw Object.assign(new Error("Unauthorized admin access"), { status: 401 });
@@ -1920,6 +1958,44 @@ app.get("/admin/orders", async (c) => {
   });
 });
 
+app.post("/partner-applications", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`partner-apply:${ip}`, 8, 10 * 60_000);
+  const input = partnerApplicationSchema.parse(await c.req.json());
+  const table = input.role === "merchant" ? merchants : riders;
+  const [account] = await db.select({ id: table.id }).from(table)
+    .where(eq(table.email, input.email)).limit(1);
+  const conflict = { error: "An account or application already exists. Sign in after approval or contact OMINO." };
+  if (account) return c.json(conflict, 409);
+  const { password, ...profile } = input;
+  const [created] = await db.insert(partnerApplications)
+    .values({ ...profile, passwordHash: await hashPartnerPassword(password) })
+    .onConflictDoNothing().returning({ id: partnerApplications.id });
+  if (!created) return c.json(conflict, 409);
+  return c.json({ status: "pending" }, 202);
+});
+
+app.post("/admin/partner-applications/:id/review", async (c) => {
+  await requireAdmin(c);
+  const id = resourceId.parse(c.req.param("id"));
+  const { decision } = z.object({ decision: z.enum(["approve", "reject"]) }).strict().parse(await c.req.json());
+  await db.transaction(async tx => {
+    // Claim exactly once. A failed account insert rolls back the deletion.
+    const [row] = await tx.delete(partnerApplications).where(eq(partnerApplications.id, id)).returning();
+    if (!row) throw Object.assign(new Error("Application already reviewed or missing"), { status: 409 });
+    if (decision === "reject") return;
+    const { name, phone, email, passwordHash } = row;
+    const profile = { name, phone, email, passwordHash, isActive: true };
+    const [created] = row.role === "merchant"
+      ? await tx.insert(merchants).values({ ...profile, address: row.address! })
+          .onConflictDoNothing().returning({ id: merchants.id })
+      : await tx.insert(riders).values({ ...profile, vehicle: row.vehicle!, pincode: row.pincode!, isOnline: false })
+          .onConflictDoNothing().returning({ id: riders.id });
+    if (!created) throw Object.assign(new Error("Account already exists. Review the duplicate application."), { status: 409 });
+  });
+  return c.json({ status: decision === "approve" ? "approved" : "rejected" });
+});
+
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
   const [allProducts, orderRows, orderStatsRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows] =
@@ -1969,6 +2045,11 @@ app.get("/admin/overview", async (c) => {
   const activeOrders = orderStats?.activeOrders ?? 0;
 
   return c.json({
+    applications: await db.select({
+      id: partnerApplications.id, role: partnerApplications.role, name: partnerApplications.name,
+      phone: partnerApplications.phone, email: partnerApplications.email, createdAt: partnerApplications.createdAt,
+      details: sql<string>`coalesce(${partnerApplications.address}, concat_ws(' · ', ${partnerApplications.vehicle}, ${partnerApplications.pincode}))`,
+    }).from(partnerApplications).orderBy(asc(partnerApplications.createdAt)).limit(100),
     stats: {
       revenuePaise,
       totalOrders: orderStats?.totalOrders ?? 0,
@@ -2073,7 +2154,7 @@ app.post("/admin/merchants", async (c) => {
 
 app.patch("/admin/merchants/:id/credentials", async (c) => {
   await requireAdmin(c);
-  const merchantId = c.req.param("id");
+  const merchantId = resourceId.parse(c.req.param("id"));
   const body = adminMerchantCredentialsSchema.parse(await c.req.json());
   const [merchant] = await db.select({ id: merchants.id })
     .from(merchants).where(eq(merchants.id, merchantId)).limit(1);
@@ -2096,6 +2177,9 @@ app.patch("/admin/merchants/:id/credentials", async (c) => {
 app.post("/admin/products", async (c) => {
   await requireAdmin(c);
   const body = adminProductInputSchema.parse(await c.req.json());
+  if (body.pricePaise > body.mrpPaise) {
+    return c.json({ error: "Price cannot exceed MRP" }, 400);
+  }
   const merchantConditions = body.merchantId
     ? and(eq(merchants.id, body.merchantId), eq(merchants.isActive, true))
     : eq(merchants.isActive, true);
@@ -2142,6 +2226,9 @@ app.post("/admin/products", async (c) => {
 app.post("/admin/products/bulk", async (c) => {
   await requireAdmin(c);
   const body = adminBulkProductsSchema.parse(await c.req.json());
+  if (body.items.some(item => item.pricePaise > item.mrpPaise)) {
+    return c.json({ error: "Price cannot exceed MRP" }, 400);
+  }
   const tree = await categoryTree();
   const subcats = tree.flatMap((parent) =>
     parent.children && parent.children.length > 0 ? parent.children : [parent],
@@ -2199,12 +2286,25 @@ app.post("/admin/products/bulk", async (c) => {
 
 app.patch("/admin/products/:id", async (c) => {
   await requireAdmin(c);
-  const productId = c.req.param("id");
+  const productId = resourceId.parse(c.req.param("id"));
   const body = adminProductPatchSchema.parse(await c.req.json());
   const existing = await getProduct(productId);
   if (!existing) return c.json({ error: "Product not found" }, 404);
 
   const productUpdates: Partial<typeof products.$inferInsert> = {};
+  if ((body.pricePaise ?? existing.pricePaise) > (body.mrpPaise ?? existing.mrpPaise)) {
+    return c.json({ error: "Price cannot exceed MRP" }, 400);
+  }
+  if (body.categoryId !== undefined) {
+    const [category] = await db.select({ id: categories.id }).from(categories)
+      .where(eq(categories.id, body.categoryId)).limit(1);
+    if (!category) return c.json({ error: "Category not found" }, 400);
+    productUpdates.categoryId = body.categoryId;
+  }
+  if (body.name !== undefined) productUpdates.name = body.name;
+  if (body.brand !== undefined) productUpdates.brand = body.brand;
+  if (body.unit !== undefined) productUpdates.unit = body.unit;
+  if (body.description !== undefined) productUpdates.description = body.description;
   if (body.pricePaise !== undefined) productUpdates.pricePaise = body.pricePaise;
   if (body.mrpPaise !== undefined) productUpdates.mrpPaise = body.mrpPaise;
   if (body.isBestseller !== undefined) {
@@ -2238,7 +2338,7 @@ app.patch("/admin/products/:id", async (c) => {
 
 app.delete("/admin/products/:id", async (c) => {
   await requireAdmin(c);
-  const productId = c.req.param("id");
+  const productId = resourceId.parse(c.req.param("id"));
   const [used] = await db
     .select({ id: orderItems.id })
     .from(orderItems)
@@ -2257,7 +2357,7 @@ app.delete("/admin/products/:id", async (c) => {
 
 app.patch("/admin/orders/:id/status", async (c) => {
   await requireAdmin(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const body = adminOrderStatusSchema.parse(await c.req.json());
   const [row] = await db
     .select()
@@ -2389,14 +2489,14 @@ app.post("/admin/banners", async (c) => {
 app.patch("/admin/banners/:id", async (c) => {
   await requireAdmin(c);
   const body = adminBannerPatchSchema.parse(await c.req.json());
-  const [updated] = await db.update(banners).set(body).where(eq(banners.id, c.req.param("id"))).returning();
+  const [updated] = await db.update(banners).set(body).where(eq(banners.id, resourceId.parse(c.req.param("id")))).returning();
   if (!updated) return c.json({ error: "Banner not found" }, 404);
   return c.json({ banner: updated });
 });
 
 app.delete("/admin/banners/:id", async (c) => {
   await requireAdmin(c);
-  await db.delete(banners).where(eq(banners.id, c.req.param("id")));
+  await db.delete(banners).where(eq(banners.id, resourceId.parse(c.req.param("id"))));
   return c.json({ ok: true });
 });
 
@@ -2420,7 +2520,7 @@ app.post("/admin/service-areas", async (c) => {
 
 app.delete("/admin/service-areas/:id", async (c) => {
   await requireAdmin(c);
-  await db.delete(serviceAreas).where(eq(serviceAreas.id, c.req.param("id")));
+  await db.delete(serviceAreas).where(eq(serviceAreas.id, resourceId.parse(c.req.param("id"))));
   return c.json({ ok: true });
 });
 
@@ -2539,9 +2639,13 @@ app.get("/merchant/orders", async (c) => {
 
 app.patch("/merchant/orders/:id/complete", async (c) => {
   const merchant = await requireMerchant(c);
-  const orderId = c.req.param("id");
-  const [order] = await db.select({ userId: orders.userId, cancelledAt: orders.cancelledAt })
-    .from(orders).where(eq(orders.id, orderId)).limit(1);
+  const orderId = resourceId.parse(c.req.param("id"));
+  const [order] = await db.select({
+    userId: orders.userId,
+    cancelledAt: orders.cancelledAt,
+    addressId: orders.addressId,
+    assignedRiderId: orders.assignedRiderId,
+  }).from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!order) return c.json({ error: "Order not found" }, 404);
   if (order.cancelledAt) return c.json({ error: "Cancelled orders cannot be completed" }, 409);
   const [updated] = await db.update(merchantOrderFulfillments)
@@ -2564,16 +2668,80 @@ app.patch("/merchant/orders/:id/complete", async (c) => {
     .from(merchantOrderFulfillments)
     .where(eq(merchantOrderFulfillments.orderId, orderId));
   const readyForPickup = portions.length > 0 && portions.every((portion) => portion.status === "completed");
+
+  let assignedRiderId = order.assignedRiderId;
+  let assignmentStatus: "assigned" | "already_assigned" | "waiting_for_rider" | "not_ready" = "not_ready";
+  if (readyForPickup) {
+    if (assignedRiderId) {
+      assignmentStatus = "already_assigned";
+    } else {
+      const [destination] = await db.select({ pincode: addresses.pincode })
+        .from(addresses).where(eq(addresses.id, order.addressId)).limit(1);
+      if (destination?.pincode) {
+        // Prefer riders registered for this pincode, but do not leave a
+        // ready order unassigned merely because the only online rider has
+        // a different profile pincode. The rider can still accept/reject
+        // operationally in the app; assignment is atomic below.
+        const localCandidates = await db.select({ id: riders.id, name: riders.name })
+          .from(riders)
+          .where(and(
+            eq(riders.isActive, true),
+            eq(riders.isOnline, true),
+            eq(riders.pincode, destination.pincode),
+          ))
+          .orderBy(asc(riders.createdAt))
+          .limit(10);
+        const candidates = localCandidates.length > 0 ? localCandidates :
+          await db.select({ id: riders.id, name: riders.name })
+            .from(riders)
+            .where(and(eq(riders.isActive, true), eq(riders.isOnline, true)))
+            .orderBy(asc(riders.createdAt))
+            .limit(10);
+        for (const candidate of candidates) {
+          const [claimed] = await db.update(orders)
+            .set({ assignedRiderId: candidate.id, statusOverride: "packing" })
+            .where(and(eq(orders.id, orderId), isNull(orders.assignedRiderId), isNull(orders.cancelledAt)))
+            .returning({ assignedRiderId: orders.assignedRiderId });
+          if (claimed?.assignedRiderId) {
+            assignedRiderId = claimed.assignedRiderId;
+            assignmentStatus = "assigned";
+            await sendPushToActor("rider", candidate.id, {
+              title: "New delivery assigned",
+              body: "A customer order is ready for pickup. Open your OMINO Rider app.",
+              url: "/",
+              tag: `omino-order-${orderId}`,
+            }).catch((error) => console.warn("[web-push] automatic rider assignment alert failed", error));
+            await sendFcmToActor("rider", candidate.id, "New delivery assigned", "A customer order is ready for pickup. Open your OMINO Rider app.", { type: "order", orderId, url: "/" })
+              .catch((error) => console.warn("[fcm] automatic rider assignment alert failed", error));
+            break;
+          }
+        }
+        if (!assignedRiderId) assignmentStatus = "waiting_for_rider";
+      } else {
+        assignmentStatus = "waiting_for_rider";
+      }
+    }
+  }
   await pushNotificationSafely({
     userId: order.userId,
     title: readyForPickup ? "All store items are ready" : "A store has prepared its items",
     body: readyForPickup
-      ? "All merchants have completed their portions. Your rider can now pick up the order."
+      ? assignmentStatus === "assigned"
+        ? "Your order is ready and a nearby online rider has been assigned."
+        : assignmentStatus === "waiting_for_rider"
+          ? "Your order is ready. We are waiting for an online rider in your delivery area."
+          : "All merchants have completed their portions. Your rider can now pick up the order."
       : `${merchant.name} has prepared its portion of your order.`,
     type: "order",
     orderId,
   });
-  return c.json({ ok: true, readyForPickup, completedAt: updated.completedAt?.toISOString() ?? null });
+  return c.json({
+    ok: true,
+    readyForPickup,
+    assignmentStatus,
+    assignedRiderId,
+    completedAt: updated.completedAt?.toISOString() ?? null,
+  });
 });
 
 async function requireRider(c: { req: { header: (name: string) => string | undefined } }) {
@@ -2594,6 +2762,87 @@ async function requireRider(c: { req: { header: (name: string) => string | undef
   }
   return session;
 }
+
+
+async function registerFcmDevice(c: { req: { json: () => Promise<unknown> } }, actorType: "client" | "admin" | "rider" | "merchant", actorId: string) {
+  const body = await c.req.json().catch(() => ({})) as { token?: unknown; platform?: unknown };
+  if (typeof body.token !== "string" || body.token.length < 40 || body.token.length > 4096) {
+    return { error: "Invalid FCM registration token" as const };
+  }
+  await db.insert(fcmDevices).values({
+    actorType, actorId, token: body.token,
+    platform: body.platform === "ios" ? "ios" : "android",
+    updatedAt: new Date(),
+  }).onConflictDoUpdate({
+    target: fcmDevices.token,
+    set: { actorType, actorId, platform: body.platform === "ios" ? "ios" : "android", updatedAt: new Date() },
+  });
+  return { ok: true as const };
+}
+async function removeFcmDevice(c: { req: { json: () => Promise<unknown> } }, actorType: "client" | "admin" | "rider" | "merchant", actorId: string) {
+  const body = await c.req.json().catch(() => ({})) as { token?: unknown };
+  if (typeof body.token !== "string") return { error: "Invalid FCM registration token" as const };
+  await db.delete(fcmDevices).where(and(eq(fcmDevices.actorType, actorType), eq(fcmDevices.actorId, actorId), eq(fcmDevices.token, body.token)));
+  return { ok: true as const };
+}
+async function sendFcmToActor(actorType: "client" | "admin" | "rider" | "merchant", actorId: string, title: string, body: string, data: Record<string, string> = {}) {
+  const devices = await db.select({ token: fcmDevices.token }).from(fcmDevices)
+    .where(and(eq(fcmDevices.actorType, actorType), eq(fcmDevices.actorId, actorId)));
+  await Promise.allSettled(devices.map(async ({ token }) => {
+    try {
+      const sent = await sendFirebasePush({ token, title, body, data });
+      if (!sent) await db.delete(fcmDevices).where(eq(fcmDevices.token, token));
+    } catch (error) { console.error("[fcm] delivery failed:", error); }
+  }));
+}
+
+async function sendFcmToAllAdmins(title: string, body: string, data: Record<string, string> = {}) {
+  const admins = await db.select({ id: adminAccounts.id }).from(adminAccounts)
+    .where(eq(adminAccounts.isActive, true));
+  await Promise.allSettled(admins.map(({ id }) => sendFcmToActor("admin", id, title, body, data)));
+}
+app.post("/push/fcm/client", async (c) => {
+  const user = requireUser(c.get("user"));
+  const result = await registerFcmDevice(c, "client", user.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/push/fcm/client", async (c) => {
+  const user = requireUser(c.get("user"));
+  const result = await removeFcmDevice(c, "client", user.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
+});
+app.post("/push/fcm/admin", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "Admin session required" }, 401);
+  const result = await registerFcmDevice(c, "admin", admin.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/push/fcm/admin", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "Admin session required" }, 401);
+  const result = await removeFcmDevice(c, "admin", admin.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
+});
+app.post("/push/fcm/merchant", async (c) => {
+  const merchant = await requireMerchant(c);
+  const result = await registerFcmDevice(c, "merchant", merchant.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/push/fcm/merchant", async (c) => {
+  const merchant = await requireMerchant(c);
+  const result = await removeFcmDevice(c, "merchant", merchant.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
+});
+app.post("/push/fcm/rider", async (c) => {
+  const rider = await requireRider(c);
+  const result = await registerFcmDevice(c, "rider", rider.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result, 201);
+});
+app.delete("/push/fcm/rider", async (c) => {
+  const rider = await requireRider(c);
+  const result = await removeFcmDevice(c, "rider", rider.id);
+  return "error" in result ? c.json({ error: result.error }, 400) : c.json(result);
+});
 
 app.get("/push/vapid-public-key", (c) => {
   const publicKey = getVapidPublicKey();
@@ -2683,6 +2932,58 @@ app.post("/rider/auth/logout", async (c) => {
 
 app.get("/rider/orders", async (c) => {
   const rider = await requireRider(c);
+
+  // Recover ready, unassigned orders whenever an online rider polls.
+  // Evaluate readiness before preferring a pincode; otherwise pending local
+  // orders can hide ready orders in other pincodes.
+  if (rider.isOnline) {
+    const waitingOrders = await db.select({
+      id: orders.id,
+      createdAt: orders.createdAt,
+      pincode: addresses.pincode,
+    })
+      .from(orders)
+      .innerJoin(addresses, eq(orders.addressId, addresses.id))
+      .where(and(
+        isNull(orders.assignedRiderId),
+        isNull(orders.cancelledAt),
+      ))
+      .orderBy(asc(orders.createdAt))
+      .limit(100);
+
+    const prioritizedOrders = waitingOrders.sort((a, b) => {
+      const aLocal = a.pincode === rider.pincode ? 0 : 1;
+      const bLocal = b.pincode === rider.pincode ? 0 : 1;
+      return aLocal - bLocal || a.createdAt.getTime() - b.createdAt.getTime();
+    });
+
+    for (const waitingOrder of prioritizedOrders) {
+      const portions = await db.select({ status: merchantOrderFulfillments.status })
+        .from(merchantOrderFulfillments)
+        .where(eq(merchantOrderFulfillments.orderId, waitingOrder.id));
+      if (portions.length === 0 || portions.some((portion) => portion.status !== "completed")) continue;
+
+      const [claimed] = await db.update(orders)
+        .set({ assignedRiderId: rider.id, statusOverride: "packing" })
+        .where(and(
+          eq(orders.id, waitingOrder.id),
+          isNull(orders.assignedRiderId),
+          isNull(orders.cancelledAt),
+        ))
+        .returning({ id: orders.id });
+      if (claimed) {
+        await sendPushToActor("rider", rider.id, {
+          title: "New delivery assigned",
+          body: "A customer order is ready for pickup. Open your OMINO Rider app.",
+          url: "/",
+          tag: `omino-order-${waitingOrder.id}`,
+        }).catch((error) => console.warn("[web-push] rider claim alert failed", error));
+        await sendFcmToActor("rider", rider.id, "New delivery assigned", "A customer order is ready for pickup. Open your OMINO Rider app.", { type: "order", orderId: waitingOrder.id, url: "/" })
+          .catch((error) => console.warn("[fcm] rider claim alert failed", error));
+      }
+    }
+  }
+
   const orderRows = await db.select().from(orders)
     .where(eq(orders.assignedRiderId, rider.id)).orderBy(desc(orders.createdAt));
   const serialized: AdminOrder[] = [];
@@ -2702,7 +3003,7 @@ app.get("/rider/orders", async (c) => {
 
 app.patch("/rider/orders/:id/status", async (c) => {
   const rider = await requireRider(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const rawBody = await c.req.json();
   const body = adminOrderStatusSchema.parse(rawBody);
   if (body.status !== "out_for_delivery" && body.status !== "delivered") {
@@ -2774,14 +3075,14 @@ app.patch("/rider/orders/:id/status", async (c) => {
 
 app.post("/rider/orders/:id/location", async (c) => {
   const rider = await requireRider(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const body = riderLocationSchema.parse(await c.req.json());
-  const [row] = await db.select().from(orders).where(and(
-    eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id), eq(orders.statusOverride, "out_for_delivery"),
-  )).limit(1);
+  const [row] = await db.update(orders).set({ riderLat: body.lat, riderLng: body.lng })
+    .where(and(
+      eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id),
+      eq(orders.statusOverride, "out_for_delivery"), isNull(orders.cancelledAt),
+    )).returning({ id: orders.id });
   if (!row) return c.json({ error: "Active assigned delivery not found" }, 404);
-  await db.update(orders).set({ riderLat: body.lat, riderLng: body.lng })
-    .where(and(eq(orders.id, row.id), eq(orders.assignedRiderId, rider.id)));
   return c.json({ order: await serializeOrder(row.id) });
 });
 
@@ -2822,7 +3123,7 @@ app.post("/admin/coupons", async (c) => {
 
 app.patch("/admin/coupons/:id", async (c) => {
   await requireAdmin(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json();
   const [existing] = await db
     .select()
@@ -2843,14 +3144,14 @@ app.patch("/admin/coupons/:id", async (c) => {
 
 app.delete("/admin/coupons/:id", async (c) => {
   await requireAdmin(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   await db.delete(coupons).where(eq(coupons.id, id));
   return c.json({ ok: true });
 });
 
 app.post("/orders/:id/claim", async (c) => {
   const user = requireUser(c.get("user"));
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const body = supportClaimInputSchema.parse(await c.req.json());
   const [order] = await db
     .select()
@@ -2885,7 +3186,7 @@ app.post("/orders/:id/claim", async (c) => {
 
 app.post("/admin/claims/:id/resolve", async (c) => {
   await requireAdmin(c);
-  const claimId = c.req.param("id");
+  const claimId = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json();
   const status = payload.status === "rejected" ? "rejected" : "approved";
 
@@ -2945,7 +3246,7 @@ app.post("/admin/claims/:id/resolve", async (c) => {
 });
 
 app.get("/products/:id/reviews", async (c) => {
-  const productId = c.req.param("id");
+  const productId = resourceId.parse(c.req.param("id"));
   const rows = await db
     .select()
     .from(productReviews)
@@ -2975,7 +3276,7 @@ app.get("/products/:id/reviews", async (c) => {
 
 app.post("/products/:id/reviews", async (c) => {
   const user = requireUser(c.get("user"));
-  const productId = c.req.param("id");
+  const productId = resourceId.parse(c.req.param("id"));
   const body = productReviewInputSchema.parse(await c.req.json());
   const [prod] = await db
     .select()
@@ -3095,6 +3396,8 @@ app.post("/requests", async (c) => {
       type: "order",
     });
   }
+  await sendFcmToAllAdmins("New custom request", `A customer submitted a custom request in ${body.pincode}.`, { type: "custom_request" })
+    .catch((error) => console.warn("[fcm] admin custom-request alert failed", error));
   if (nearbyRiders.length > 0) {
     const riderRecipients = await db.select({ id: riders.id }).from(riders)
       .where(and(
@@ -3111,6 +3414,9 @@ app.post("/requests", async (c) => {
         url: "/",
         tag: "omino-custom-request",
       })
+    ));
+    await Promise.allSettled(riderRecipients.map(({ id }) =>
+      sendFcmToActor("rider", id, "New nearby custom request", `A customer in ${body.pincode} needs help. Open Custom Requests to respond.`, { type: "custom_request", url: "/" })
     ));
   }
 
@@ -3144,7 +3450,7 @@ app.patch("/rider/requests/:id/accept", async (c) => {
   if (!rider.isOnline) {
     return c.json({ error: "Go online before accepting new custom requests" }, 409);
   }
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   const [updated] = await db.update(customRequests)
     .set({ status: "accepted", assignedRiderName: rider.name, assignedRiderPhone: rider.phone })
     .where(and(eq(customRequests.id, id), eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode)))
@@ -3197,7 +3503,7 @@ function chatMediaDetails(file: File) {
 
 app.get("/requests/:id/messages", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request) return c.json({ error: "Custom request not found" }, 404);
@@ -3209,7 +3515,7 @@ app.get("/requests/:id/messages", async (c) => {
 
 app.post("/requests/:id/messages/read", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request) return c.json({ error: "Custom request not found" }, 404);
@@ -3222,13 +3528,13 @@ app.post("/requests/:id/messages/read", async (c) => {
 
 app.get("/requests/:id/messages/:messageId/media", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status })
     .from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request || request.status !== "accepted") return c.json({ error: "Chat media not found" }, 404);
   const [message] = await db.select().from(customRequestMessages)
-    .where(and(eq(customRequestMessages.id, c.req.param("messageId")), eq(customRequestMessages.requestId, requestId))).limit(1);
+    .where(and(eq(customRequestMessages.id, resourceId.parse(c.req.param("messageId"))), eq(customRequestMessages.requestId, requestId))).limit(1);
   if (!message?.mediaObjectKey) return c.json({ error: "Chat media not found" }, 404);
   try {
     const media = await getChatMedia(message.mediaObjectKey);
@@ -3245,7 +3551,7 @@ app.get("/requests/:id/messages/:messageId/media", async (c) => {
 
 app.post("/requests/:id/messages/media", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select().from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request) return c.json({ error: "Custom request not found" }, 404);
@@ -3279,13 +3585,16 @@ app.post("/requests/:id/messages/media", async (c) => {
   }).returning();
   const [assignedRider] = await db.select({ id: riders.id })
     .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
-  if (assignedRider) await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a message about their custom request.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+  if (assignedRider) {
+    await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a message about their custom request.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+    await sendFcmToActor("rider", assignedRider.id, "New customer message", "A customer sent you a message about their custom request.", { type: "chat", requestId, url: "/" }).catch((error) => console.warn("[fcm] rider chat alert failed", error));
+  }
   return c.json({ message: serializeChatMessage(created, new URL(c.req.url).origin, "customer") }, 201);
 });
 
 app.post("/requests/:id/messages", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json().catch(() => ({})) as { message?: unknown };
   const message = typeof payload.message === "string" ? payload.message.trim() : "";
   if (!message || message.length > 2000) return c.json({ error: "Message must be between 1 and 2000 characters" }, 400);
@@ -3300,13 +3609,16 @@ app.post("/requests/:id/messages", async (c) => {
   }).returning();
   const [assignedRider] = await db.select({ id: riders.id })
     .from(riders).where(eq(riders.phone, request.assignedRiderPhone!)).limit(1);
-  if (assignedRider) await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a photo or voice message.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+  if (assignedRider) {
+    await sendPushToActor("rider", assignedRider.id, { title: "New customer message", body: "A customer sent you a photo or voice message.", url: "/", tag: "omino-rider-chat" }).catch((error) => console.warn("[web-push] rider chat alert failed", error));
+    await sendFcmToActor("rider", assignedRider.id, "New customer message", "A customer sent you a photo or voice message.", { type: "chat", requestId, url: "/" }).catch((error) => console.warn("[fcm] rider chat alert failed", error));
+  }
   return c.json({ message: { ...created, createdAt: created.createdAt.toISOString() } }, 201);
 });
 
 app.get("/rider/requests/:id/messages", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
@@ -3318,7 +3630,7 @@ app.get("/rider/requests/:id/messages", async (c) => {
 
 app.post("/rider/requests/:id/messages/read", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
@@ -3331,13 +3643,13 @@ app.post("/rider/requests/:id/messages/read", async (c) => {
 
 app.get("/rider/requests/:id/messages/:messageId/media", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status })
     .from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request || request.status !== "accepted") return c.json({ error: "Chat media not found" }, 404);
   const [message] = await db.select().from(customRequestMessages)
-    .where(and(eq(customRequestMessages.id, c.req.param("messageId")), eq(customRequestMessages.requestId, requestId))).limit(1);
+    .where(and(eq(customRequestMessages.id, resourceId.parse(c.req.param("messageId"))), eq(customRequestMessages.requestId, requestId))).limit(1);
   if (!message?.mediaObjectKey) return c.json({ error: "Chat media not found" }, 404);
   try {
     const media = await getChatMedia(message.mediaObjectKey);
@@ -3354,7 +3666,7 @@ app.get("/rider/requests/:id/messages/:messageId/media", async (c) => {
 
 app.post("/rider/requests/:id/messages/media", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select().from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
@@ -3395,7 +3707,7 @@ app.post("/rider/requests/:id/messages/media", async (c) => {
 
 app.post("/rider/requests/:id/messages", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json().catch(() => ({})) as { message?: unknown };
   const message = typeof payload.message === "string" ? payload.message.trim() : "";
   if (!message || message.length > 2000) return c.json({ error: "Message must be between 1 and 2000 characters" }, 400);
@@ -3415,7 +3727,7 @@ app.post("/rider/requests/:id/messages", async (c) => {
 
 app.patch("/rider/requests/:id/complete", async (c) => {
   const rider = await requireRider(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   const [updated] = await db.update(customRequests).set({ status: "completed" })
     .where(and(eq(customRequests.id, id), eq(customRequests.status, "accepted"), eq(customRequests.assignedRiderPhone, rider.phone)))
     .returning();
@@ -3482,7 +3794,7 @@ app.post("/admin/riders/bulk", async (c) => {
 
 app.patch("/admin/riders/:id", async (c) => {
   await requireAdmin(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json().catch(() => ({}));
   const [existing] = await db
     .select()
@@ -3515,14 +3827,14 @@ app.patch("/admin/riders/:id", async (c) => {
 
 app.delete("/admin/riders/:id", async (c) => {
   await requireAdmin(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   await db.delete(riders).where(eq(riders.id, id));
   return c.json({ ok: true });
 });
 
 app.patch("/admin/orders/:id/assign-rider", async (c) => {
   await requireAdmin(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const body = adminAssignRiderSchema.parse(await c.req.json());
   const [order] = await db
     .select()
@@ -3565,6 +3877,8 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
     .update(orders)
     .set({
       assignedRiderId: body.riderId,
+      riderLat: null,
+      riderLng: null,
       ...(body.riderId && currentStatus === "placed" ? { statusOverride: "packing" } : {}),
     })
     .where(and(eq(orders.id, orderId), isNull(orders.cancelledAt), statusCondition))
@@ -3572,7 +3886,10 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
   if (!updated) {
     return c.json({ error: "Order changed while assigning rider. Refresh and try again." }, 409);
   }
-  if (body.riderId) await sendPushToActor("rider", body.riderId, { title: "New delivery assigned", body: "A delivery is waiting in your Rider app.", url: "/", tag: "omino-new-delivery" }).catch((error) => console.warn("[web-push] rider assignment alert failed", error));
+  if (body.riderId) {
+    await sendPushToActor("rider", body.riderId, { title: "New delivery assigned", body: "A delivery is waiting in your Rider app.", url: "/", tag: "omino-new-delivery" }).catch((error) => console.warn("[web-push] rider assignment alert failed", error));
+    await sendFcmToActor("rider", body.riderId, "New delivery assigned", "A delivery is waiting in your Rider app.", { type: "order", orderId, url: "/" }).catch((error) => console.warn("[fcm] rider assignment alert failed", error));
+  }
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -3605,8 +3922,8 @@ if (process.env.NODE_ENV !== "test") {
           },
         });
 
-      serve({ fetch: app.fetch, port }, () => {
-        console.log(`OMINO API on http://127.0.0.1:${port}`);
+      serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {
+        console.log(`OMINO API listening on http://0.0.0.0:${port} (LAN access enabled)`);
       });
     } catch (error) {
       console.error("Failed to initialize OMINO service areas:", error);

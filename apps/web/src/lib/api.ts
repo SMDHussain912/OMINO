@@ -1,9 +1,7 @@
 import { createApiClient } from "@omino/shared";
 
-// Browser requests use the same-origin Next.js API proxy. The backend URL
-// stays server-side in BACKEND_URL and is never exposed in the client bundle.
-export const API_URL = "/api";
-
+// Browser traffic uses the same-origin proxy. Static Android builds call the API directly.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "/api";
 const TOKEN_KEY = "omino_token";
 const CART_ID_KEY = "omino_cart_id";
 const PINCODE_KEY = "omino_pincode";
