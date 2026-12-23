@@ -1,126 +1,62 @@
-name: OMINO Native Android Builds
+name: OMINO Android Beta Builds
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/android-release.yml"
   workflow_dispatch:
-    inputs:
-      build_apks:
-        description: "Build the four APKs after validation succeeds"
-        required: true
-        type: boolean
-        default: false
+  push:
+    tags:
+      - "beta-*"
 
 permissions:
   contents: read
 
 concurrency:
-  group: omino-native-android-builds
+  group: omino-android-beta-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  validate:
-    name: Validate all four mobile apps
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.15.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install workspace dependencies
-        run: pnpm install --no-frozen-lockfile
-
-      - name: Typecheck native app
-        run: pnpm --filter @omino/mobile typecheck
-
-      - name: Validate config and bundle all four Android variants
-        shell: bash
-        run: |
-          set -euo pipefail
-          for variant in client admin rider merchant; do
-            case "$variant" in
-              client) expected_package="com.omino.client" ;;
-              admin) expected_package="com.omino.admin" ;;
-              rider) expected_package="com.omino.rider" ;;
-              merchant) expected_package="com.omino.merchant" ;;
-            esac
-
-            config_file="$RUNNER_TEMP/omino-config-$variant.json"
-            echo "::group::Validate $variant Expo configuration"
-            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-api-prod.onrender.com" \
-              pnpm --filter @omino/mobile exec expo config --type public --json > "$config_file"
-
-            node -e '
-              const fs = require("node:fs");
-              const [file, variant, expectedPackage] = process.argv.slice(1);
-              const config = JSON.parse(fs.readFileSync(file, "utf8"));
-              const errors = [];
-              if (config.slug !== "omino-client") errors.push("EAS slug mismatch: " + config.slug);
-              if (config.android?.package !== expectedPackage) errors.push("Android package mismatch: " + config.android?.package);
-              if (config.extra?.ominoAppVariant !== variant) errors.push("variant mismatch: " + config.extra?.ominoAppVariant);
-              if (config.extra?.apiUrl !== "https://omino-api-prod.onrender.com") errors.push("production API URL mismatch");
-              if (!config.android?.googleServicesFile) errors.push("Firebase googleServicesFile is missing");
-              if (errors.length) { console.error(errors.join("\\n")); process.exit(1); }
-              console.log("Expo config OK:", variant, config.android.package);
-            ' "$config_file" "$variant" "$expected_package"
-            echo "::endgroup::"
-
-            echo "::group::Bundle Android JavaScript for $variant"
-            OMINO_APP_VARIANT="$variant" EXPO_PUBLIC_API_URL="https://omino-api-prod.onrender.com" \
-              pnpm --filter @omino/mobile exec expo export --platform android --output-dir "$RUNNER_TEMP/omino-export-$variant"
-            echo "::endgroup::"
-          done
-
   build:
-    if: ${{ github.event_name == 'push' || inputs.build_apks }}
-    name: Build ${{ matrix.label }} APK
-    needs: validate
+    name: Build OMINO ${{ matrix.app }} Android beta
     runs-on: ubuntu-latest
-    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
-          - variant: client
-            label: Customer
-            profile: client-preview
-            apk: omino-customer.apk
-            artifact: omino-customer-apk
-          - variant: admin
-            label: Admin
-            profile: admin-preview
-            apk: omino-admin.apk
-            artifact: omino-admin-apk
-          - variant: rider
-            label: Rider
-            profile: rider-preview
-            apk: omino-rider.apk
-            artifact: omino-rider-apk
-          - variant: merchant
-            label: Merchant
-            profile: merchant-preview
-            apk: omino-merchant.apk
-            artifact: omino-merchant-apk
+          - app: web
+            variant: client
+            app_id: com.omino.client
+            app_name: OMINO Client
+          - app: admin
+            variant: admin
+            app_id: com.omino.admin
+            app_name: OMINO Admin
+          - app: rider
+            variant: rider
+            app_id: com.omino.rider
+            app_name: OMINO Rider
+          - app: merchant
+            variant: merchant
+            app_id: com.omino.merchant
+            app_name: OMINO Merchant
+
     env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      APP_DIR: apps/${{ matrix.app }}
+      APP_PACKAGE: "@omino/${{ matrix.app }}"
+      APP_ID: ${{ matrix.app_id }}
+      APP_NAME: ${{ matrix.app_name }}
+      API_URL: ${{ secrets.OMINO_API_URL }}
+      GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      VERSION_NAME: 0.1.0-beta.${{ github.run_number }}
+      VERSION_CODE: ${{ github.run_number }}
 
     steps:
-      - name: Checkout
+      - name: Checkout main source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -133,43 +69,224 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Validate release secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$API_URL" || { echo "::error::Configure OMINO_API_URL repository secret."; exit 1; }
+          [[ "$API_URL" == https://* ]] || { echo "::error::OMINO_API_URL must use HTTPS."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Configure ANDROID_KEYSTORE_BASE64."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Configure ANDROID_KEYSTORE_PASSWORD."; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Configure ANDROID_KEY_ALIAS."; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::Configure ANDROID_KEY_PASSWORD."; exit 1; }
+
       - name: Install workspace dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Authenticate with Expo
+      - name: Install Capacitor for this app
         run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::Add EXPO_TOKEN in repository Actions secrets."
-            exit 1
-          fi
-          npm install --global eas-cli
-          eas whoami
+          pnpm --filter "$APP_PACKAGE" add @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
 
-      - name: Build ${{ matrix.label }} APK on EAS
-        working-directory: apps/mobile
-        run: eas build --platform android --profile "${{ matrix.profile }}" --non-interactive --wait
-
-      - name: Download this variant's completed APK
-        working-directory: apps/mobile
-        env:
-          BUILD_PROFILE: ${{ matrix.profile }}
-          APK_NAME: ${{ matrix.apk }}
+      - name: Configure Next.js static export
+        shell: bash
         run: |
           set -euo pipefail
-          eas build:list --platform android --build-profile "$BUILD_PROFILE" --limit 1 --json > "$RUNNER_TEMP/eas-builds.json"
-          BUILD_ID="$(node -e 'const fs=require("node:fs"); const builds=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (!Array.isArray(builds) || !builds[0]?.id) process.exit(1); process.stdout.write(builds[0].id);' "$RUNNER_TEMP/eas-builds.json")"
-          echo "Downloading EAS build $BUILD_ID"
-          eas build:download --build-id "$BUILD_ID" --json > "$RUNNER_TEMP/eas-download.json"
-          DOWNLOADED_PATH="$(node -e 'const fs=require("node:fs"); const result=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (!result.path) process.exit(1); process.stdout.write(result.path);' "$RUNNER_TEMP/eas-download.json")"
-          test -s "$DOWNLOADED_PATH"
-          cp "$DOWNLOADED_PATH" "$GITHUB_WORKSPACE/$APK_NAME"
-          test -s "$GITHUB_WORKSPACE/$APK_NAME"
-          file "$GITHUB_WORKSPACE/$APK_NAME"
+          if [ "$APP_DIR" = "apps/web" ]; then
+            # Server routes are hosted on Vercel, outside the Capacitor bundle.
+            mv "$APP_DIR/src/app/api" "$RUNNER_TEMP/server-api"
+            mv "$APP_DIR/src/app/apps/download" "$RUNNER_TEMP/server-download"
+          fi
+          CONFIG="$APP_DIR/next.config.ts"
+          test -f "$CONFIG"
+          CONFIG="$CONFIG" node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const path = process.env.CONFIG;
+          let source = readFileSync(path, "utf8");
+          const marker = "const nextConfig: NextConfig = {";
+          if (!source.includes(marker)) {
+            throw new Error(`Could not find NextConfig object in ${path}`);
+          }
+          if (!source.includes('output: "export"')) {
+            source = source.replace(marker, marker + '\n  output: "export",\n  images: { unoptimized: true },');
+          }
+          source = source.replace("cacheComponents: true", "cacheComponents: false")
+                         .replace("partialPrefetching: true", "partialPrefetching: false");
+          writeFileSync(path, source);
+          NODE
 
-      - name: Upload ${{ matrix.label }} APK as workflow artifact
+      - name: Build static Next.js app
+        env:
+          CAPACITOR_BUILD: "1"
+          NEXT_PUBLIC_API_URL: ${{ secrets.OMINO_API_URL || 'https://omino-api-prod.onrender.com' }}
+          NEXT_PUBLIC_APP_DIRECTORY: https://omino-gamma.vercel.app
+          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+        run: |
+          pnpm --filter "$APP_PACKAGE" build
+          test -s "$APP_DIR/out/index.html"
+
+      - name: Create Capacitor configuration
+        shell: bash
+        run: |
+          cat > "$APP_DIR/capacitor.config.ts" <<EOF
+          import type { CapacitorConfig } from "@capacitor/cli";
+
+          const config: CapacitorConfig = {
+            appId: "$APP_ID",
+            appName: "$APP_NAME",
+            webDir: "out",
+            android: {
+              allowMixedContent: false
+            }
+          };
+
+          export default config;
+          EOF
+
+      - name: Generate Android project and sync web assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$APP_DIR"
+          pnpm exec cap add android
+          pnpm exec cap sync android
+
+      - name: Set Android version metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          GRADLE_FILE="$APP_DIR/android/app/build.gradle"
+          test -f "$GRADLE_FILE"
+          GRADLE_FILE="$GRADLE_FILE" VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const path = process.env.GRADLE_FILE;
+          let source = readFileSync(path, "utf8");
+          if (!/versionCode\\s+\\d+/.test(source) || !/versionName\\s+["'][^"']+["']/.test(source)) {
+            throw new Error("Could not locate Android versionCode/versionName in app/build.gradle");
+          }
+          source = source.replace(/versionCode\\s+\\d+/, `versionCode ${process.env.VERSION_CODE}`);
+          source = source.replace(/versionName\\s+["'][^"']+["']/, `versionName "${process.env.VERSION_NAME}"`);
+          writeFileSync(path, source);
+          NODE
+
+      - name: Prepare Android signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE="$GITHUB_WORKSPACE/$APP_DIR/android/app/omino-beta.keystore"
+          mkdir -p "$(dirname "$KEYSTORE")"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "OMINO_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+
+      - name: Build Android APK and AAB
+        working-directory: ${{ matrix.app == 'web' && 'apps/web/android' || format('apps/{0}/android', matrix.app) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --stacktrace assembleRelease bundleRelease
+          APK_UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [[ ! -f "$APK_UNSIGNED" ]]; then
+            APK_UNSIGNED="app/build/outputs/apk/release/app-release.apk"
+          fi
+          AAB_UNSIGNED="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK_UNSIGNED"
+          test -s "$AAB_UNSIGNED"
+
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -n "$BUILD_TOOLS"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_UNSIGNED" app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$OMINO_KEYSTORE_PATH" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out app-release-signed.apk app-release-aligned.apk
+          jarsigner -keystore "$OMINO_KEYSTORE_PATH" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -keypass "$ANDROID_KEY_PASSWORD" \
+            "$AAB_UNSIGNED" "$ANDROID_KEY_ALIAS"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose app-release-signed.apk
+          jarsigner -verify "$AAB_UNSIGNED" | grep -qi "jar verified"
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp app-release-signed.apk "$GITHUB_WORKSPACE/dist/OMINO-${{ matrix.variant }}-$VERSION_NAME.apk"
+          cp "$AAB_UNSIGNED" "$GITHUB_WORKSPACE/dist/OMINO-${{ matrix.variant }}-$VERSION_NAME.aab"
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum "OMINO-${{ matrix.variant }}-$VERSION_NAME.apk" "OMINO-${{ matrix.variant }}-$VERSION_NAME.aab" > "OMINO-${{ matrix.variant }}-SHA256SUMS.txt"
+
+      - name: Upload verified beta files
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.apk }}
+          name: omino-android-beta-${{ matrix.variant }}
+          path: dist/*
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: Publish GitHub beta release
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - name: Download all app builds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: omino-android-beta-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify release asset set
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in client admin rider merchant; do
+            compgen -G "release-assets/OMINO-$app-*.apk" >/dev/null || { echo "::error::Missing $app APK."; exit 1; }
+            compgen -G "release-assets/OMINO-$app-*.aab" >/dev/null || { echo "::error::Missing $app AAB."; exit 1; }
+            test -s "release-assets/OMINO-$app-SHA256SUMS.txt"
+          done
+          (cd release-assets && sha256sum -c OMINO-*-SHA256SUMS.txt)
+
+      - name: Create or update GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="0.1.0-beta.${GITHUB_RUN_NUMBER}"
+          TAG="beta-${VERSION}"
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          # OMINO Android Beta $VERSION
+
+          Built from commit ${GITHUB_SHA} in `SMDHussain912/OMINO`.
+
+          Included apps:
+          - OMINO Client
+          - OMINO Admin
+          - OMINO Rider
+          - OMINO Merchant
+
+          Each app includes a signed APK for direct installation and a signed AAB for Play Console testing. SHA-256 checksum files are included.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "OMINO Android Beta $VERSION" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease
+          fi

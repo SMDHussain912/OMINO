@@ -360,7 +360,19 @@ async function serializeOrder(
           .limit(1)
       : Promise.resolve([]),
   ]);
-  const address = addressRows[0];
+  // Older/imported orders can outlive or lack their address row. Keep the
+  // admin overview resilient instead of crashing the entire dashboard.
+  const address = addressRows[0] ?? {
+    id: order.addressId,
+    label: "Address unavailable",
+    line1: "Address unavailable",
+    line2: "",
+    landmark: "",
+    pincode: "",
+    city: "",
+    userId: order.userId,
+    createdAt: order.createdAt,
+  };
   const rider = riderRows[0];
   const assignedRider = rider
     ? {

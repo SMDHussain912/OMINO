@@ -1,7 +1,7 @@
 import { createApiClient } from "@omino/shared";
 
-// All OMINO clients, including the Android Capacitor app, use the deployed API.
-export const API_URL = "https://omino-api-prod.onrender.com";
+// Browser traffic uses the same-origin proxy. Static Android builds call the API directly.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "/api";
 const TOKEN_KEY = "omino_token";
 const CART_ID_KEY = "omino_cart_id";
 const PINCODE_KEY = "omino_pincode";

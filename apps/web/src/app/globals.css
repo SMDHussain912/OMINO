@@ -338,6 +338,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 [class*="text-[#0C831F]"], [class*="text-[#0c831f]"] { color: #6554d9 !important; }
 [class*="border-[#0C831F]"], [class*="border-[#0c831f]"] { border-color: #6554d9 !important; }
 [class*="bg-[#F8CB46]"], [class*="bg-[#f8cb46]"] { background-color: #17152b !important; }
+/* Legacy yellow CTAs are remapped to midnight surfaces; remap their dark foreground too. */
+[class*="bg-[#F8CB46]"][class*="text-[#14181F]"], [class*="bg-[#f8cb46]"][class*="text-[#14181f]"] { color: #b7adff !important; }
 [class*="text-[#F8CB46]"], [class*="text-[#f8cb46]"] { color: #b7adff !important; }
 [class*="bg-[#ECFDF3]"], [class*="bg-[#F1FBF3]"], [class*="bg-[#E8F5E9]"] { background-color: #efedff !important; }
 [class*="border-[#C6E9CE]"], [class*="border-[#BCEAD0]"] { border-color: #d7d1ff !important; }

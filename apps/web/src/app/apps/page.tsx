@@ -43,7 +43,7 @@ export default function AppsPage() {
               <h2 className="text-2xl font-black">{title}</h2>
               <p className="mt-2 min-h-20 text-sm leading-6 text-[#635f77]">{text}</p>
               <a className="flex items-center justify-center gap-2 rounded-xl bg-[#5541c4] px-3 py-3 text-sm font-bold text-white hover:bg-[#3e2e9c]"
-                href={`/apps/download/${role}`} aria-label={`Download OMINO ${title} for Android`}>
+                href={`${process.env.NEXT_PUBLIC_APP_DIRECTORY ?? ""}/apps/download/${role}`} aria-label={`Download OMINO ${title} for Android`}>
                 <Download size={17} /> Download for Android
               </a>
               <div className="mt-4 flex flex-wrap justify-center gap-4 text-sm font-bold text-[#5141c5]">

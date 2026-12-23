@@ -102,7 +102,8 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
           <button
             type="button"
             onClick={() => setItemQty(product.id, 1)}
-            className="rounded-lg border border-[#0C831F] bg-[#F4FBF5] px-4 py-1.5 text-xs font-extrabold text-[#0C831F] transition-all duration-150 hover:bg-[#0C831F] hover:text-white active:scale-95"
+            className="rounded-lg px-4 py-1.5 text-xs font-extrabold text-white transition-all duration-150 hover:brightness-110 active:scale-95"
+            style={{ backgroundColor: "#6554D9", border: "1px solid #6554D9", color: "#FFFFFF" }}
           >
             ADD
           </button>

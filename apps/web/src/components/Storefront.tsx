@@ -285,7 +285,7 @@ export function Storefront() {
           <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center">
             <p className="text-base font-extrabold text-red-800">{error}</p>
             <p className="mt-1 text-xs text-red-600">
-              Could not connect to the OMINO production API. Check your internet connection and retry.
+              Check your connection and try again.
             </p>
             <button
               type="button"
@@ -610,7 +610,7 @@ export function Storefront() {
                         className="flex h-16 w-full items-center justify-center rounded-2xl border border-black/[0.04] text-3xl transition-transform duration-200 group-hover:scale-105 sm:h-20 sm:text-4xl"
                         style={{ backgroundColor: cat.tint }}
                       >
-                        {cat.emoji}
+                        {cat.emoji?.trim() || (cat.name.toLowerCase().includes("dairy") ? "🥛" : cat.name.toLowerCase().includes("fruit") ? "🍎" : cat.name.toLowerCase().includes("vegetable") ? "🥬" : cat.name.toLowerCase().includes("medicine") ? "💊" : cat.name.toLowerCase().includes("food") ? "🍽️" : "🛒")}
                       </div>
                       <span className="mt-2 line-clamp-2 text-[11px] font-bold text-[#14181F] sm:text-xs">
                         {cat.name}

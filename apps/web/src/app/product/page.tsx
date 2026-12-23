@@ -34,7 +34,7 @@ export default function ProductDetailPage() {
 
 function ProductDetailContent() {
   const searchParams = useSearchParams();
-  const id = searchParams.get("id") ?? "";
+  const productId = searchParams.get("id");
   const { getQty, setItemQty, isFavorite, toggleFavorite } = useOmino();
 
   const [product, setProduct] = useState<Product | null>(null);
@@ -52,11 +52,15 @@ function ProductDetailContent() {
   const [reviewBusy, setReviewBusy] = useState(false);
 
   useEffect(() => {
-    if (!id) return;
+    if (!productId) {
+      setLoading(false);
+      setProduct(null);
+      return;
+    }
     let active = true;
     setLoading(true);
     api
-      .productReviews(id)
+      .productReviews(productId)
       .then((res) => {
         if (!active) return;
         setReviews(res.reviews);
@@ -64,7 +68,7 @@ function ProductDetailContent() {
       })
       .catch(() => undefined);
     api
-      .product(id)
+      .product(productId)
       .then(async (res) => {
         if (!active) return;
         setProduct(res.product);
@@ -85,7 +89,7 @@ function ProductDetailContent() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [productId]);
 
   const qty = product ? getQty(product.id) : 0;
   const fav = product ? isFavorite(product.id) : false;

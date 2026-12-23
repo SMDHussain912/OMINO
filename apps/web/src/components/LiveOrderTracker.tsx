@@ -1,5 +1,6 @@
 "use client";
 
+import { GoogleDeliveryMap } from "./GoogleDeliveryMap";
 import Link from "next/link";
 import { useState } from "react";
 import { deliveryDirections, validPoint, formatInr, type Order, type OrderStatus } from "@omino/shared";
@@ -184,12 +185,22 @@ export function LiveOrderTracker({
 
         {mapMode === "osm" && osmUrl && riderCoords ? (
           <div className="relative mt-2 overflow-hidden rounded-xl border border-[#E7ECF0] bg-zinc-100">
-            <iframe
-              title={`Live map for order ${order.id}`}
-              src={osmUrl}
-              className="h-52 w-full border-0"
-              loading="lazy"
-            />
+            {process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ? (
+              <GoogleDeliveryMap
+                origin={riderCoords}
+                destination={order.tracking?.customerCoords}
+                destinationAddress={[order.address.line1, order.address.line2, order.address.landmark,
+                  order.address.city, order.address.pincode, "India"].filter(Boolean).join(", ")}
+                live
+              />
+            ) : (
+              <iframe
+                title={`Live map for order ${order.id}`}
+                src={osmUrl}
+                className="h-52 w-full border-0"
+                loading="lazy"
+              />
+            )}
             <div className="flex items-center justify-between bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-[#525C6A]">
               <a
                 className="font-bold text-[#5141C5] hover:underline"

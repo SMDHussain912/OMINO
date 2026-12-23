@@ -152,3 +152,10 @@ For public distribution, configure the three Android URLs with signed releases. 
 Run the API database migrations before deploying the clients. The new table is defined in `apps/api/drizzle/0020_partner_applications.sql`. Rebuild the Expo variants to ship the forms and review controls. Include each web origin in the API's `ALLOWED_ORIGINS`.
 
 Riders and merchants choose a password when applying. The API stores a salted hash and creates no account until approval. Admins review up to 100 pending applications at a time, oldest first, under **Applications** on the web or **Overview** in Expo. Verify contact details independently before approving. Approval creates a partner account. Rejection deletes the pending application and allows reapplication. Communicate the decision directly to the applicant. This flow does not send email or SMS.
+
+### Release settings
+
+- The hosted storefront uses its same-origin API proxy. Set `BACKEND_URL` to the Render API origin on Vercel. Without it, the proxy uses the OMINO production Render hostname. For local integration tests, set it to the local API URL.
+- For optional Google routing, set `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` to a browser key restricted to the intended origins and Maps APIs. Otherwise the tracker uses OpenStreetMap with a Google Maps directions link. Keep server-only credentials separate.
+- The manual Expo build workflow is `.github/workflows/expo-android.yml`. The Capacitor beta workflow remains in `.github/workflows/android-release.yml`. The static Android storefront uses `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_APP_DIRECTORY` for hosted endpoints.
+- Release the API with the migration before enabling applications on the hosted clients. Check `/health`, the customer catalog and the admin application list after release.

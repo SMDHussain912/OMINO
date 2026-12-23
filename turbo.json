@@ -6,14 +6,34 @@
       "persistent": true
     },
     "build": {
-      "dependsOn": ["^build"],
-      "outputs": [".next/**", "dist/**"]
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        ".next/**",
+        "dist/**"
+      ]
     },
     "lint": {
-      "dependsOn": ["^build"]
+      "dependsOn": [
+        "^build"
+      ]
     },
     "typecheck": {
-      "dependsOn": ["^build"]
+      "dependsOn": [
+        "^build"
+      ]
     }
-  }
+  },
+  "globalEnv": [
+    "BACKEND_URL",
+    "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY",
+    "NEXT_PUBLIC_API_URL",
+    "NEXT_PUBLIC_APP_DIRECTORY",
+    "OMINO_RIDER_WEB_URL",
+    "OMINO_MERCHANT_WEB_URL",
+    "OMINO_CUSTOMER_ANDROID_URL",
+    "OMINO_MERCHANT_ANDROID_URL",
+    "OMINO_RIDER_ANDROID_URL"
+  ]
 }

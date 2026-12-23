@@ -292,10 +292,13 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
         await loadAuthedData();
       }
     } catch (err) {
+      const apiError = err as Error & { status?: number };
+      const message =
+        err instanceof Error ? err.message : "Unable to connect to OMINO API";
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to connect to OMINO API",
+        typeof apiError.status === "number"
+          ? `API returned HTTP ${apiError.status}: ${message}`
+          : message,
       );
     } finally {
       setLoading(false);

@@ -28,7 +28,7 @@ export default function TrackOrderPage() {
 
 function TrackOrderContent() {
   const searchParams = useSearchParams();
-  const id = searchParams.get("id") ?? "";
+  const orderId = searchParams.get("id");
   const { user, cancelOrder, reorder } = useOmino();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,7 +39,7 @@ function TrackOrderContent() {
   const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
-    if (!id || !user) {
+    if (!orderId || !user) {
       setLoading(false);
       return;
     }
@@ -51,7 +51,7 @@ function TrackOrderContent() {
       requestInFlight = true;
       const startedAtEventVersion = eventVersion;
       api
-        .order(id)
+        .order(orderId)
         .then((res) => {
           // An SSE update received during this request is newer than its snapshot.
           if (active && startedAtEventVersion === eventVersion) {
@@ -75,13 +75,13 @@ function TrackOrderContent() {
     let es: EventSource | null = null;
     if (token && typeof EventSource !== "undefined") {
       es = new EventSource(
-        `${API_URL}/orders/${id}/stream?token=${encodeURIComponent(token)}`,
+        `${API_URL}/orders/${orderId}/stream?token=${encodeURIComponent(token)}`,
       );
       es.addEventListener("order", (evt) => {
         if (!active) return;
         try {
           const nextOrder = JSON.parse((evt as MessageEvent).data) as Order;
-          if (nextOrder.id !== id) return;
+          if (nextOrder.id !== orderId) return;
           eventVersion += 1;
           setOrder(nextOrder);
           setError(null);
@@ -97,7 +97,7 @@ function TrackOrderContent() {
       es?.close();
       clearInterval(timer);
     };
-  }, [id, user]);
+  }, [orderId, user]);
 
   return (
     <div className="min-h-screen bg-[#F6F8FA] pb-28 md:pb-12">
