@@ -24,7 +24,6 @@ export default function OrdersPage() {
     addresses,
     logout,
     updateProfile,
-    subscribePass,
     saveAddress,
     removeAddress,
     cancelOrder,
@@ -55,7 +54,8 @@ export default function OrdersPage() {
   const [migrationBusy, setMigrationBusy] = useState(false);
   const [migrationDevOtp, setMigrationDevOtp] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const [nameInput, setNameInput] = useState(user?.name ?? "");
+  const [nameDraft, setNameDraft] = useState<{ id: string; value: string } | null>(null);
+  const nameInput = nameDraft && nameDraft.id === user?.id ? nameDraft.value : user?.name ?? "";
   const [addingAddr, setAddingAddr] = useState(false);
   const [addrLine1, setAddrLine1] = useState("");
   const [addrPin, setAddrPin] = useState("560034");
@@ -63,10 +63,6 @@ export default function OrdersPage() {
 
   const [pincodeOpen, setPincodeOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
-
-  useEffect(() => {
-    setNameInput(user?.name ?? "");
-  }, [user?.name]);
 
   useEffect(() => {
     if (!user) return;
@@ -77,30 +73,44 @@ export default function OrdersPage() {
     return () => clearInterval(timer);
   }, [user, refreshOrders]);
 
+  const [resetSent, setResetSent] = useState(false);
+  function switchMode(mode: typeof authMode) {
+    setAuthMode(mode);
+    setOtp("");
+    setDevOtp("");
+    setPassword("");
+    setErr(null);
+    setResetSent(false);
+  }
+
   async function handleAuth(event: React.FormEvent) {
     event.preventDefault();
+    if (authBusy) return;
+    setResetSent(false);
     setErr(null);
     setAuthBusy(true);
     try {
       if (authMode === "register") {
         const result = await register(email.trim().toLowerCase(), password, fullName.trim() || undefined);
         setDevOtp(result.devOtp ?? "");
+        setPassword("");
         setAuthMode("verify");
       } else if (authMode === "verify") {
         await verifyEmailOtp(email.trim().toLowerCase(), otp.trim());
-        setOtp("");
+        switchMode("login");
       } else if (authMode === "forgot") {
         await forgotPassword(email.trim().toLowerCase());
-        setErr("If that account exists, password reset instructions will be sent.");
+        setResetSent(true);
       } else if (authMode === "legacy-phone") {
         const result = await legacyRequestPhoneOtp(legacyPhone.trim());
         setDevOtp(result.devOtp ?? "");
         setAuthMode("legacy-verify");
       } else if (authMode === "legacy-verify") {
         await legacyVerifyPhoneOtp(legacyPhone.trim(), otp.trim());
-        setOtp("");
+        switchMode("login");
       } else {
         await login(email.trim().toLowerCase(), password);
+        setPassword("");
       }
     } catch (cause) {
       setErr(cause instanceof Error ? cause.message : "Authentication failed");
@@ -166,12 +176,19 @@ export default function OrdersPage() {
         </div>
 
         {!user ? (
-          <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+          <div key={authMode} className="omino-auth rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <h2 className="text-base font-extrabold text-[#1F1F1F]">
               {authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : authMode.startsWith("legacy-") ? "Existing customer account migration" : "Login to OMINO"}
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
-              Sign in with your email and password to view orders and manage your account.
+              {{
+                login: "Sign in to view orders and manage your account.",
+                register: "We’ll send a verification code to your email.",
+                verify: "Enter the six-digit code from your email.",
+                forgot: "Enter your account email to request a reset link.",
+                "legacy-phone": "Enter the phone number linked to your orders.",
+                "legacy-verify": "Enter the six-digit code sent to your phone.",
+              }[authMode]}
             </p>
             <form onSubmit={handleAuth} className="mt-4 space-y-3">
               {authMode === "register" && (
@@ -189,22 +206,23 @@ export default function OrdersPage() {
                 <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
               )}
               {(authMode === "verify" || authMode === "legacy-verify") && (
-                <input inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit verification code" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
+                <input autoComplete="one-time-code" aria-label="Six-digit verification code" inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit verification code" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#0C831F] focus:outline-none" />
               )}
-              <button type="submit" disabled={authBusy || (authMode.startsWith("legacy-") && legacyPhone.length !== 10) || ((authMode === "verify" || authMode === "legacy-verify") && otp.length !== 6)} className="w-full rounded-xl bg-[#0C831F] px-5 py-2.5 text-sm font-extrabold text-white disabled:opacity-50">
+              <button type="submit" aria-busy={authBusy} disabled={authBusy || (authMode.startsWith("legacy-") && legacyPhone.length !== 10) || ((authMode === "verify" || authMode === "legacy-verify") && otp.length !== 6)} className="w-full rounded-xl bg-[#0C831F] px-5 py-2.5 text-sm font-extrabold text-white disabled:opacity-50">
                 {authBusy ? "Please wait..." : authMode === "register" ? "Create account" : authMode === "verify" ? "Verify email" : authMode === "forgot" ? "Send reset link" : authMode === "legacy-phone" ? "Send migration OTP" : authMode === "legacy-verify" ? "Verify existing account" : "Login"}
               </button>
             </form>
+            {resetSent && <p role="status" className="omino-auth mt-3 text-sm text-green-700">If that account exists, check your email for a reset link.</p>}
             {devOtp && (authMode === "verify" || authMode === "legacy-verify") && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-800">Development OTP: {devOtp}</p>}
             <div className="mt-4 flex flex-wrap gap-4 text-xs font-bold text-[#0C831F]">
               {authMode === "login" ? (
                 <>
-                  <button type="button" onClick={() => setAuthMode("register")}>Create an account</button>
-                  <button type="button" onClick={() => setAuthMode("forgot")}>Forgot password?</button>
-                  <button type="button" onClick={() => setAuthMode("legacy-phone")}>Migrate an existing phone account</button>
+                  <button type="button" disabled={authBusy} onClick={() => switchMode("register")}>Create an account</button>
+                  <button type="button" disabled={authBusy} onClick={() => switchMode("forgot")}>Forgot password?</button>
+                  <button type="button" disabled={authBusy} onClick={() => switchMode("legacy-phone")}>Migrate an existing phone account</button>
                 </>
               ) : (
-                <button type="button" onClick={() => { setAuthMode("login"); setOtp(""); setDevOtp(""); setErr(null); }}>Back to login</button>
+                <button type="button" disabled={authBusy} onClick={() => switchMode("login")}>Back to login</button>
               )}
             </div>
             {err && <p className="mt-2 text-xs font-semibold text-red-600">{err}</p>}
@@ -252,14 +270,17 @@ export default function OrdersPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (nameInput.trim()) await updateProfile(nameInput.trim());
+                if (nameInput.trim()) {
+                  await updateProfile(nameInput.trim());
+                  setNameDraft(null);
+                }
               }}
               className="flex flex-col gap-2 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center"
             >
               <input
                 type="text"
                 value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
+                onChange={(e) => setNameDraft({ id: user.id, value: e.target.value })}
                 placeholder="Your display name"
                 className="flex-1 rounded-xl border border-zinc-300 px-3.5 py-2 text-sm focus:border-[#0C831F] focus:outline-none"
               />

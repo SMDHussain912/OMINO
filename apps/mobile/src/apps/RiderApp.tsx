@@ -1,8 +1,11 @@
+import { SafeAreaView } from "react-native-safe-area-context";
+import Animated from "react-native-reanimated";
+import { enterPanel, LoadingMark } from "@/components/Motion";
 import { PartnerForm } from "@/components/PartnerForm";
 import { deliveryDirections, type LatLng } from "@omino/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
-import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
 import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 
@@ -318,14 +321,14 @@ export default function RiderApp() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>OMINO <Text style={styles.accent}>RIDER</Text></Text>
         <Text style={styles.sub}>ArcOrganization · Delivery partner</Text>
-        {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#6554D9" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
-          <View style={styles.panel}>
+        {!authReady ? <LoadingMark label="Restoring your session…" /> : !token ? (
+          <Animated.View entering={enterPanel} style={[styles.panel, { width: "100%", maxWidth: 480, alignSelf: "center" }]}>
             <Text style={styles.heading}>Rider sign in</Text>
             <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="Rider email address" placeholderTextColor="#A1A1AA" style={styles.input} />
             <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#A1A1AA" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
             <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Sign in</Text>}</Pressable>
             <PartnerForm role="rider" />
-          </View>
+          </Animated.View>
         ) : (
           <>
             <View style={styles.toolbar}>
@@ -424,7 +427,7 @@ const styles = StyleSheet.create({
   heading: { color: "#14181F", fontSize: 19, fontWeight: "800" },
   input: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 12, padding: 13, color: "#14181F" },
   passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  passwordInput: { flex: 1 },
+  passwordInput: { flex: 1, minWidth: 0, width: undefined },
   visibilityButton: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12 },
   visibilityText: { color: "#6554D9", fontWeight: "900" },
   primary: { backgroundColor: "#6554D9", borderRadius: 12, padding: 14, alignItems: "center", marginTop: 4 },

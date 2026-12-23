@@ -1,7 +1,10 @@
+import { SafeAreaView } from "react-native-safe-area-context";
+import Animated from "react-native-reanimated";
+import { enterPanel, LoadingMark } from "@/components/Motion";
 import { PartnerForm } from "@/components/PartnerForm";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as SecureStore from "expo-secure-store";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL } from "@/lib/api";
 import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 
@@ -134,7 +137,7 @@ export default function MerchantApp() {
   const completed = useMemo(() => orders.filter(o => o.status === "completed"), [orders]);
   const visible = filter === "pending" ? pending : completed;
 
-  if (!authReady) return <SafeAreaView style={styles.center}><ActivityIndicator size="large" color="#6554D9" /><Text style={styles.muted}>Preparing your merchant account…</Text></SafeAreaView>;
+  if (!authReady) return <SafeAreaView style={styles.center}><LoadingMark label="Preparing your merchant account…" /></SafeAreaView>;
 
   if (!token) return (
     <SafeAreaView style={styles.safe}>
@@ -143,7 +146,7 @@ export default function MerchantApp() {
         <Text style={styles.eyebrow}>OMINO PARTNER</Text>
         <Text style={styles.loginTitle}>Merchant sign in</Text>
         <Text style={styles.muted}>Manage your store orders and get every order ready on time.</Text>
-        <View style={styles.panel}>
+        <Animated.View entering={enterPanel} style={[styles.panel, { width: "100%", maxWidth: 480, alignSelf: "center" }]}>
           <Text style={styles.label}>EMAIL ADDRESS</Text>
           <TextInput value={email} onChangeText={setEmail} placeholder="store@example.com" placeholderTextColor="#A1A1AA" autoCapitalize="none" keyboardType="email-address" autoComplete="email" style={styles.input} />
           <Text style={styles.label}>PASSWORD</Text>
@@ -155,7 +158,7 @@ export default function MerchantApp() {
             {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Sign in to store</Text>}
           </Pressable>
             <PartnerForm role="merchant" />
-        </View>
+        </Animated.View>
         {!!error && <Text style={styles.error}>{error}</Text>}
         <Text style={styles.footer}>Secure merchant access · ArcOrganization</Text>
       </ScrollView>

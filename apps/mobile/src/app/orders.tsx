@@ -1,6 +1,8 @@
+import { enterPanel, popIn } from "@/components/Motion";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Linking,
   Pressable,
@@ -176,8 +178,20 @@ export default function OrdersScreen() {
   }
 
   const [authBusy, setAuthBusy] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const blocked = authBusy || (authMode === "verify" && otp.length !== 6);
+  function switchMode(mode: typeof authMode) {
+    setPassword("");
+    setShowPassword(false);
+    setOtp("");
+    setErr(null);
+    setResetSent(false);
+    setAuthMode(mode);
+  }
+
   async function handleAuth() {
-    if (authBusy) return;
+    if (blocked) return;
+    setResetSent(false);
     setAuthBusy(true);
     setErr(null);
     try {
@@ -188,10 +202,10 @@ export default function OrdersScreen() {
         setAuthMode("verify");
       } else if (authMode === "forgot") {
         await forgotPassword(email.trim());
-        setErr("If that account exists, password reset instructions will be sent.");
+        setResetSent(true);
       } else if (authMode === "verify") {
         await verifyEmailOtp(email.trim(), otp.trim());
-        setOtp("");
+        switchMode("login");
       } else {
         await login(email.trim(), password);
         setPassword("");
@@ -205,10 +219,10 @@ export default function OrdersScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["top", "left", "right"]} style={styles.safeArea}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={styles.headerRow}>
-          <View>
+          <View style={{ flexShrink: 1 }}>
             <Text style={styles.title}>Orders & Account</Text>
             {user && (
               <Text style={styles.subtitle}>Signed in as {user.email ?? user.phone}</Text>
@@ -249,7 +263,10 @@ export default function OrdersScreen() {
           </View>
         )}
         {!user ? (
-          <View style={styles.card}>
+          <Animated.View key={authMode} entering={enterPanel} style={styles.card}>
+            <Animated.Text entering={popIn} style={styles.stage}>
+              {{ login: "WELCOME BACK", register: "STEP 1 OF 2", verify: "STEP 2 OF 2", forgot: "ACCOUNT RECOVERY" }[authMode]}
+            </Animated.Text>
             <Text style={styles.cardTitle}>{authMode === "register" ? "Create your OMINO account" : authMode === "verify" ? "Verify your email" : authMode === "forgot" ? "Reset your password" : "Login to OMINO"}</Text>
             {authMode === "register" && (
               <View style={{ gap: 6 }}>
@@ -259,7 +276,7 @@ export default function OrdersScreen() {
             )}
             <View style={{ gap: 6 }}>
               <Text style={styles.fieldLabel}>Email address</Text>
-              <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Enter your email address" style={styles.input} />
+              <TextInput editable={!authBusy && authMode !== "verify"} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="Enter your email address" style={styles.input} />
             </View>
             {authMode !== "verify" && authMode !== "forgot" ? (
               <View style={{ gap: 6 }}>
@@ -269,24 +286,26 @@ export default function OrdersScreen() {
             ) : authMode === "verify" ? (
               <View style={{ gap: 6 }}>
                 <Text style={styles.fieldLabel}>Email verification code</Text>
-                <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="Enter 6-digit code" style={styles.input} />
+                <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" accessibilityLabel="Six-digit email code" placeholder="000000" style={[styles.input, styles.code]} />
               </View>
             ) : null}
-            <Pressable onPress={handleAuth} disabled={authBusy} style={styles.btn}>
+            <Pressable onPress={handleAuth} disabled={blocked} style={[styles.btn, styles.authAction, blocked && { opacity: 0.65 }]}>
+              {authBusy && <ActivityIndicator color="#fff" />}
               <Text style={styles.btnText}>{authBusy ? "Please wait…" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
             </Pressable>
-            <View style={{ flexDirection: "row", gap: 16 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
               {authMode === "login" ? (
                 <>
-                  <Pressable onPress={() => setAuthMode("register")}><Text style={styles.linkText}>Create an account</Text></Pressable>
-                  <Pressable onPress={() => setAuthMode("forgot")}><Text style={styles.linkText}>Forgot password?</Text></Pressable>
+                  <Pressable disabled={authBusy} onPress={() => switchMode("register")}><Text style={styles.linkText}>Create an account</Text></Pressable>
+                  <Pressable disabled={authBusy} onPress={() => switchMode("forgot")}><Text style={styles.linkText}>Forgot password?</Text></Pressable>
                 </>
               ) : (
-                <Pressable onPress={() => setAuthMode("login")}><Text style={styles.linkText}>Back to login</Text></Pressable>
+                <Pressable disabled={authBusy} onPress={() => switchMode("login")}><Text style={styles.linkText}>Back to login</Text></Pressable>
               )}
             </View>
-            {err && <Text style={styles.err}>{err}</Text>}
-          </View>
+            {resetSent && <Animated.Text entering={enterPanel} accessibilityLiveRegion="polite" style={{ color: "#167445" }}>If that account exists, check your email for a reset link.</Animated.Text>}
+            {err && <Animated.Text entering={enterPanel} accessibilityRole="alert" style={styles.err}>{err}</Animated.Text>}
+          </Animated.View>
         ) : orders.length === 0 ? (
           <View style={styles.emptyCard}>
             {!!ordersRefreshError && <Text style={styles.err}>{ordersRefreshError}</Text>}
@@ -511,7 +530,7 @@ export default function OrdersScreen() {
 const styles = StyleSheet.create({
   fieldLabel: { color: "#6554D9", fontSize: 11, fontWeight: "800", letterSpacing: 0.4, textTransform: "uppercase" },
   safeArea: { flex: 1, backgroundColor: "#F7F6FC" },
-  content: { flexGrow: 1, padding: 16, paddingBottom: 150, gap: 14 },
+  content: { flexGrow: 1, padding: 16, paddingBottom: 24, gap: 14 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 },
   title: { fontSize: 22, fontWeight: "800", color: "#14181F" },
   subtitle: { fontSize: 12, color: "#706D83", marginTop: 2 },
@@ -524,9 +543,12 @@ const styles = StyleSheet.create({
   profileRow: { flexDirection: "row", alignItems: "center", gap: 8, width: "100%" },
   profileNameInput: { flex: 1, minWidth: 0, width: undefined },
   profileSaveButton: { width: 88, flexShrink: 0 },
-  input: { flex: 1, borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, width: "100%", paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: "#14181F", backgroundColor: "#FFFFFF" },
+  stage: { alignSelf: "flex-start", backgroundColor: "#EFEDFF", color: "#5543C3", fontSize: 11, fontWeight: "800", letterSpacing: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 },
+  authAction: { flexDirection: "row", gap: 8 },
+  code: { letterSpacing: 7, fontSize: 22, textAlign: "center", fontWeight: "700" },
+  input: { minHeight: 48, borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, width: "100%", paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: "#14181F", backgroundColor: "#FFFFFF" },
   passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  passwordInput: { flex: 1, color: "#14181F", fontFamily: "sans-serif" },
+  passwordInput: { flex: 1, minWidth: 0, width: undefined, color: "#14181F", fontFamily: "sans-serif" },
   visibilityButton: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, minHeight: 46, justifyContent: "center", backgroundColor: "#FFFFFF" },
   visibilityText: { color: "#6554D9", fontWeight: "800", fontSize: 12 },
   btn: { width: "100%", minHeight: 46, backgroundColor: "#6554D9", borderRadius: 12, paddingHorizontal: 16, alignItems: "center", justifyContent: "center" },

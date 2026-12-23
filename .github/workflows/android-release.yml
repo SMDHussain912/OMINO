@@ -25,10 +25,6 @@ jobs:
             variant: client
             app_id: com.omino.client
             app_name: OMINO Client
-          - app: admin
-            variant: admin
-            app_id: com.omino.admin
-            app_name: OMINO Admin
           - app: rider
             variant: rider
             app_id: com.omino.rider
@@ -251,7 +247,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for app in client admin rider merchant; do
+          for app in client rider merchant; do
             compgen -G "release-assets/OMINO-$app-*.apk" >/dev/null || { echo "::error::Missing $app APK."; exit 1; }
             compgen -G "release-assets/OMINO-$app-*.aab" >/dev/null || { echo "::error::Missing $app AAB."; exit 1; }
             test -s "release-assets/OMINO-$app-SHA256SUMS.txt"
@@ -260,6 +256,7 @@ jobs:
 
       - name: Create or update GitHub prerelease
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -270,11 +267,10 @@ jobs:
           cat > "$NOTES_FILE" <<EOF
           # OMINO Android Beta $VERSION
 
-          Built from commit ${GITHUB_SHA} in `SMDHussain912/OMINO`.
+          Built from commit ${GITHUB_SHA} in ${GITHUB_REPOSITORY}.
 
           Included apps:
           - OMINO Client
-          - OMINO Admin
           - OMINO Rider
           - OMINO Merchant
 
@@ -282,9 +278,9 @@ jobs:
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+            gh release upload "$TAG" release-assets/OMINO-{client,rider,merchant}-* --clobber
           else
-            gh release create "$TAG" release-assets/* \
+            gh release create "$TAG" release-assets/OMINO-{client,rider,merchant}-* \
               --repo "$GITHUB_REPOSITORY" \
               --title "OMINO Android Beta $VERSION" \
               --notes-file "$NOTES_FILE" \

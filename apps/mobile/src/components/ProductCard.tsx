@@ -1,3 +1,5 @@
+import Animated from "react-native-reanimated";
+import { popIn } from "@/components/Motion";
 import { useEffect, useState } from "react";
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { discountPercent, formatInr, type Product } from "@omino/shared";
@@ -119,7 +121,7 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
             <Pressable onPress={() => void changeQty(product.id, qty - 1)} style={styles.stepBtn}>
               <Text style={styles.stepText}>−</Text>
             </Pressable>
-            <Text style={styles.qtyText}>{qty}</Text>
+            <Animated.Text key={qty} entering={popIn} style={styles.qtyText}>{qty}</Animated.Text>
             <Pressable onPress={() => void changeQty(product.id, qty + 1)} style={styles.stepBtn}>
               <Text style={styles.stepText}>+</Text>
             </Pressable>

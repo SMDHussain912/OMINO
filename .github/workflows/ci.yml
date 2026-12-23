@@ -66,6 +66,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Test Android update selection
+        run: node --experimental-strip-types --test tests/android-updates.test.mjs
+
       - name: Typecheck shared package
         run: pnpm --filter @omino/shared typecheck
 

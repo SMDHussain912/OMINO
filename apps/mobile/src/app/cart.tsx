@@ -236,8 +236,8 @@ export default function CartScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.content}>
+    <SafeAreaView edges={["top", "left", "right"]} style={styles.safeArea}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={styles.headerRow}>
           <Text style={styles.title}>Checkout</Text>
           {items.length > 0 && (
@@ -623,7 +623,7 @@ export default function CartScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#F5F7FD" },
-  content: { padding: 14, paddingBottom: 150, gap: 12 },
+  content: { padding: 14, paddingBottom: 24, gap: 12 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   title: { fontSize: 20, fontWeight: "800", color: "#1F1F1F" },
   clearText: { fontSize: 13, fontWeight: "700", color: "#DC2626" },

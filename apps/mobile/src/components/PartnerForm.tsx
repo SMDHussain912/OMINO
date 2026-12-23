@@ -1,3 +1,5 @@
+import Animated from "react-native-reanimated";
+import { enterPanel } from "./Motion";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { applyForPartnership, partnerFields, type PartnerRole } from "@omino/shared";
@@ -27,12 +29,12 @@ export function PartnerForm({ role }: { role: PartnerRole }) {
 
   return (
     <View style={styles.card}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} disabled={busy}
+      {!submitted && <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} disabled={busy}
         onPress={() => { setOpen(!open); setError(""); setFields({}); }}>
         <Text style={styles.title}>{open ? "Close application" : role === "merchant" ? "Register your store" : "Apply to deliver"}</Text>
-      </Pressable>
+      </Pressable>}
       {submitted ? <Text accessibilityLiveRegion="polite">Application received. Sign in after an OMINO admin approves your application.</Text> : open && (
-        <>
+        <Animated.View entering={enterPanel} style={{ gap: 12 }}>
           <Text>We’ll review your application before you can sign in.</Text>
           {partnerFields(role).map(([field, label]) => (
             <View key={field}>
@@ -48,7 +50,7 @@ export function PartnerForm({ role }: { role: PartnerRole }) {
           <Pressable accessibilityRole="button" disabled={busy} style={styles.submit} onPress={submit}>
             <Text style={styles.action}>{busy ? "Sending…" : "Submit for approval"}</Text>
           </Pressable>
-        </>
+        </Animated.View>
       )}
     </View>
   );

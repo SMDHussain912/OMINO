@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_apks:
-        description: "Build the four APKs after validation succeeds"
+        description: "Build Android APKs and publish the three public apps"
         required: true
         type: boolean
         default: false
@@ -18,10 +18,24 @@ concurrency:
 
 jobs:
   validate:
+    outputs:
+      include_admin: ${{ steps.admin.outputs.enabled }}
     name: Validate all four mobile apps
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Check private Admin build configuration
+        id: admin
+        env:
+          PASSWORD: ${{ secrets.ADMIN_APK_PASSWORD }}
+        run: |
+          if [ -n "$PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Admin APK skipped. Set ADMIN_APK_PASSWORD for encrypted Admin artifacts."
+          fi
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -37,7 +51,10 @@ jobs:
           cache: pnpm
 
       - name: Install workspace dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Test Android update selection
+        run: node --experimental-strip-types --test tests/android-updates.test.mjs
 
       - name: Typecheck native app
         run: pnpm --filter @omino/mobile typecheck
@@ -81,37 +98,15 @@ jobs:
           done
 
   build:
-    if: ${{ github.event_name == 'push' || inputs.build_apks }}
-    name: Build ${{ matrix.label }} APK
+    if: inputs.build_apks && github.ref == 'refs/heads/main'
+    name: Build ${{ matrix.variant }} APK
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - variant: client
-            label: Customer
-            profile: client-preview
-            apk: omino-customer.apk
-            artifact: omino-customer-apk
-          - variant: admin
-            label: Admin
-            profile: admin-preview
-            apk: omino-admin.apk
-            artifact: omino-admin-apk
-          - variant: rider
-            label: Rider
-            profile: rider-preview
-            apk: omino-rider.apk
-            artifact: omino-rider-apk
-          - variant: merchant
-            label: Merchant
-            profile: merchant-preview
-            apk: omino-merchant.apk
-            artifact: omino-merchant-apk
-    env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        variant: ${{ fromJSON(needs.validate.outputs.include_admin == 'true' && '["client","rider","merchant","admin"]' || '["client","rider","merchant"]') }}
 
     steps:
       - name: Checkout
@@ -129,42 +124,120 @@ jobs:
           cache: pnpm
 
       - name: Install workspace dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Install EAS CLI
+        run: npm install --global eas-cli@28.5.0
 
       - name: Authenticate with Expo
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::error::Add EXPO_TOKEN in repository Actions secrets."
             exit 1
           fi
-          npm install --global eas-cli
           eas whoami
 
-      - name: Build ${{ matrix.label }} APK on EAS
-        working-directory: apps/mobile
-        run: eas build --platform android --profile "${{ matrix.profile }}" --non-interactive --wait
-
-      - name: Download this variant's completed APK
+      - name: Build and download this exact EAS build
         working-directory: apps/mobile
         env:
-          BUILD_PROFILE: ${{ matrix.profile }}
-          APK_NAME: ${{ matrix.apk }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BUILD_PROFILE: ${{ matrix.variant }}-preview
+          APK_NAME: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}.apk
         run: |
           set -euo pipefail
-          eas build:list --platform android --build-profile "$BUILD_PROFILE" --limit 1 --json > "$RUNNER_TEMP/eas-builds.json"
-          BUILD_ID="$(node -e 'const fs=require("node:fs"); const builds=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (!Array.isArray(builds) || !builds[0]?.id) process.exit(1); process.stdout.write(builds[0].id);' "$RUNNER_TEMP/eas-builds.json")"
-          echo "Downloading EAS build $BUILD_ID"
-          eas build:download --build-id "$BUILD_ID" --json > "$RUNNER_TEMP/eas-download.json"
-          DOWNLOADED_PATH="$(node -e 'const fs=require("node:fs"); const result=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (!result.path) process.exit(1); process.stdout.write(result.path);' "$RUNNER_TEMP/eas-download.json")"
-          test -s "$DOWNLOADED_PATH"
-          cp "$DOWNLOADED_PATH" "$GITHUB_WORKSPACE/$APK_NAME"
-          test -s "$GITHUB_WORKSPACE/$APK_NAME"
-          file "$GITHUB_WORKSPACE/$APK_NAME"
+          eas build --platform android --profile "$BUILD_PROFILE" --non-interactive --wait --json > "$RUNNER_TEMP/build.json"
+          BUILD_ID="$(node -e '
+            const result = require(process.argv[1]);
+            const build = Array.isArray(result) ? result[0] : result;
+            if (!build?.id || build.status !== "FINISHED") throw Error("Incomplete EAS build");
+            process.stdout.write(build.id);
+          ' "$RUNNER_TEMP/build.json")"
+          eas build:download --non-interactive --build-id "$BUILD_ID" --json > "$RUNNER_TEMP/download.json"
+          APK_PATH="$(node -e 'process.stdout.write(require(process.argv[1]).path)' "$RUNNER_TEMP/download.json")"
+          test -s "$APK_PATH"
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/$APK_NAME"
 
-      - name: Upload ${{ matrix.label }} APK as workflow artifact
+      - name: Check APK signature and package identity
+        env:
+          APK_NAME: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}.apk
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify "$APK_NAME"
+          "$tools/aapt" dump badging "$APK_NAME" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.omino.$VARIANT'" "$RUNNER_TEMP/badging.txt"
+
+      - name: Encrypt the Admin artifact before upload
+        if: matrix.variant == 'admin'
+        env:
+          ADMIN_APK_PASSWORD: ${{ secrets.ADMIN_APK_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ADMIN_APK_PASSWORD" ]; then
+            echo "::error::Set ADMIN_APK_PASSWORD before building the private Admin app."
+            exit 1
+          fi
+          printf '%s' "$ADMIN_APK_PASSWORD" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output omino-admin.apk.gpg omino-admin.apk
+
+      - name: Upload public APK for the release job
+        if: matrix.variant != 'admin'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.apk }}
+          name: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}-apk
+          path: omino-${{ matrix.variant == 'client' && 'customer' || matrix.variant }}.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload encrypted Admin artifact
+        if: matrix.variant == 'admin'
+        uses: actions/upload-artifact@v4
+        with:
+          name: omino-admin-encrypted
+          path: omino-admin.apk.gpg
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish public Android apps
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: omino-*-apk
+          merge-multiple: true
+          path: public-apks
+      - name: Publish verified APKs and update metadata
+        working-directory: public-apks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="omino-android-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          jq -n --arg tag "$tag" '{tag:$tag,builds:{}}' > omino-updates.json
+          files=()
+          for role in customer rider merchant; do
+            apk="omino-$role.apk"
+            test -s "$apk"
+            "$tools/apksigner" verify "$apk"
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+            package="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt")"
+            code="$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt")"
+            [[ "$package" == "com.omino.${role/customer/client}" && "$code" =~ ^[1-9][0-9]*$ ]]
+            jq --arg id "$package" --argjson code "$code" '.builds[$id]=$code' omino-updates.json > next.json
+            mv next.json omino-updates.json
+            files+=("$apk")
+          done
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "OMINO Android · $GITHUB_RUN_NUMBER" \
+            --notes "Choose the APK for your role and open it on Android to install the update." \
+            "${files[@]}" omino-updates.json SHA256SUMS
+          gh release edit "$tag" --draft=false --latest

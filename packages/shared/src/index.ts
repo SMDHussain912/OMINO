@@ -4,3 +4,4 @@ export * from "./types";
 export * from "./client";
 export * from "./directions";
 export * from "./partners";
+export * from "./android";
