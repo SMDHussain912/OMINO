@@ -1,2 +1,3 @@
 // Production API used by the Admin web and Android Capacitor app.
-export const API_URL = "https://omino-api-prod.onrender.com";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, "") ||
+  "https://omino-api-prod.onrender.com";
