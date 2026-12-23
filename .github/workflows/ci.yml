@@ -20,39 +20,27 @@ concurrency:
 jobs:
   typecheck:
     name: Typecheck workspace and API tests
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_DB: omino
-          POSTGRES_USER: omino
-          POSTGRES_PASSWORD: omino
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U omino -d omino"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    runs-on: ubuntu-24.04
     env:
-      DATABASE_URL: postgres://omino:omino@127.0.0.1:5432/omino
+      DATABASE_URL: postgres://omino@127.0.0.1:54329/omino
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install PostgreSQL 16 client
+      - name: Start an isolated PostgreSQL 16 cluster
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes ca-certificates curl gnupg
-          sudo install -d /usr/share/postgresql-common/pgdg
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor --yes -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
-          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo \"$VERSION_CODENAME\")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-          /usr/lib/postgresql/16/bin/pg_dump --version
-          /usr/lib/postgresql/16/bin/pg_restore --version
+          set -euo pipefail
+          pg_bin=/usr/lib/postgresql/16/bin
+          if [ ! -x "$pg_bin/initdb" ]; then
+            sudo apt-get update
+            sudo apt-get install --yes postgresql-16 postgresql-client-16
+          fi
+          export PATH="$pg_bin:$PATH"
+          echo "$pg_bin" >> "$GITHUB_PATH"
+          initdb -D "$RUNNER_TEMP/pg" -U omino --auth=trust --no-instructions
+          pg_ctl -D "$RUNNER_TEMP/pg" -o "-h 127.0.0.1 -p 54329 -k $RUNNER_TEMP" -l "$RUNNER_TEMP/postgres.log" -w start
+          createdb -h 127.0.0.1 -p 54329 -U omino omino
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'SELECT version()'
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -76,7 +64,7 @@ jobs:
           node scripts/backup-restore-drill.mjs
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Typecheck shared package
         run: pnpm --filter @omino/shared typecheck
