@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
+  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -10,7 +11,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { formatInr, type OrderStatus } from "@omino/shared";
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { deliveryDirections, validPoint, formatInr, type OrderStatus } from "@omino/shared";
 import { useOmino } from "@/context/OminoContext";
 import { api } from "@/lib/api";
 
@@ -20,6 +22,25 @@ const STEPS: { id: OrderStatus; label: string }[] = [
   { id: "out_for_delivery", label: "On the way" },
   { id: "delivered", label: "Delivered" },
 ];
+
+function DeliveryProgress({ progress, status }: { progress: number; status: OrderStatus }) {
+  const value = useSharedValue(progress);
+  useEffect(() => {
+    value.set(withTiming(progress, { duration: 650, reduceMotion: ReduceMotion.System }));
+  }, [progress, value]);
+  const fill = useAnimatedStyle(() => ({ width: `${value.get()}%` as const }));
+  const pin = useAnimatedStyle(() => ({
+    left: `${Math.min(92, Math.max(4, value.get()))}%` as const,
+  }));
+  return (
+    <View style={styles.routeTrack}>
+      <Animated.View style={[styles.routeFill, fill]} />
+      <Animated.View style={[styles.riderPin, pin]}>
+        <Text style={{ fontSize: 16 }}>{status === "out_for_delivery" ? "🛵" : "📦"}</Text>
+      </Animated.View>
+    </View>
+  );
+}
 
 export default function OrdersScreen() {
   const {
@@ -154,12 +175,16 @@ export default function OrdersScreen() {
     }
   }
 
+  const [authBusy, setAuthBusy] = useState(false);
   async function handleAuth() {
+    if (authBusy) return;
+    setAuthBusy(true);
     setErr(null);
     try {
       if (authMode === "register") {
         const result = await register(email.trim(), password, fullName.trim() || undefined);
         setOtp(result.devOtp ?? "");
+        setPassword("");
         setAuthMode("verify");
       } else if (authMode === "forgot") {
         await forgotPassword(email.trim());
@@ -169,15 +194,19 @@ export default function OrdersScreen() {
         setOtp("");
       } else {
         await login(email.trim(), password);
+        setPassword("");
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Authentication failed");
+    } finally {
+      setAuthBusy(false);
+      setShowPassword(false);
     }
   }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={styles.headerRow}>
           <View>
             <Text style={styles.title}>Orders & Account</Text>
@@ -243,8 +272,8 @@ export default function OrdersScreen() {
                 <TextInput value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, ""))} maxLength={6} keyboardType="number-pad" placeholder="Enter 6-digit code" style={styles.input} />
               </View>
             ) : null}
-            <Pressable onPress={handleAuth} style={styles.btn}>
-              <Text style={styles.btnText}>{authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
+            <Pressable onPress={handleAuth} disabled={authBusy} style={styles.btn}>
+              <Text style={styles.btnText}>{authBusy ? "Please wait…" : authMode === "verify" ? "Verify email" : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : "Login"}</Text>
             </Pressable>
             <View style={{ flexDirection: "row", gap: 16 }}>
               {authMode === "login" ? (
@@ -339,17 +368,16 @@ export default function OrdersScreen() {
                 <View style={styles.mapBox}>
                   <View style={styles.mapLabels}>
                     <Text style={styles.mapPoint}>🏪 Store</Text>
-                    {order.tracking?.riderLocationLive && order.tracking.riderCoords && (
+                    {order.status === "out_for_delivery" && order.tracking?.riderLocationLive && validPoint(order.tracking.riderCoords) && (
                       <Pressable
                         onPress={() => {
                           const c = order.tracking?.riderCoords;
-                          if (!c) return;
-                          Linking.openURL(
-                            `https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lng}#map=16/${c.lat}/${c.lng}`,
-                          ).catch(() => undefined);
+                          if (!validPoint(c)) return;
+                          const url = deliveryDirections(order.address, order.tracking?.customerCoords, c);
+                          Linking.openURL(url).catch(() => Alert.alert("Could not open Google Maps", "Check your maps app and try again."));
                         }}
                       >
-                        <Text style={styles.openMapLink}>🗺️ Open Map →</Text>
+                        <Text style={styles.openMapLink}>🗺️ View route →</Text>
                       </Pressable>
                     )}
                     <Text style={styles.mapPoint}>
@@ -359,27 +387,13 @@ export default function OrdersScreen() {
                   <Text style={styles.locationStatus}>
                     {order.status === "out_for_delivery"
                       ? order.tracking?.riderLocationLive
-                        ? "● Live rider GPS · refreshes automatically"
+                        ? "● Latest rider position · refreshes automatically"
                         : "Waiting for the rider's first GPS update…"
                       : order.status === "delivered"
                         ? "Delivery completed"
-                        : "Live rider tracking starts when the order is out for delivery."}
+                        : order.status === "cancelled" ? "Tracking ended" : "Tracking starts after pickup."}
                   </Text>
-                  <View style={styles.routeTrack}>
-                    <View
-                      style={[styles.routeFill, { width: `${progress}%` }]}
-                    />
-                    <View
-                      style={[
-                        styles.riderPin,
-                        { left: `${Math.min(92, Math.max(4, progress))}%` },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 16 }}>
-                        {order.status === "delivered" ? "📦" : "🛵"}
-                      </Text>
-                    </View>
-                  </View>
+                  <DeliveryProgress progress={progress} status={order.status} />
                 </View>
 
                 {rider && (

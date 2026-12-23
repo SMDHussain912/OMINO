@@ -16,6 +16,8 @@ export function toProduct(row: {
   imageDriveFileId?: string | null;
   pricePaise: number;
   mrpPaise: number;
+  isDeal: boolean;
+  isBestseller: boolean;
   categoryId: string;
   categoryName: string;
   merchantId: string;
@@ -33,6 +35,8 @@ export function toProduct(row: {
     imageUrl: row.imageDriveFileId || row.imageDataUrl ? `/products/${row.id}/image` : `/art/${row.slug}.svg`,
     pricePaise: row.pricePaise,
     mrpPaise: row.mrpPaise,
+    isDeal: row.isDeal,
+    isBestseller: row.isBestseller,
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     merchantId: row.merchantId,
@@ -53,14 +57,19 @@ const productSelect = {
   imageDriveFileId: products.imageDriveFileId,
   pricePaise: products.pricePaise,
   mrpPaise: products.mrpPaise,
+  isDeal: products.isDeal,
+  isBestseller: products.isBestseller,
   categoryId: products.categoryId,
   categoryName: categories.name,
   merchantId: products.merchantId,
   merchantName: merchants.name,
 };
 
-export async function listProducts(where?: ReturnType<typeof eq> | ReturnType<typeof and>) {
-  const rows = await db
+export async function listProducts(
+  where?: ReturnType<typeof eq> | ReturnType<typeof and>,
+  executor: Pick<typeof db, "select"> = db,
+) {
+  const rows = await executor
     .select(productSelect)
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
@@ -153,14 +162,27 @@ export async function comboCrates(): Promise<ComboCrate[]> {
 }
 
 export async function searchProducts(query: string) {
-  const like = `%${query}%`;
-  return listProducts(
-    or(
+  const terms = [...new Set(query.trim().toLowerCase().split(/\s+/).filter(Boolean))];
+  if (!terms.length) return [];
+  const matches = await listProducts(and(...terms.map((term) => {
+    const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+    return or(
       ilike(products.name, like),
       ilike(products.brand, like),
+      ilike(products.unit, like),
       ilike(categories.name, like),
-    ),
-  );
+      ilike(merchants.name, like),
+    );
+  })));
+  const phrase = terms.join(" ");
+  function rank(product: Product) {
+    const name = product.name.toLowerCase();
+    if (name === phrase) return 0;
+    if (name.startsWith(phrase)) return 1;
+    if (terms.every(term => name.includes(term))) return 2;
+    return 3;
+  }
+  return matches.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 export async function productsForCategory(categoryId: string) {

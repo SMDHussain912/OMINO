@@ -84,7 +84,13 @@ export const adminProductInputSchema = z.object({
   isDeal: z.boolean().optional().default(false),
 });
 
-export const adminProductPatchSchema = z.object({
+export const adminProductPatchSchema = adminProductInputSchema.pick({
+  name: true,
+  brand: true,
+  unit: true,
+  description: true,
+  categoryId: true,
+}).partial().extend({
   pricePaise: z.number().int().min(100).optional(),
   mrpPaise: z.number().int().min(100).optional(),
   isBestseller: z.boolean().optional(),
@@ -229,3 +235,13 @@ export type CartItemInput = z.infer<typeof cartItemInputSchema>;
 export type PlaceOrderInput = z.infer<typeof placeOrderSchema>;
 export type WalletTopupInput = z.infer<typeof walletTopupSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+const partnerPhone = z.string().trim().regex(/^[6-9]\d{9}$/, "Enter a 10-digit Indian mobile number");
+export const partnerApplicationSchema = z.discriminatedUnion("role", [
+  adminRiderCreateSchema.extend({ role: z.literal("rider"), phone: partnerPhone }).strict(),
+  adminMerchantInputSchema.extend({
+    role: z.literal("merchant"),
+    phone: partnerPhone,
+    address: z.string().trim().min(6).max(240),
+  }).strict(),
+]);

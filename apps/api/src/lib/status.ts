@@ -1,4 +1,4 @@
-import type { LatLng, OrderStatus, OrderTracking } from "@omino/shared";
+import { validPoint, type OrderStatus, type OrderTracking } from "@omino/shared";
 
 export function statusFromAge(
   _createdAt: Date,
@@ -54,12 +54,10 @@ export function trackingFromOrder(
   // remain unavailable until verified coordinates are supplied by the apps.
   const customerCoords = null;
   const storeCoords = null;
-  const riderCoords =
-    overrideCoords?.lat != null && overrideCoords?.lng != null &&
-    Number.isFinite(overrideCoords.lat) && Number.isFinite(overrideCoords.lng)
-      ? { lat: overrideCoords.lat, lng: overrideCoords.lng }
-      : null;
-
+  const point = overrideCoords?.lat != null && overrideCoords.lng != null
+    ? { lat: overrideCoords.lat, lng: overrideCoords.lng }
+    : null;
+  const riderCoords = status === "out_for_delivery" && validPoint(point) ? point : null;
 
   let progressPercent = 18;
   let headline = "Order received at OMINO store";

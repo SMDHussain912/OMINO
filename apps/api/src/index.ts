@@ -1,3 +1,5 @@
+import { hashPartnerPassword } from "./lib/crypto";
+import { z } from "zod";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
@@ -23,6 +25,7 @@ import {
   adminProductPatchSchema,
   adminRiderInputSchema,
   adminRiderCreateSchema,
+  partnerApplicationSchema,
   riderLoginSchema,
   merchantLoginSchema,
   adminServiceAreaInputSchema,
@@ -54,6 +57,7 @@ import { db } from "./db/client";
 import {
   addresses,
   adminAccounts,
+  partnerApplications,
   adminSessions,
   banners,
   cartItems,
@@ -226,6 +230,11 @@ function safeKeyMatch(provided: string | undefined, expected: string | undefined
   return timingSafeEqual(a, b);
 }
 
+const resourceId = z.string().uuid();
+const cartEndpoints = new Set([
+  "/cart", "/orders", "/auth/login", "/auth/email/otp/verify", "/auth/otp/verify",
+]);
+
 app.use("*", async (c, next) => {
   const header = c.req.header("authorization");
   const token = header?.startsWith("Bearer ")
@@ -258,9 +267,12 @@ app.use("*", async (c, next) => {
     }
   }
 
-  const incomingCartId = c.req.header("x-cart-id");
-  const cartId = await ensureCart(incomingCartId, user?.id);
   c.set("user", user);
+  // Polling, health probes and image requests must not create guest carts.
+  if (!cartEndpoints.has(c.req.path)) return next();
+  const headerId = resourceId.safeParse(c.req.header("x-cart-id"));
+  const incomingCartId = headerId.success ? headerId.data : undefined;
+  const cartId = await ensureCart(incomingCartId, user?.id);
   c.set("cartId", cartId);
   c.header("X-Cart-Id", cartId);
   await next();
@@ -425,6 +437,9 @@ async function serializeOrder(
 }
 
 app.onError((error, c) => {
+  if (error instanceof SyntaxError && c.req.raw.bodyUsed && /JSON/i.test(error.message)) {
+    return c.json({ error: "Invalid JSON request body" }, 400);
+  }
   if (error.name === "ZodError" && "issues" in error && Array.isArray(error.issues)) {
     const details = error.issues
       .map((issue) => {
@@ -1272,13 +1287,13 @@ app.get("/categories", async (c) => {
 });
 
 app.get("/categories/:id/products", async (c) => {
-  const payload = await productsForCategory(c.req.param("id"));
+  const payload = await productsForCategory(resourceId.parse(c.req.param("id")));
   if (!payload) return c.json({ error: "Category not found" }, 404);
   return c.json(payload);
 });
 
 app.get("/products/:id", async (c) => {
-  const product = await getProduct(c.req.param("id"));
+  const product = await getProduct(resourceId.parse(c.req.param("id")));
   if (!product) return c.json({ error: "Product not found" }, 404);
   return c.json({ product });
 });
@@ -1290,7 +1305,7 @@ app.get("/products/:id/image", async (c) => {
       imageDriveFileId: products.imageDriveFileId,
     })
     .from(products)
-    .where(eq(products.id, c.req.param("id")))
+    .where(eq(products.id, resourceId.parse(c.req.param("id"))))
     .limit(1);
   if (!row?.imageDriveFileId && !row?.imageDataUrl) return c.json({ error: "Image not found" }, 404);
 
@@ -1319,6 +1334,9 @@ app.get("/products/:id/image", async (c) => {
 app.get("/search", async (c) => {
   const query = (c.req.query("q") ?? "").trim();
   if (!query) return c.json({ query, products: [] });
+  if (query.length > 160 || query.split(/\s+/).length > 16) {
+    return c.json({ error: "Use up to 16 words and 160 characters." }, 400);
+  }
   return c.json({ query, products: await searchProducts(query) });
 });
 
@@ -1364,7 +1382,7 @@ app.patch("/addresses/:id", async (c) => {
   const [existing] = await db
     .select()
     .from(addresses)
-    .where(and(eq(addresses.id, c.req.param("id")), eq(addresses.userId, user.id)))
+    .where(and(eq(addresses.id, resourceId.parse(c.req.param("id"))), eq(addresses.userId, user.id)))
     .limit(1);
   if (!existing) return c.json({ error: "Address not found" }, 404);
   const [area] = await db
@@ -1386,7 +1404,7 @@ app.delete("/addresses/:id", async (c) => {
   const [existing] = await db
     .select()
     .from(addresses)
-    .where(and(eq(addresses.id, c.req.param("id")), eq(addresses.userId, user.id)))
+    .where(and(eq(addresses.id, resourceId.parse(c.req.param("id"))), eq(addresses.userId, user.id)))
     .limit(1);
   if (!existing) return c.json({ error: "Address not found" }, 404);
 
@@ -1484,7 +1502,7 @@ app.post("/orders", async (c) => {
   const orderId = await db.transaction(async (tx) => {
     // Serialize checkout submissions for one cart across API instances.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cartId}))`);
-    const lockedCart = await readCart(cartId);
+    const lockedCart = await readCart(cartId, tx);
     if (!lockedCart.items.length) {
       throw Object.assign(new Error("This cart has already been checked out"), { status: 409 });
     }
@@ -1492,7 +1510,8 @@ app.post("/orders", async (c) => {
       lockedCart.items.length !== cart.items.length ||
       lockedCart.items.some((item) => {
         const previous = cart.items.find((entry) => entry.product.id === item.product.id);
-        return !previous || previous.quantity !== item.quantity;
+        return !previous || previous.quantity !== item.quantity ||
+          previous.product.pricePaise !== item.product.pricePaise;
       });
     if (cartChanged) {
       throw Object.assign(new Error("Cart changed during checkout; please retry"), { status: 409 });
@@ -1598,7 +1617,7 @@ app.get("/orders/:id", async (c) => {
   const [row] = await db
     .select()
     .from(orders)
-    .where(and(eq(orders.id, c.req.param("id")), eq(orders.userId, user.id)))
+    .where(and(eq(orders.id, resourceId.parse(c.req.param("id"))), eq(orders.userId, user.id)))
     .limit(1);
   if (!row) return c.json({ error: "Order not found" }, 404);
   return c.json({ order: await serializeOrder(row.id) });
@@ -1609,7 +1628,7 @@ app.post("/orders/:id/cancel", async (c) => {
   const [row] = await db
     .select()
     .from(orders)
-    .where(and(eq(orders.id, c.req.param("id")), eq(orders.userId, user.id)))
+    .where(and(eq(orders.id, resourceId.parse(c.req.param("id"))), eq(orders.userId, user.id)))
     .limit(1);
   if (!row) return c.json({ error: "Order not found" }, 404);
 
@@ -1743,7 +1762,7 @@ app.get("/notifications", async (c) => {
 
 app.post("/notifications/:id/read", async (c) => {
   const user = requireUser(c.get("user"));
-  const notificationId = c.req.param("id");
+  const notificationId = resourceId.parse(c.req.param("id"));
   const [row] = await db.select({ id: notifications.id, userId: notifications.userId })
     .from(notifications)
     .where(and(eq(notifications.id, notificationId), or(eq(notifications.userId, user.id), isNull(notifications.userId))))
@@ -1770,7 +1789,7 @@ app.post("/notifications/read-all", async (c) => {
 
 app.get("/orders/:id/stream", async (c) => {
   const user = requireUser(c.get("user"));
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const [row] = await db
     .select()
     .from(orders)
@@ -1834,7 +1853,8 @@ async function requireAdmin(c: { req: { header: (name: string) => string | undef
   if (process.env.NODE_ENV === "production") {
     throw Object.assign(new Error("Admin session required"), { status: 401 });
   }
-  const expected = process.env.ADMIN_KEY ?? "omino-admin-2026";
+  const expected = process.env.ADMIN_KEY ?? (process.env.NODE_ENV === "test" ? "omino-admin-2026" : "");
+  if (!expected) throw Object.assign(new Error("Admin session required"), { status: 401 });
   const provided = c.req.header("x-admin-key");
   if (!safeKeyMatch(provided, expected)) {
     throw Object.assign(new Error("Unauthorized admin access"), { status: 401 });
@@ -1926,6 +1946,44 @@ app.get("/admin/orders", async (c) => {
   });
 });
 
+app.post("/partner-applications", async (c) => {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  checkRateLimit(`partner-apply:${ip}`, 8, 10 * 60_000);
+  const input = partnerApplicationSchema.parse(await c.req.json());
+  const table = input.role === "merchant" ? merchants : riders;
+  const [account] = await db.select({ id: table.id }).from(table)
+    .where(eq(table.email, input.email)).limit(1);
+  const conflict = { error: "An account or application already exists. Sign in after approval or contact OMINO." };
+  if (account) return c.json(conflict, 409);
+  const { password, ...profile } = input;
+  const [created] = await db.insert(partnerApplications)
+    .values({ ...profile, passwordHash: await hashPartnerPassword(password) })
+    .onConflictDoNothing().returning({ id: partnerApplications.id });
+  if (!created) return c.json(conflict, 409);
+  return c.json({ status: "pending" }, 202);
+});
+
+app.post("/admin/partner-applications/:id/review", async (c) => {
+  await requireAdmin(c);
+  const id = resourceId.parse(c.req.param("id"));
+  const { decision } = z.object({ decision: z.enum(["approve", "reject"]) }).strict().parse(await c.req.json());
+  await db.transaction(async tx => {
+    // Claim exactly once. A failed account insert rolls back the deletion.
+    const [row] = await tx.delete(partnerApplications).where(eq(partnerApplications.id, id)).returning();
+    if (!row) throw Object.assign(new Error("Application already reviewed or missing"), { status: 409 });
+    if (decision === "reject") return;
+    const { name, phone, email, passwordHash } = row;
+    const profile = { name, phone, email, passwordHash, isActive: true };
+    const [created] = row.role === "merchant"
+      ? await tx.insert(merchants).values({ ...profile, address: row.address! })
+          .onConflictDoNothing().returning({ id: merchants.id })
+      : await tx.insert(riders).values({ ...profile, vehicle: row.vehicle!, pincode: row.pincode!, isOnline: false })
+          .onConflictDoNothing().returning({ id: riders.id });
+    if (!created) throw Object.assign(new Error("Account already exists. Review the duplicate application."), { status: 409 });
+  });
+  return c.json({ status: decision === "approve" ? "approved" : "rejected" });
+});
+
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
   const [allProducts, orderRows, orderStatsRows, cats, bannerRows, areaRows, couponRows, claimRows, riderRows] =
@@ -1975,6 +2033,11 @@ app.get("/admin/overview", async (c) => {
   const activeOrders = orderStats?.activeOrders ?? 0;
 
   return c.json({
+    applications: await db.select({
+      id: partnerApplications.id, role: partnerApplications.role, name: partnerApplications.name,
+      phone: partnerApplications.phone, email: partnerApplications.email, createdAt: partnerApplications.createdAt,
+      details: sql<string>`coalesce(${partnerApplications.address}, concat_ws(' · ', ${partnerApplications.vehicle}, ${partnerApplications.pincode}))`,
+    }).from(partnerApplications).orderBy(asc(partnerApplications.createdAt)).limit(100),
     stats: {
       revenuePaise,
       totalOrders: orderStats?.totalOrders ?? 0,
@@ -2079,7 +2142,7 @@ app.post("/admin/merchants", async (c) => {
 
 app.patch("/admin/merchants/:id/credentials", async (c) => {
   await requireAdmin(c);
-  const merchantId = c.req.param("id");
+  const merchantId = resourceId.parse(c.req.param("id"));
   const body = adminMerchantCredentialsSchema.parse(await c.req.json());
   const [merchant] = await db.select({ id: merchants.id })
     .from(merchants).where(eq(merchants.id, merchantId)).limit(1);
@@ -2102,6 +2165,9 @@ app.patch("/admin/merchants/:id/credentials", async (c) => {
 app.post("/admin/products", async (c) => {
   await requireAdmin(c);
   const body = adminProductInputSchema.parse(await c.req.json());
+  if (body.pricePaise > body.mrpPaise) {
+    return c.json({ error: "Price cannot exceed MRP" }, 400);
+  }
   const merchantConditions = body.merchantId
     ? and(eq(merchants.id, body.merchantId), eq(merchants.isActive, true))
     : eq(merchants.isActive, true);
@@ -2148,6 +2214,9 @@ app.post("/admin/products", async (c) => {
 app.post("/admin/products/bulk", async (c) => {
   await requireAdmin(c);
   const body = adminBulkProductsSchema.parse(await c.req.json());
+  if (body.items.some(item => item.pricePaise > item.mrpPaise)) {
+    return c.json({ error: "Price cannot exceed MRP" }, 400);
+  }
   const tree = await categoryTree();
   const subcats = tree.flatMap((parent) =>
     parent.children && parent.children.length > 0 ? parent.children : [parent],
@@ -2205,12 +2274,25 @@ app.post("/admin/products/bulk", async (c) => {
 
 app.patch("/admin/products/:id", async (c) => {
   await requireAdmin(c);
-  const productId = c.req.param("id");
+  const productId = resourceId.parse(c.req.param("id"));
   const body = adminProductPatchSchema.parse(await c.req.json());
   const existing = await getProduct(productId);
   if (!existing) return c.json({ error: "Product not found" }, 404);
 
   const productUpdates: Partial<typeof products.$inferInsert> = {};
+  if ((body.pricePaise ?? existing.pricePaise) > (body.mrpPaise ?? existing.mrpPaise)) {
+    return c.json({ error: "Price cannot exceed MRP" }, 400);
+  }
+  if (body.categoryId !== undefined) {
+    const [category] = await db.select({ id: categories.id }).from(categories)
+      .where(eq(categories.id, body.categoryId)).limit(1);
+    if (!category) return c.json({ error: "Category not found" }, 400);
+    productUpdates.categoryId = body.categoryId;
+  }
+  if (body.name !== undefined) productUpdates.name = body.name;
+  if (body.brand !== undefined) productUpdates.brand = body.brand;
+  if (body.unit !== undefined) productUpdates.unit = body.unit;
+  if (body.description !== undefined) productUpdates.description = body.description;
   if (body.pricePaise !== undefined) productUpdates.pricePaise = body.pricePaise;
   if (body.mrpPaise !== undefined) productUpdates.mrpPaise = body.mrpPaise;
   if (body.isBestseller !== undefined) {
@@ -2244,7 +2326,7 @@ app.patch("/admin/products/:id", async (c) => {
 
 app.delete("/admin/products/:id", async (c) => {
   await requireAdmin(c);
-  const productId = c.req.param("id");
+  const productId = resourceId.parse(c.req.param("id"));
   const [used] = await db
     .select({ id: orderItems.id })
     .from(orderItems)
@@ -2263,7 +2345,7 @@ app.delete("/admin/products/:id", async (c) => {
 
 app.patch("/admin/orders/:id/status", async (c) => {
   await requireAdmin(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const body = adminOrderStatusSchema.parse(await c.req.json());
   const [row] = await db
     .select()
@@ -2395,14 +2477,14 @@ app.post("/admin/banners", async (c) => {
 app.patch("/admin/banners/:id", async (c) => {
   await requireAdmin(c);
   const body = adminBannerPatchSchema.parse(await c.req.json());
-  const [updated] = await db.update(banners).set(body).where(eq(banners.id, c.req.param("id"))).returning();
+  const [updated] = await db.update(banners).set(body).where(eq(banners.id, resourceId.parse(c.req.param("id")))).returning();
   if (!updated) return c.json({ error: "Banner not found" }, 404);
   return c.json({ banner: updated });
 });
 
 app.delete("/admin/banners/:id", async (c) => {
   await requireAdmin(c);
-  await db.delete(banners).where(eq(banners.id, c.req.param("id")));
+  await db.delete(banners).where(eq(banners.id, resourceId.parse(c.req.param("id"))));
   return c.json({ ok: true });
 });
 
@@ -2426,7 +2508,7 @@ app.post("/admin/service-areas", async (c) => {
 
 app.delete("/admin/service-areas/:id", async (c) => {
   await requireAdmin(c);
-  await db.delete(serviceAreas).where(eq(serviceAreas.id, c.req.param("id")));
+  await db.delete(serviceAreas).where(eq(serviceAreas.id, resourceId.parse(c.req.param("id"))));
   return c.json({ ok: true });
 });
 
@@ -2545,7 +2627,7 @@ app.get("/merchant/orders", async (c) => {
 
 app.patch("/merchant/orders/:id/complete", async (c) => {
   const merchant = await requireMerchant(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const [order] = await db.select({
     userId: orders.userId,
     cancelledAt: orders.cancelledAt,
@@ -2909,7 +2991,7 @@ app.get("/rider/orders", async (c) => {
 
 app.patch("/rider/orders/:id/status", async (c) => {
   const rider = await requireRider(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const rawBody = await c.req.json();
   const body = adminOrderStatusSchema.parse(rawBody);
   if (body.status !== "out_for_delivery" && body.status !== "delivered") {
@@ -2981,14 +3063,14 @@ app.patch("/rider/orders/:id/status", async (c) => {
 
 app.post("/rider/orders/:id/location", async (c) => {
   const rider = await requireRider(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const body = riderLocationSchema.parse(await c.req.json());
-  const [row] = await db.select().from(orders).where(and(
-    eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id), eq(orders.statusOverride, "out_for_delivery"),
-  )).limit(1);
+  const [row] = await db.update(orders).set({ riderLat: body.lat, riderLng: body.lng })
+    .where(and(
+      eq(orders.id, orderId), eq(orders.assignedRiderId, rider.id),
+      eq(orders.statusOverride, "out_for_delivery"), isNull(orders.cancelledAt),
+    )).returning({ id: orders.id });
   if (!row) return c.json({ error: "Active assigned delivery not found" }, 404);
-  await db.update(orders).set({ riderLat: body.lat, riderLng: body.lng })
-    .where(and(eq(orders.id, row.id), eq(orders.assignedRiderId, rider.id)));
   return c.json({ order: await serializeOrder(row.id) });
 });
 
@@ -3029,7 +3111,7 @@ app.post("/admin/coupons", async (c) => {
 
 app.patch("/admin/coupons/:id", async (c) => {
   await requireAdmin(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json();
   const [existing] = await db
     .select()
@@ -3050,14 +3132,14 @@ app.patch("/admin/coupons/:id", async (c) => {
 
 app.delete("/admin/coupons/:id", async (c) => {
   await requireAdmin(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   await db.delete(coupons).where(eq(coupons.id, id));
   return c.json({ ok: true });
 });
 
 app.post("/orders/:id/claim", async (c) => {
   const user = requireUser(c.get("user"));
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const body = supportClaimInputSchema.parse(await c.req.json());
   const [order] = await db
     .select()
@@ -3092,7 +3174,7 @@ app.post("/orders/:id/claim", async (c) => {
 
 app.post("/admin/claims/:id/resolve", async (c) => {
   await requireAdmin(c);
-  const claimId = c.req.param("id");
+  const claimId = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json();
   const status = payload.status === "rejected" ? "rejected" : "approved";
 
@@ -3152,7 +3234,7 @@ app.post("/admin/claims/:id/resolve", async (c) => {
 });
 
 app.get("/products/:id/reviews", async (c) => {
-  const productId = c.req.param("id");
+  const productId = resourceId.parse(c.req.param("id"));
   const rows = await db
     .select()
     .from(productReviews)
@@ -3182,7 +3264,7 @@ app.get("/products/:id/reviews", async (c) => {
 
 app.post("/products/:id/reviews", async (c) => {
   const user = requireUser(c.get("user"));
-  const productId = c.req.param("id");
+  const productId = resourceId.parse(c.req.param("id"));
   const body = productReviewInputSchema.parse(await c.req.json());
   const [prod] = await db
     .select()
@@ -3356,7 +3438,7 @@ app.patch("/rider/requests/:id/accept", async (c) => {
   if (!rider.isOnline) {
     return c.json({ error: "Go online before accepting new custom requests" }, 409);
   }
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   const [updated] = await db.update(customRequests)
     .set({ status: "accepted", assignedRiderName: rider.name, assignedRiderPhone: rider.phone })
     .where(and(eq(customRequests.id, id), eq(customRequests.status, "dispatched"), eq(customRequests.pincode, rider.pincode)))
@@ -3409,7 +3491,7 @@ function chatMediaDetails(file: File) {
 
 app.get("/requests/:id/messages", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request) return c.json({ error: "Custom request not found" }, 404);
@@ -3421,7 +3503,7 @@ app.get("/requests/:id/messages", async (c) => {
 
 app.post("/requests/:id/messages/read", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request) return c.json({ error: "Custom request not found" }, 404);
@@ -3434,13 +3516,13 @@ app.post("/requests/:id/messages/read", async (c) => {
 
 app.get("/requests/:id/messages/:messageId/media", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status })
     .from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request || request.status !== "accepted") return c.json({ error: "Chat media not found" }, 404);
   const [message] = await db.select().from(customRequestMessages)
-    .where(and(eq(customRequestMessages.id, c.req.param("messageId")), eq(customRequestMessages.requestId, requestId))).limit(1);
+    .where(and(eq(customRequestMessages.id, resourceId.parse(c.req.param("messageId"))), eq(customRequestMessages.requestId, requestId))).limit(1);
   if (!message?.mediaObjectKey) return c.json({ error: "Chat media not found" }, 404);
   try {
     const media = await getChatMedia(message.mediaObjectKey);
@@ -3457,7 +3539,7 @@ app.get("/requests/:id/messages/:messageId/media", async (c) => {
 
 app.post("/requests/:id/messages/media", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select().from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.userId, user.id))).limit(1);
   if (!request) return c.json({ error: "Custom request not found" }, 404);
@@ -3500,7 +3582,7 @@ app.post("/requests/:id/messages/media", async (c) => {
 
 app.post("/requests/:id/messages", async (c) => {
   const user = requireUser(c.get("user"));
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json().catch(() => ({})) as { message?: unknown };
   const message = typeof payload.message === "string" ? payload.message.trim() : "";
   if (!message || message.length > 2000) return c.json({ error: "Message must be between 1 and 2000 characters" }, 400);
@@ -3524,7 +3606,7 @@ app.post("/requests/:id/messages", async (c) => {
 
 app.get("/rider/requests/:id/messages", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
@@ -3536,7 +3618,7 @@ app.get("/rider/requests/:id/messages", async (c) => {
 
 app.post("/rider/requests/:id/messages/read", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status }).from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
@@ -3549,13 +3631,13 @@ app.post("/rider/requests/:id/messages/read", async (c) => {
 
 app.get("/rider/requests/:id/messages/:messageId/media", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select({ id: customRequests.id, status: customRequests.status })
     .from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request || request.status !== "accepted") return c.json({ error: "Chat media not found" }, 404);
   const [message] = await db.select().from(customRequestMessages)
-    .where(and(eq(customRequestMessages.id, c.req.param("messageId")), eq(customRequestMessages.requestId, requestId))).limit(1);
+    .where(and(eq(customRequestMessages.id, resourceId.parse(c.req.param("messageId"))), eq(customRequestMessages.requestId, requestId))).limit(1);
   if (!message?.mediaObjectKey) return c.json({ error: "Chat media not found" }, 404);
   try {
     const media = await getChatMedia(message.mediaObjectKey);
@@ -3572,7 +3654,7 @@ app.get("/rider/requests/:id/messages/:messageId/media", async (c) => {
 
 app.post("/rider/requests/:id/messages/media", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const [request] = await db.select().from(customRequests)
     .where(and(eq(customRequests.id, requestId), eq(customRequests.assignedRiderPhone, rider.phone))).limit(1);
   if (!request) return c.json({ error: "Assigned custom request not found" }, 404);
@@ -3613,7 +3695,7 @@ app.post("/rider/requests/:id/messages/media", async (c) => {
 
 app.post("/rider/requests/:id/messages", async (c) => {
   const rider = await requireRider(c);
-  const requestId = c.req.param("id");
+  const requestId = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json().catch(() => ({})) as { message?: unknown };
   const message = typeof payload.message === "string" ? payload.message.trim() : "";
   if (!message || message.length > 2000) return c.json({ error: "Message must be between 1 and 2000 characters" }, 400);
@@ -3633,7 +3715,7 @@ app.post("/rider/requests/:id/messages", async (c) => {
 
 app.patch("/rider/requests/:id/complete", async (c) => {
   const rider = await requireRider(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   const [updated] = await db.update(customRequests).set({ status: "completed" })
     .where(and(eq(customRequests.id, id), eq(customRequests.status, "accepted"), eq(customRequests.assignedRiderPhone, rider.phone)))
     .returning();
@@ -3700,7 +3782,7 @@ app.post("/admin/riders/bulk", async (c) => {
 
 app.patch("/admin/riders/:id", async (c) => {
   await requireAdmin(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   const payload = await c.req.json().catch(() => ({}));
   const [existing] = await db
     .select()
@@ -3733,14 +3815,14 @@ app.patch("/admin/riders/:id", async (c) => {
 
 app.delete("/admin/riders/:id", async (c) => {
   await requireAdmin(c);
-  const id = c.req.param("id");
+  const id = resourceId.parse(c.req.param("id"));
   await db.delete(riders).where(eq(riders.id, id));
   return c.json({ ok: true });
 });
 
 app.patch("/admin/orders/:id/assign-rider", async (c) => {
   await requireAdmin(c);
-  const orderId = c.req.param("id");
+  const orderId = resourceId.parse(c.req.param("id"));
   const body = adminAssignRiderSchema.parse(await c.req.json());
   const [order] = await db
     .select()
@@ -3783,6 +3865,8 @@ app.patch("/admin/orders/:id/assign-rider", async (c) => {
     .update(orders)
     .set({
       assignedRiderId: body.riderId,
+      riderLat: null,
+      riderLng: null,
       ...(body.riderId && currentStatus === "placed" ? { statusOverride: "packing" } : {}),
     })
     .where(and(eq(orders.id, orderId), isNull(orders.cancelledAt), statusCondition))

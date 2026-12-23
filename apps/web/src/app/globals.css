@@ -360,3 +360,51 @@ input, select, textarea { min-width: 0; }
   .omino-page-enter { animation-duration: .25s; }
   button, a { touch-action: manipulation; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .saved-heart {
+    animation: save-bounce 480ms cubic-bezier(.2,.8,.3,1);
+  }
+
+  @keyframes save-bounce {
+    0% { transform: scale(.55) rotate(-18deg); }
+    45% { transform: scale(1.5) rotate(9deg); }
+    75% { transform: scale(.92); }
+    100% { transform: scale(1); }
+  }
+
+  @media (hover: hover) {
+    .product-art::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(112deg, transparent 35%, #ffffff66, transparent 65%);
+      transform: translateX(-110%);
+    }
+
+    .product-art:hover::after {
+      transform: translateX(110%);
+      transition: transform 650ms ease-out;
+    }
+  }
+
+  .delivery-flow {
+    background-image: repeating-linear-gradient(115deg, #ffffff38 0 6px, transparent 6px 14px);
+    background-size: 31px 100%;
+    animation: delivery-stripes 1.4s linear infinite;
+  }
+
+  @keyframes delivery-stripes {
+    to { background-position: 31px 0; }
+  }
+
+  .delivery-scooter {
+    animation: delivery-ride 1.8s ease-in-out infinite;
+  }
+
+  @keyframes delivery-ride {
+    35%, 65% { transform: translateY(-2px) rotate(-5deg); }
+    50% { transform: translateY(1px) rotate(2deg); }
+  }
+}

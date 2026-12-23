@@ -1,5 +1,7 @@
 "use client";
 
+import { PartnerForm } from "../../../web/src/components/PartnerForm";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Check,
@@ -363,14 +365,15 @@ export default function MerchantPage() {
             <div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#6554D9]">OMINO</p><p className="text-lg font-extrabold">Merchant Portal</p></div>
           </div>
           <h1 className="mt-8 text-2xl font-black tracking-tight">Store sign in</h1>
-          <p className="mt-2 text-sm leading-6 text-[#706D83]">Sign in with the email and temporary password provided by your OMINO administrator.</p>
+          <p className="mt-2 text-sm leading-6 text-[#706D83]">Sign in after approval or apply below.</p>
           <form onSubmit={signIn} className="mt-6 space-y-3">
             <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Email</span><input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="store@example.com" className="w-full rounded-xl border border-[#E8E5F2] px-4 py-3 text-sm outline-none focus:border-[#6554D9]" /></label>
             <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Password</span><div className="relative flex gap-2"><input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-4 py-3 pr-16 text-sm outline-none focus:border-[#6554D9]" /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-[#E8E5F2] bg-white px-3 py-2 text-xs font-bold text-[#6554D9] active:bg-[#EFEDFF]">{showPassword ? "Hide" : "Show"}</button></div></label>
             {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
             <button disabled={loginLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6554D9] px-4 py-3.5 text-sm font-extrabold text-white hover:bg-[#5143B8]">{loginLoading ? <Loader2 className="animate-spin" size={17} /> : <Store size={17} />}{loginLoading ? "Signing in…" : "Sign in to store"}</button>
           </form>
-          <p className="mt-5 text-center text-[11px] text-[#8A8798]">Need access? Contact your OMINO administrator.</p>
+          <PartnerForm role="merchant" base={API_URL} />
+
         </section>
       </main>
     );

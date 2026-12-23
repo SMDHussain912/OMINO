@@ -9,6 +9,7 @@ import React, {
 import type {
   Address,
   AddressInput,
+  AuthSession,
   AppNotification,
   Cart,
   ComboCrate,
@@ -19,7 +20,7 @@ import type {
   User,
 } from "@omino/shared";
 import { ApiError } from "@omino/shared";
-import { api, mobileStorage } from "@/lib/api";
+import { api, mobileStorage, API_URL } from "@/lib/api";
 
 type OminoContextValue = {
   home: HomePayload | null;
@@ -199,14 +200,16 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshNotifications();
+    if (!user?.id) return;
+    const initial = setTimeout(refreshNotifications, 0);
     const timer = setInterval(refreshNotifications, 8000);
     return () => {
+      clearTimeout(initial);
       clearInterval(timer);
       if (toastTimer.current) clearTimeout(toastTimer.current);
       toastTimer.current = null;
     };
-  }, [refreshNotifications]);
+  }, [refreshNotifications, user?.id]);
 
   const loadAuthedData = useCallback(async () => {
     await mobileStorage.initialize();
@@ -230,7 +233,8 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
       // A temporary network/server failure must not sign the customer out.
       // Only discard the saved session when the API explicitly rejects it.
       if (error instanceof ApiError && error.status === 401) {
-        await mobileStorage.setToken(null);
+        setCart(null);
+        await Promise.all([mobileStorage.setToken(null), mobileStorage.setCartId(null)]);
         if (sessionVersion === customerSessionVersion.current) {
           customerSessionVersion.current += 1;
           setUser(null);
@@ -292,16 +296,18 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
   }, [loadAuthedData, syncCart]);
 
   useEffect(() => {
-    void retryInit();
+    const initial = setTimeout(retryInit, 0);
     return () => {
+      clearTimeout(initial);
       initVersion.current += 1;
     };
   }, [retryInit]);
 
   const setItemQty = useCallback(
     async (productId: string, quantity: number) => {
+      const version = customerSessionVersion.current;
       const res = await api.setCartItem(productId, Math.max(0, quantity));
-      syncCart(res.cart);
+      if (version === customerSessionVersion.current) syncCart(res.cart);
     },
     [syncCart],
   );
@@ -319,7 +325,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     return api.requestEmailOtp(email);
   }, []);
 
-  const completeEmailLogin = useCallback(async (session: Awaited<ReturnType<typeof api.verifyEmailOtp>>) => {
+  const completeEmailLogin = useCallback(async (session: AuthSession) => {
     await mobileStorage.setToken(session.token);
     customerSessionVersion.current += 1;
     setUser(session.user);
@@ -368,7 +374,12 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     ordersRefreshVersion.current += 1;
     orderRefreshVersions.current.clear();
     notificationsSessionVersion.current += 1;
-    await mobileStorage.setToken(null);
+    const token = mobileStorage.getToken();
+    if (token) void fetch(`${API_URL}/auth/logout`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
+    setCart(null);
+    await Promise.all([mobileStorage.setToken(null), mobileStorage.setCartId(null)]);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = null;
     seenNotifIds.current.clear();

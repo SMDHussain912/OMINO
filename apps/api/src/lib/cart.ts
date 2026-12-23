@@ -1,17 +1,17 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { calculateBill, type Cart } from "@omino/shared";
 import { db } from "../db/client";
-import { cartItems, carts } from "../db/schema";
-import { getProduct } from "./catalog";
+import { cartItems, carts, products } from "../db/schema";
+import { getProduct, listProducts } from "./catalog";
 
 export async function ensureCart(cartId?: string | null, userId?: string | null) {
   if (cartId) {
     const [existing] = await db.select().from(carts).where(eq(carts.id, cartId)).limit(1);
-    if (existing) {
-      if (userId && !existing.userId) {
-        await db.update(carts).set({ userId }).where(eq(carts.id, existing.id));
-      }
-      return existing.id;
+    if (existing && existing.userId === (userId ?? null)) return existing.id;
+    if (existing && !existing.userId && userId) {
+      const [claimed] = await db.update(carts).set({ userId })
+        .where(and(eq(carts.id, existing.id), isNull(carts.userId))).returning({ id: carts.id });
+      if (claimed) return claimed.id;
     }
   }
 
@@ -24,11 +24,15 @@ export async function ensureCart(cartId?: string | null, userId?: string | null)
   return created.id;
 }
 
-export async function readCart(cartId: string): Promise<Cart> {
-  const rows = await db.select().from(cartItems).where(eq(cartItems.cartId, cartId));
+export async function readCart(cartId: string, executor: Pick<typeof db, "select"> = db): Promise<Cart> {
+  const rows = await executor.select().from(cartItems).where(eq(cartItems.cartId, cartId));
+  const catalog = rows.length
+    ? await listProducts(inArray(products.id, rows.map(row => row.productId)), executor)
+    : [];
+  const byId = new Map(catalog.map(product => [product.id, product]));
   const items = [];
   for (const row of rows) {
-    const product = await getProduct(row.productId);
+    const product = byId.get(row.productId);
     if (!product) continue;
     items.push({
       product,
@@ -50,60 +54,52 @@ export async function setCartItem(cartId: string, productId: string, quantity: n
   if (!product) {
     throw Object.assign(new Error("Product not found"), { status: 404 });
   }
-  const [existing] = await db
-    .select()
-    .from(cartItems)
-    .where(and(eq(cartItems.cartId, cartId), eq(cartItems.productId, productId)))
-    .limit(1);
-
-  if (quantity <= 0) {
-    if (existing) {
-      await db.delete(cartItems).where(eq(cartItems.id, existing.id));
+  await db.transaction(async (tx) => {
+    // Use the same lock as checkout so overlapping taps cannot insert duplicate rows.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cartId}))`);
+    const match = and(eq(cartItems.cartId, cartId), eq(cartItems.productId, productId));
+    if (quantity <= 0) {
+      await tx.delete(cartItems).where(match);
+    } else {
+      const changed = await tx.update(cartItems).set({ quantity }).where(match).returning({ id: cartItems.id });
+      if (!changed.length) await tx.insert(cartItems).values({ cartId, productId, quantity });
     }
-  } else if (existing) {
-    await db.update(cartItems).set({ quantity }).where(eq(cartItems.id, existing.id));
-  } else {
-    await db.insert(cartItems).values({ cartId, productId, quantity });
-  }
-
-  await db.update(carts).set({ updatedAt: new Date() }).where(eq(carts.id, cartId));
+    await tx.update(carts).set({ updatedAt: new Date() }).where(eq(carts.id, cartId));
+  });
   return readCart(cartId);
 }
 
 export async function mergeCarts(fromCartId: string, toCartId: string) {
   if (fromCartId === toCartId) return readCart(toCartId);
-  const source = await db.select().from(cartItems).where(eq(cartItems.cartId, fromCartId));
-  for (const item of source) {
-    const product = await getProduct(item.productId);
-    if (!product) continue;
-
-    const [existing] = await db
-      .select()
-      .from(cartItems)
-      .where(and(eq(cartItems.cartId, toCartId), eq(cartItems.productId, item.productId)))
-      .limit(1);
-    const mergedQuantity = Math.min(20, (existing?.quantity ?? 0) + item.quantity);
-    if (mergedQuantity <= 0) continue;
-
-    if (existing) {
-      await db
-        .update(cartItems)
-        .set({ quantity: mergedQuantity })
-        .where(eq(cartItems.id, existing.id));
-    } else {
-      await db.insert(cartItems).values({
-        cartId: toCartId,
-        productId: item.productId,
-        quantity: mergedQuantity,
-      });
+  await db.transaction(async tx => {
+    for (const id of [fromCartId, toCartId].sort()) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${id}))`);
     }
-  }
-  await db.delete(cartItems).where(eq(cartItems.cartId, fromCartId));
-  await db.delete(carts).where(eq(carts.id, fromCartId));
+    // Only an unclaimed guest cart may be merged into the signed-in cart.
+    const [guest] = await tx.select({ id: carts.id }).from(carts)
+      .where(and(eq(carts.id, fromCartId), isNull(carts.userId))).for("update");
+    if (!guest) return;
+    const source = await tx.select().from(cartItems).where(eq(cartItems.cartId, fromCartId));
+    for (const item of source) {
+      const [existing] = await tx.select().from(cartItems)
+        .where(and(eq(cartItems.cartId, toCartId), eq(cartItems.productId, item.productId))).limit(1);
+      const quantity = Math.min(20, (existing?.quantity ?? 0) + item.quantity);
+      if (existing) {
+        await tx.update(cartItems).set({ quantity }).where(eq(cartItems.id, existing.id));
+      } else {
+        await tx.insert(cartItems).values({ cartId: toCartId, productId: item.productId, quantity });
+      }
+    }
+    await tx.delete(cartItems).where(eq(cartItems.cartId, fromCartId));
+    await tx.delete(carts).where(eq(carts.id, fromCartId));
+  });
   return readCart(toCartId);
 }
 
 export async function clearCart(cartId: string) {
-  await db.delete(cartItems).where(eq(cartItems.cartId, cartId));
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cartId}))`);
+    await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
+  });
   return readCart(cartId);
 }

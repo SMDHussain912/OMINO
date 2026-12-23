@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { API_URL, mobileStorage } from "@/lib/api";
-import type { AdminServiceArea, Category, DynamicCoupon } from "@omino/shared";
+import type { PartnerApplication, AdminServiceArea, Category, DynamicCoupon } from "@omino/shared";
 
 type AdminOrder = {
   id: string;
@@ -42,6 +42,7 @@ type RefundLedgerRow = {
 };
 
 type Overview = {
+  applications?: PartnerApplication[];
   claims: AdminClaim[];
   banners: AdminBanner[];
   stats: { revenuePaise: number; totalOrders: number; activeOrders: number; totalProducts: number; outOfStockCount: number; serviceAreasCount: number };
@@ -124,6 +125,32 @@ export default function AdminApp() {
   const [busy, setBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [error, setError] = useState("");
+
+  function reviewApplication(item: PartnerApplication, decision: "approve" | "reject") {
+    if (!token || busy) return;
+    const approve = decision === "approve";
+    Alert.alert(approve ? "Activate partner account?" : "Delete application?",
+      `${item.name} · ${item.email}\nVerify contact details before approving.`, [
+        { text: "Cancel", style: "cancel" },
+        { text: approve ? "Approve" : "Reject", style: approve ? "default" : "destructive",
+          onPress: async () => {
+            setBusy(true);
+            setError("");
+            try {
+              const response = await fetch(`${API_URL}/admin/partner-applications/${item.id}/review`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ decision }),
+              });
+              if (!response.ok) throw new Error((await response.json()).error ?? "Review failed");
+              await loadOverview(token);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Review failed");
+            } finally { setBusy(false); }
+          },
+        },
+      ]);
+  }
 
   const loadOverview = useCallback(async (auth: string) => {
     const response = await fetch(`${API_URL}/admin/overview`, { headers: { Authorization: `Bearer ${auth}` } });
@@ -579,6 +606,8 @@ export default function AdminApp() {
       if (!data.token) throw new Error("Admin API did not return a session token.");
       await loadOverview(data.token);
       await mobileStorage.setToken(data.token);
+      setPassword("");
+      setShowPassword(false);
       setToken(data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Connection failed"); }
     finally { setBusy(false); }
@@ -752,6 +781,20 @@ export default function AdminApp() {
             {busy && <ActivityIndicator color="#6554D9" />}
             {activeTab === "overview" ? (
               <>
+                <Text style={styles.heading}>Partner applications · {overview?.applications?.length ?? 0}</Text>
+                {overview?.applications?.map(item => (
+                  <View key={item.id} style={styles.panel}>
+                    <Text style={styles.heading}>{item.name} · {item.role}</Text>
+                    <Text style={styles.muted}>{item.email} · {item.phone}</Text>
+                    <Text style={styles.muted}>{item.details}</Text>
+                    <Pressable disabled={busy} style={styles.primary} onPress={() => reviewApplication(item, "approve")}>
+                      <Text style={styles.primaryText}>Approve account</Text>
+                    </Pressable>
+                    <Pressable disabled={busy} onPress={() => reviewApplication(item, "reject")}>
+                      <Text style={styles.link}>Reject application</Text>
+                    </Pressable>
+                  </View>
+                ))}
                 {overview ? (
                   <View style={styles.grid}>
                     <Metric label="Revenue" value={money(overview.stats.revenuePaise)} />

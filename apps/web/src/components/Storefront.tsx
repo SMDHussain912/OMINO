@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -29,7 +30,6 @@ export function Storefront() {
   const {
     home,
     orders,
-    pincode,
     serviceability,
     loading,
     error,
@@ -44,11 +44,20 @@ export function Storefront() {
       (o) => o.status !== "delivered" && o.status !== "cancelled",
     ) ?? null;
 
-  const [search, setSearch] = useState("");
-  const [searchResults, setSearchResults] = useState<Product[] | null>(null);
-  const [searching, setSearching] = useState(false);
-
-  const [showSaved, setShowSaved] = useState(false);
+  const params = useSearchParams();
+  const [search, setSearch] = useState(params.get("q") ?? "");
+  const [showSaved, setShowSaved] = useState(params.get("saved") === "1");
+  const [retry, setRetry] = useState(0);
+  const [response, setResponse] = useState<{
+    query: string;
+    attempt: number;
+    products: Product[] | null;
+  } | null>(null);
+  const query = search.trim();
+  const current = response?.query === query && response.attempt === retry ? response : null;
+  const searching = Boolean(query && !current);
+  const searchError = current?.products === null;
+  const searchResults = useMemo(() => query ? current?.products ?? [] : null, [query, current]);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [conciergeNote, setConciergeNote] = useState("");
@@ -73,33 +82,21 @@ export function Storefront() {
   const [trackedOrderId, setTrackedOrderId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const sp = new URLSearchParams(window.location.search);
-    const q = sp.get("q");
-    const saved = sp.get("saved");
-    if (q) setSearch(q);
-    if (saved === "1") setShowSaved(true);
-  }, []);
-
-  useEffect(() => {
-    const q = search.trim();
-    if (!q) {
-      setSearchResults(null);
-      return;
-    }
+    if (!query) return;
+    let active = true;
     const timer = setTimeout(async () => {
-      setSearching(true);
       try {
-        const res = await api.search(q);
-        setSearchResults(res.products);
+        const res = await api.search(query);
+        if (active) setResponse({ query, attempt: retry, products: res.products });
       } catch {
-        setSearchResults([]);
-      } finally {
-        setSearching(false);
+        if (active) setResponse({ query, attempt: retry, products: null });
       }
     }, 220);
-    return () => clearTimeout(timer);
-  }, [search]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, retry]);
 
   async function selectCategory(categoryId: string | null) {
     setSelectedCategoryId(categoryId);
@@ -171,8 +168,8 @@ export function Storefront() {
     return Array.from(seen.values());
   }, [home, favorites]);
 
-  const sortedCategoryProducts = useMemo(() => {
-    const items = [...(categoryData?.products ?? [])];
+  const sortedProducts = useMemo(() => {
+    const items = [...(searchResults ?? categoryData?.products ?? [])];
     if (sortMode === "price_asc") {
       items.sort((a, b) => a.pricePaise - b.pricePaise);
     } else if (sortMode === "price_desc") {
@@ -185,7 +182,23 @@ export function Storefront() {
       );
     }
     return items;
-  }, [categoryData, sortMode]);
+  }, [categoryData, searchResults, sortMode]);
+
+  const sortControl = (
+    <label className="flex items-center gap-2">
+      <span className="text-xs text-zinc-500">Sort by</span>
+      <select
+        value={sortMode}
+        onChange={(e) => setSortMode(e.target.value as SortMode)}
+        className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 focus:border-[#0C831F] focus:outline-none"
+      >
+        <option value="relevance">Relevance</option>
+        <option value="price_asc">Price (Low to High)</option>
+        <option value="price_desc">Price (High to Low)</option>
+        <option value="discount">Discount (High to Low)</option>
+      </select>
+    </label>
+  );
 
   return (
     <div className="min-h-screen bg-[#F6F8FA] pb-28 text-[#14181F] xl:pb-8">
@@ -316,7 +329,7 @@ export function Storefront() {
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-extrabold text-[#1F1F1F]">
-                {searching
+                {searchError ? "Search unavailable" : searching
                   ? "Searching..."
                   : `Showing results for "${search.trim()}" (${searchResults.length})`}
               </h2>
@@ -328,14 +341,22 @@ export function Storefront() {
                 Clear search
               </button>
             </div>
-            {searchResults.length === 0 ? (
+            {searching ? (
+              <div role="status" className="py-8 text-center text-sm">Looking for products…</div>
+            ) : searchError ? (
+              <div role="alert" className="rounded-xl bg-amber-50 p-5 text-sm">
+                Try a shorter search or check your connection.
+                <button type="button" className="ml-3 font-bold underline" onClick={() => setRetry(n => n + 1)}>Retry</button>
+              </div>
+            ) : searchResults.length === 0 ? (
               <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-12 text-center text-sm text-zinc-500">
                 No products matched your search. Try &ldquo;milk&rdquo;,
                 &ldquo;atta&rdquo;, or &ldquo;paneer&rdquo;.
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6">
-                {searchResults.map((product) => (
+                <div className="col-span-full flex justify-end">{sortControl}</div>
+                {sortedProducts.map((product) => (
                   <ProductCard
                     key={product.id}
                     product={product}
@@ -362,19 +383,7 @@ export function Storefront() {
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-500">Sort by:</span>
-                <select
-                  value={sortMode}
-                  onChange={(e) => setSortMode(e.target.value as SortMode)}
-                  className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 focus:border-[#0C831F] focus:outline-none"
-                >
-                  <option value="relevance">Relevance</option>
-                  <option value="price_asc">Price (Low to High)</option>
-                  <option value="price_desc">Price (High to Low)</option>
-                  <option value="discount">Discount (High to Low)</option>
-                </select>
-              </div>
+              {sortControl}
             </div>
 
             <div className="grid gap-4 md:grid-cols-[220px_1fr]">
@@ -432,11 +441,11 @@ export function Storefront() {
                     <div className="mb-3 flex items-center justify-between">
                       <h2 className="text-base font-extrabold text-[#1F1F1F]">
                         {categoryData?.category.name} (
-                        {sortedCategoryProducts.length})
+                        {sortedProducts.length})
                       </h2>
                     </div>
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                      {sortedCategoryProducts.map((product) => (
+                      {sortedProducts.map((product) => (
                         <ProductCard
                           key={product.id}
                           product={product}
@@ -775,6 +784,7 @@ export function Storefront() {
             ))}
           </>
         )}
+        <Link href="/apps" className="my-6 block rounded-2xl bg-[#241c4b] px-6 py-5 text-center font-bold text-white">Get the OMINO apps · Shop, deliver or sell ↗</Link>
       </main>
 
 

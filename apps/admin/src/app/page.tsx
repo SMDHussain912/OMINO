@@ -5,6 +5,7 @@ import * as XLSX from "xlsx";
 import {
   discountPercent,
   formatInr,
+  type PartnerApplication,
   type AdminOrder,
   type Merchant,
   type AdminStats,
@@ -24,6 +25,7 @@ import {
 } from "@/lib/sound";
 
 type AdminTab =
+  | "applications"
   | "orders"
   | "products"
   | "riders"
@@ -62,6 +64,7 @@ type RefundLedgerRow = {
 };
 
 type OverviewPayload = {
+  applications?: PartnerApplication[];
   stats: AdminStats;
   products: Product[];
   orders: AdminOrder[];
@@ -89,6 +92,7 @@ export default function AdminPage() {
   const [showRiderPassword, setShowRiderPassword] = useState(false);
   const [showRiderPasswordConfirm, setShowRiderPasswordConfirm] = useState(false);
   const [riderPasswordConfirm, setRiderPasswordConfirm] = useState("");
+  const [reviewing, setReviewing] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -222,16 +226,16 @@ export default function AdminPage() {
   }
 
   const openEditProductModal = (p: Product) => {
-    const price = Math.round(p.pricePaise / 100);
-    const mrp = Math.round(p.mrpPaise / 100);
+    const price = p.pricePaise / 100;
+    const mrp = p.mrpPaise / 100;
     const pct = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
     setEditModal({
       product: p,
       priceRupees: String(price),
       mrpRupees: String(mrp),
       discountPct: String(pct),
-      isBestseller: false,
-      isDeal: p.mrpPaise > p.pricePaise,
+      isBestseller: p.isBestseller ?? false,
+      isDeal: p.isDeal ?? false,
       imageDataUrl: undefined,
     });
   };
@@ -625,6 +629,7 @@ export default function AdminPage() {
   const leafCategories = useMemo(() => {
     const list: { id: string; label: string }[] = [];
     for (const parent of data?.categories ?? []) {
+      if (!parent.children?.length) list.push({ id: parent.id, label: parent.name });
       for (const child of parent.children ?? []) {
         list.push({ id: child.id, label: `${parent.name} → ${child.name}` });
       }
@@ -654,6 +659,23 @@ export default function AdminPage() {
 
 
 
+
+  async function reviewApplication(application: PartnerApplication, decision: "approve" | "reject") {
+    const action = decision === "approve" ? "Approve" : "Reject";
+    if (reviewing || !window.confirm(`${action} ${application.role} application for ${application.email}?`)) return;
+    setReviewing(true);
+    try {
+      await adminFetch(`/admin/partner-applications/${application.id}/review`, {
+        method: "POST", body: JSON.stringify({ decision }),
+      });
+      notify(decision === "approve" ? "Partner account activated" : "Application rejected");
+      await loadOverview();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Review failed");
+    } finally {
+      setReviewing(false);
+    }
+  }
 
   if (!adminToken) {
     return (
@@ -786,6 +808,7 @@ export default function AdminPage() {
             {([
               { id: "orders", label: `Orders (${orderTotal})` },
               { id: "products", label: `Products (${data?.products.length ?? 0})` },
+              { id: "applications", label: `Applications (${data?.applications?.length ?? 0})` },
               { id: "merchants", label: `Merchants (${data?.merchants.length ?? 0})` },
               { id: "riders", label: `Riders (${data?.riders?.length ?? 0})` },
               { id: "coupons", label: `Coupons (${data?.coupons?.length ?? 0})` },
@@ -799,6 +822,26 @@ export default function AdminPage() {
 
         {loading && !data ? (
           <div className="h-64 animate-pulse rounded-2xl bg-zinc-200" />
+        ) : tab === "applications" ? (
+          <section className="space-y-3">
+            <h2 className="text-xl font-black">Partner applications</h2>
+            <p className="text-sm">Verify the identity and contact details before approving access. Rejecting deletes the application.</p>
+            {!data?.applications?.length && <p className="rounded-xl bg-white p-5">No applications waiting for review.</p>}
+            {data?.applications?.map(item => (
+              <article key={item.id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-violet-100 bg-white p-5">
+                <div className="min-w-0 space-y-1 text-sm break-words">
+                  <p className="text-xs font-bold uppercase text-violet-700">{item.role} · {new Date(item.createdAt).toLocaleDateString()}</p>
+                  <h3 className="text-lg font-bold">{item.name}</h3>
+                  <p>{item.email} · {item.phone}</p>
+                  <p>{item.details}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button disabled={reviewing} onClick={() => reviewApplication(item, "reject")} className="rounded-xl border px-4 py-2 font-bold text-red-700">Reject</button>
+                  <button disabled={reviewing} onClick={() => reviewApplication(item, "approve")} className="rounded-xl bg-violet-700 px-4 py-2 font-bold text-white">Approve</button>
+                </div>
+              </article>
+            ))}
+          </section>
         ) : tab === "orders" ? (
           <section className="space-y-3">
             {orders.length === 0 ? (
@@ -1809,29 +1852,38 @@ export default function AdminPage() {
             onClick={(e) => e.stopPropagation()}
             onSubmit={async (e) => {
               e.preventDefault();
-              await adminFetch(`/admin/products/${editModal.product.id}`, {
-                method: "PATCH",
-                body: JSON.stringify({
-                  pricePaise: Math.max(
-                    100,
-                    Math.round(Number(editModal.priceRupees) * 100),
-                  ),
-                  mrpPaise: Math.max(
-                    100,
-                    Math.round(Number(editModal.mrpRupees) * 100),
-                  ),
-                  isBestseller: editModal.isBestseller,
-                  isDeal: editModal.isDeal,
-                  ...(editModal.imageDataUrl !== undefined
-                    ? { imageDataUrl: editModal.imageDataUrl }
-                    : {}),
-                }),
-              });
-              notify(`Saved ${editModal.product.name}`);
-              setEditModal(null);
-              loadOverview();
+              try {
+                await adminFetch(`/admin/products/${editModal.product.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({
+                    name: editModal.product.name,
+                    brand: editModal.product.brand,
+                    unit: editModal.product.unit,
+                    description: editModal.product.description,
+                    categoryId: editModal.product.categoryId,
+                    pricePaise: Math.max(
+                      100,
+                      Math.round(Number(editModal.priceRupees) * 100),
+                    ),
+                    mrpPaise: Math.max(
+                      100,
+                      Math.round(Number(editModal.mrpRupees) * 100),
+                    ),
+                    isBestseller: editModal.isBestseller,
+                    isDeal: editModal.isDeal,
+                    ...(editModal.imageDataUrl !== undefined
+                      ? { imageDataUrl: editModal.imageDataUrl }
+                      : {}),
+                  }),
+                });
+                notify(`Saved ${editModal.product.name}`);
+                setEditModal(null);
+                loadOverview();
+              } catch (err) {
+                notify(err instanceof Error ? err.message : "Unable to save product");
+              }
             }}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-6 shadow-2xl"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -1859,6 +1911,41 @@ export default function AdminPage() {
               </button>
             </div>
 
+            <div className="grid grid-cols-2 gap-3">
+              {(["name", "brand", "unit", "description"] as const).map((field) => (
+                <label key={field} className={`text-xs font-bold capitalize ${field === "name" || field === "description" ? "col-span-2" : ""}`}>
+                  {field}
+                  <input
+                    required={field !== "description"}
+                    minLength={field === "name" ? 2 : undefined}
+                    maxLength={{ name: 80, brand: 60, unit: 30, description: 300 }[field]}
+                    value={editModal.product[field]}
+                    onChange={(e) => setEditModal({
+                      ...editModal,
+                      product: { ...editModal.product, [field]: e.target.value },
+                    })}
+                    className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+              ))}
+              <label className="col-span-2 text-xs font-bold">
+                Category
+                <select
+                  value={editModal.product.categoryId}
+                  onChange={(e) => setEditModal({
+                    ...editModal,
+                    product: { ...editModal.product, categoryId: e.target.value },
+                  })}
+                  className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm font-normal"
+                >
+                  {!leafCategories.some(c => c.id === editModal.product.categoryId) && (
+                    <option value={editModal.product.categoryId}>{editModal.product.categoryName}</option>
+                  )}
+                  {leafCategories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                </select>
+              </label>
+            </div>
+
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] font-extrabold uppercase text-[#706D83]">
@@ -1868,6 +1955,7 @@ export default function AdminPage() {
                   required
                   type="number"
                   min={1}
+                  step="0.01"
                   value={editModal.mrpRupees}
                   onChange={(e) => {
                     const mrp = Number(e.target.value) || 0;
@@ -1898,6 +1986,8 @@ export default function AdminPage() {
                   required
                   type="number"
                   min={1}
+                  step="0.01"
+                  max={editModal.mrpRupees}
                   value={editModal.priceRupees}
                   onChange={(e) => {
                     const price = Number(e.target.value) || 0;
@@ -1937,7 +2027,7 @@ export default function AdminPage() {
                     const mrp = Number(editModal.mrpRupees) || 0;
                     const newPrice = Math.max(
                       1,
-                      Math.round(mrp * (1 - pct / 100)),
+                      Math.round(mrp * (100 - pct)) / 100,
                     );
                     setEditModal((prev) =>
                       prev
@@ -2021,6 +2111,7 @@ export default function AdminPage() {
               <button
                 type="button"
                 onClick={async () => {
+                  if (!window.confirm("Permanently delete this product?")) return;
                   try {
                     await adminFetch(`/admin/products/${editModal.product.id}`, {
                       method: "DELETE",

@@ -34,7 +34,7 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
         aria-label={fav ? `Remove ${product.name} from saved` : `Save ${product.name}`}
         className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-white/85 text-sm shadow-sm backdrop-blur-sm transition hover:scale-110"
       >
-        <span className={fav ? "text-rose-500" : "text-zinc-400"}>
+        <span className={fav ? "saved-heart text-rose-500" : "text-zinc-400"}>
           {fav ? "♥" : "♡"}
         </span>
       </button>
@@ -45,7 +45,7 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
         className="text-left focus:outline-none"
       >
         <div
-          className="relative flex h-34 w-full items-center justify-center overflow-hidden rounded-xl border border-black/[0.04]"
+          className="product-art relative flex h-34 w-full items-center justify-center overflow-hidden rounded-xl border border-black/[0.04]"
           style={{
             background: `radial-gradient(circle at 50% 35%, #ffffffaa 0%, ${product.tint} 75%)`,
           }}

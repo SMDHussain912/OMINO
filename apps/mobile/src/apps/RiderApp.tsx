@@ -1,3 +1,5 @@
+import { PartnerForm } from "@/components/PartnerForm";
+import { deliveryDirections, type LatLng } from "@omino/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -7,9 +9,10 @@ import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 type RiderOrder = {
   id: string; status: string; paymentMethod: string; paymentStatus?: string;
   etaMinutes?: number; bill: { grandTotalPaise: number };
-  address: { label?: string; line1: string; city: string; pincode: string };
+  tracking?: { customerCoords?: LatLng | null };
+  address: { label?: string; line1: string; line2?: string; landmark?: string; city: string; pincode: string };
   customerPhone?: string; customerName?: string | null;
-  items?: Array<{ productId: string; name: string; emoji?: string; unit?: string; quantity: number }>;
+  items?: { productId: string; name: string; emoji?: string; unit?: string; quantity: number }[];
 };
 type RiderRequest = {
   id: string; status: string; pincode: string; description: string;
@@ -107,16 +110,7 @@ export default function RiderApp() {
 
   const chatRequestIsActive = requests.some(item => item.id === chatRequestId && item.status === "accepted");
   useEffect(() => {
-    if (!token || !chatRequestId) {
-      setChatMessages([]);
-      setChatDraft("");
-      return;
-    }
-    if (!chatRequestIsActive) {
-      setChatRequestId(null);
-      setChatMessages([]);
-      return;
-    }
+    if (!token || !chatRequestId || !chatRequestIsActive) return;
     let cancelled = false;
     const loadMessages = async () => {
       if (chatPollInFlightRef.current === chatRequestId) return;
@@ -187,7 +181,7 @@ export default function RiderApp() {
       await refreshWorkspace(data.token);
       await mobileStorage.setToken(data.token);
       await mobileStorage.setRiderName(data.rider?.name ?? "Rider");
-      setToken(data.token); setRiderName(data.rider?.name ?? "Rider");
+      setPassword(""); setShowPassword(false); setToken(data.token); setRiderName(data.rider?.name ?? "Rider");
       void registerNativePush("rider", data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Sign in failed"); }
     finally { setBusy(false); }
@@ -233,7 +227,7 @@ export default function RiderApp() {
     if (token) { await unregisterNativePush("rider", token); await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined); }
     await mobileStorage.setToken(null);
     await mobileStorage.setRiderName(null);
-    setToken(null); setOrders([]); setRequests([]); setRiderName("");
+    setLastLocationAt(""); setToken(null); setOrders([]); setRequests([]); setRiderName("");
     setChatRequestId(null); setChatMessages([]); setChatDraft("");
   }
 
@@ -243,35 +237,26 @@ export default function RiderApp() {
     .map(order => order.id)
     .join(",");
 
-  useEffect(() => {
-    if (!token) {
-      setGpsStatus("Sign in to enable delivery location sharing");
-      return;
-    }
-    if (!online) {
-      setGpsStatus("Location sharing paused while offline");
-      return;
-    }
-    if (!activeDeliveryIds) {
-      setGpsStatus("Waiting for an active delivery");
-      return;
-    }
-    if (Platform.OS === "web") {
-      setGpsStatus("Live GPS tracking is available in the Android and iOS app");
-      return;
-    }
+  const gpsPaused = !token ? "Sign in to enable delivery location sharing"
+    : !online ? "Location sharing paused while offline"
+    : !activeDeliveryIds ? "Waiting for an active delivery"
+    : Platform.OS === "web" ? "Live GPS tracking is available in the Android and iOS app"
+    : null;
 
+  useEffect(() => {
+    if (gpsPaused || !token) return;
     let cancelled = false;
     let subscription: Location.LocationSubscription | null = null;
+    let receivedFix = false;
 
     async function startLocationSharing() {
-      setGpsStatus("Requesting location permission…");
       const permission = await Location.requestForegroundPermissionsAsync();
+      if (cancelled) return;
       if (permission.status !== "granted") {
         setGpsStatus("Location permission denied — enable it in device settings");
         return;
       }
-      if (cancelled) return;
+      setGpsStatus("Starting location sharing…");
 
       subscription = await Location.watchPositionAsync(
         {
@@ -281,7 +266,7 @@ export default function RiderApp() {
         },
         async position => {
           if (cancelled) return;
-          setLastLocationAt(new Date(position.timestamp).toLocaleTimeString());
+          receivedFix = true;
           const coordinates = {
             lat: position.coords.latitude,
             lng: position.coords.longitude,
@@ -303,7 +288,10 @@ export default function RiderApp() {
               const data = await failed.json().catch(() => ({}));
               throw new Error(data.error ?? "Unable to share rider location");
             }
-            if (!cancelled) setGpsStatus("Sharing live location with the customer");
+            if (!cancelled) {
+              setLastLocationAt(new Date(position.timestamp).toLocaleTimeString());
+              setGpsStatus("Sharing live location with the customer");
+            }
           } catch (e) {
             if (!cancelled) {
               setGpsStatus(e instanceof Error ? e.message : "Location update failed");
@@ -312,7 +300,7 @@ export default function RiderApp() {
         },
       );
       if (cancelled) subscription.remove();
-      else setGpsStatus("GPS active — waiting for first location fix");
+      else if (!receivedFix) setGpsStatus("GPS active — waiting for first location fix");
     }
 
     void startLocationSharing().catch(e => {
@@ -323,7 +311,7 @@ export default function RiderApp() {
       cancelled = true;
       subscription?.remove();
     };
-  }, [token, online, activeDeliveryIds]);
+  }, [token, gpsPaused, activeDeliveryIds]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -336,6 +324,7 @@ export default function RiderApp() {
             <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="Rider email address" placeholderTextColor="#A1A1AA" style={styles.input} />
             <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#A1A1AA" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
             <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Sign in</Text>}</Pressable>
+            <PartnerForm role="rider" />
           </View>
         ) : (
           <>
@@ -347,8 +336,8 @@ export default function RiderApp() {
               </View>
             </View>
             <View style={styles.gpsPanel}>
-              <Text style={styles.gpsText}>📍 {gpsStatus}</Text>
-              {!!lastLocationAt && <Text style={styles.gpsTime}>Last location update: {lastLocationAt}</Text>}
+              <Text style={styles.gpsText}>📍 {gpsPaused ?? gpsStatus}</Text>
+              {!gpsPaused && !!lastLocationAt && <Text style={styles.gpsTime}>Last location update: {lastLocationAt}</Text>}
             </View>
             <View style={styles.tabs}>
               <Pressable onPress={() => setActiveTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>📦 Deliveries ({activeOrders.length})</Text></Pressable>
@@ -366,7 +355,11 @@ export default function RiderApp() {
                   <Text style={styles.muted}>{new Date(request.createdAt).toLocaleString()}</Text>
                   <View style={styles.requestActions}>
                     {request.status === "dispatched" && <Pressable disabled={busy} onPress={() => updateRequest(request, "accept")} style={styles.requestAccept}><Text style={styles.primaryText}>Accept request</Text></Pressable>}
-                    {request.status === "accepted" && <Pressable onPress={() => setChatRequestId(current => current === request.id ? null : request.id)} style={styles.secondary}><Text style={styles.secondaryText}>{chatRequestId === request.id ? "Close chat" : "Chat with customer"}</Text></Pressable>}
+                    {request.status === "accepted" && <Pressable onPress={() => {
+                      setChatMessages([]);
+                      setChatDraft("");
+                      setChatRequestId(current => current === request.id ? null : request.id);
+                    }} style={styles.secondary}><Text style={styles.secondaryText}>{chatRequestId === request.id ? "Close chat" : "Chat with customer"}</Text></Pressable>}
                     {request.status !== "completed" && <Pressable disabled={busy} onPress={() => updateRequest(request, "complete")} style={styles.primary}><Text style={styles.primaryText}>Mark completed</Text></Pressable>}
                   </View>
                   {chatRequestId === request.id && request.status === "accepted" && (
@@ -399,7 +392,12 @@ export default function RiderApp() {
                   <Text style={styles.address}>{order.address.label ? `${order.address.label}: ` : ""}{order.address.line1}, {order.address.city} - {order.address.pincode}</Text>
                   {(order.items ?? []).map(item => <Text key={item.productId} style={styles.muted}>{item.emoji ?? "•"} {item.name} ({item.unit ?? "unit"}) × {item.quantity}</Text>)}
                   {!!order.customerPhone && <Pressable onPress={() => Linking.openURL(`tel:${order.customerPhone}`)}><Text style={styles.link}>📞 Call customer · {order.customerPhone}</Text></Pressable>}
-                  <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${order.address.line1}, ${order.address.city}, ${order.address.pincode}`)}`)}><Text style={styles.link}>🗺️ Navigate to customer</Text></Pressable>
+                  <Pressable onPress={() => {
+                    Linking.openURL(deliveryDirections(order.address, order.tracking?.customerCoords))
+                      .catch(() => Alert.alert("Could not open Maps", "Open your maps app and enter the delivery address."));
+                  }}>
+                    <Text style={styles.link}>🗺️ Navigate to customer</Text>
+                  </Pressable>
                   <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
                   {order.status === "packing" && <Pressable disabled={busy} onPress={() => updateStatus(order, "out_for_delivery")} style={styles.primary}><Text style={styles.primaryText}>📦 Pick up crate / Start delivery</Text></Pressable>}
                   {order.status === "out_for_delivery" && <Pressable disabled={busy} onPress={() => updateStatus(order, "delivered")} style={styles.primary}><Text style={styles.primaryText}>{order.paymentMethod === "cod" ? `Collect ${money(order.bill.grandTotalPaise)} & deliver` : "Confirm delivery"}</Text></Pressable>}

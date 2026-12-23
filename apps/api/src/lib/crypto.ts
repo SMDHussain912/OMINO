@@ -2,6 +2,7 @@ import {
   createHash,
   randomBytes,
   randomInt,
+  scrypt,
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
@@ -31,4 +32,14 @@ export function verifyPassword(password: string, stored: string): boolean {
   const expected = Buffer.from(hexHash, "hex");
   if (derived.length !== expected.length) return false;
   return timingSafeEqual(derived, expected);
+}
+
+export function hashPartnerPassword(password: string): Promise<string> {
+  const salt = randomBytes(16).toString("hex");
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, 64, (error, key) => {
+      if (error) reject(error);
+      else resolve(`${salt}:${key.toString("hex")}`);
+    });
+  });
 }

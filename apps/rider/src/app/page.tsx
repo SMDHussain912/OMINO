@@ -1,7 +1,9 @@
 "use client";
 
+import { PartnerForm } from "../../../web/src/components/PartnerForm";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage, type Product } from "@omino/shared";
+import { deliveryDirections, formatInr, type AdminOrder, type CustomRequest, type CustomRequestMessage, type Product } from "@omino/shared";
 import { API_URL } from "@/lib/api";
 import { enableWebPush, disableWebPush } from "@/lib/push";
 import {
@@ -621,7 +623,7 @@ export default function RiderPanelPage() {
             </span>
           </div>
           <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#14181F]">Delivery Partner Login</h1>
-          <p className="mt-1 text-xs text-[#706D83]">Sign in using the email and password provided by your OMINO administrator.</p>
+          <p className="mt-1 text-xs text-[#706D83]">Sign in after approval or apply below.</p>
           <form onSubmit={(e) => { e.preventDefault(); void signIn(); }} className="mt-4 space-y-3">
             <input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Rider email address" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-[#14181F] focus:border-[#6554D9] focus:outline-none" />
             <div className="relative flex gap-2">
@@ -631,6 +633,7 @@ export default function RiderPanelPage() {
             {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
             <button type="submit" disabled={loginLoading} className="w-full rounded-xl bg-[#6554D9] py-3 text-sm font-extrabold text-white disabled:cursor-wait disabled:opacity-50">{loginLoading ? "Please wait..." : "Sign in"}</button>
           </form>
+          <PartnerForm role="rider" base={API_URL} />
         </div>
       </div>
     );
@@ -844,10 +847,7 @@ export default function RiderPanelPage() {
           </div>
         ) : (
           activeDeliveries.map((order) => {
-            const c = order.tracking?.customerCoords;
-            const navUrl = c
-              ? `https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lng}#map=16/${c.lat}/${c.lng}`
-              : "#";
+            const navUrl = deliveryDirections(order.address, order.tracking?.customerCoords);
             return (
               <div
                 key={order.id}
@@ -865,7 +865,7 @@ export default function RiderPanelPage() {
                     </h2>
                     <p className="text-xs text-[#706D83]">
                       📍 {order.address.label}: {order.address.line1},{" "}
-                      {order.address.pincode}
+                      {[order.address.line2, order.address.landmark, order.address.city, order.address.pincode].filter(Boolean).join(", ")}
                     </p>
                   </div>
                   <div className="text-right">
@@ -900,7 +900,7 @@ export default function RiderPanelPage() {
                       rel="noreferrer"
                       className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F]"
                     >
-                      🗺️ Navigate
+                      🗺️ Directions
                     </a>
                     <button
                       type="button"

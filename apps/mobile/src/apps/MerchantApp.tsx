@@ -1,3 +1,4 @@
+import { PartnerForm } from "@/components/PartnerForm";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -87,7 +88,7 @@ export default function MerchantApp() {
         body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
       });
       await SecureStore.setItemAsync(TOKEN_KEY, data.token);
-      setToken(data.token); setMerchant(data.merchant); setPassword("");
+      setToken(data.token); setMerchant(data.merchant); setPassword(""); setShowPassword(false);
       void registerNativePush("merchant", data.token);
       await loadOrders(data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to sign in"); }
@@ -153,6 +154,7 @@ export default function MerchantApp() {
           <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={[styles.primary, (busy || !email.trim() || !password) && styles.disabled]}>
             {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Sign in to store</Text>}
           </Pressable>
+            <PartnerForm role="merchant" />
         </View>
         {!!error && <Text style={styles.error}>{error}</Text>}
         <Text style={styles.footer}>Secure merchant access · ArcOrganization</Text>

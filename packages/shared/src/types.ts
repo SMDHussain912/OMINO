@@ -60,6 +60,8 @@ export type Product = {
   categoryName: string;
   merchantId?: string;
   merchantName?: string;
+  isBestseller?: boolean;
+  isDeal?: boolean;
   variants?: ProductVariant[];
 };
 

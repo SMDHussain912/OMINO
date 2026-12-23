@@ -66,10 +66,10 @@ Customer checkout explains the trust-first launch policy: customers place the or
 
 - **Customer:** `apps/web` (storefront) and `apps/mobile` (Expo). Customer access uses customer sessions.
 - **Admin:** `apps/admin`. Admin login creates an individual admin session; production API access requires that session. The shared `X-Admin-Key` development fallback is disabled in production.
-- **Rider:** `apps/rider`. Riders authenticate with their own OTP-backed rider sessions; inactive or expired rider sessions are rejected.
+- **Rider:** `apps/rider`. Riders sign in with an approved email and password. The API checks that the rider and session are active.
 - **API:** `apps/api` is the shared backend. Keep its database credentials, Google Drive OAuth credentials, and other secrets only in the API hosting environment.
 
-Deploy the customer web, admin web, and rider web as separate applications with separate hostnames. Do not expose admin or rider pages as customer navigation links. The API still enforces authorization independently; hiding a page is not an access-control boundary.
+Deploy the customer web, admin web, and rider web as separate applications with separate hostnames. Keep admin access separate from public app downloads. The API still enforces authorization independently; hiding a page is not an access-control boundary.
 
 ### Required production environment
 
@@ -111,7 +111,7 @@ The Rider portal uses the browser Geolocation API and sends location updates onl
 
 ### WhatsApp OTP delivery
 
-WhatsApp is the primary OTP channel for both customers and riders. The API attempts Meta WhatsApp Cloud API first, then Twilio WhatsApp. SMS is used only as a fallback if WhatsApp delivery is unavailable. The API response reports the channel actually used so the client can show an accurate message.
+For legacy phone verification, WhatsApp is the primary OTP channel. The API attempts Meta WhatsApp Cloud API first, then Twilio WhatsApp. SMS is used only as a fallback if WhatsApp delivery is unavailable. The API response reports the channel actually used so the client can show an accurate message.
 
 For Meta WhatsApp Cloud API, configure an approved WhatsApp Business sender, an access token, and an approved authentication/OTP template (the default template name is `omino_otp`, language `en`, with the OTP as the first body parameter). Set these variables on the API service only:
 
@@ -132,3 +132,23 @@ TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
 The sender must be approved and able to message the target users. Complete Meta business verification/template approval and comply with WhatsApp opt-in and messaging rules before production launch. Never expose these credentials in customer, admin, rider or mobile builds. Test delivery to real opted-in numbers before opening registration.
 
 OTP requests are throttled by IP and phone number. The current rate limiter is in-memory per API process; use a shared Redis-backed limiter before running multiple API instances so limits are consistent across replicas.
+
+## App directory and partner registration
+
+The storefront links to `/apps`. This public page opens the customer, rider and merchant Android apps through their Expo schemes. It also offers partner application forms. The admin app is excluded.
+
+The web server reads these optional settings.
+
+| Setting | Purpose |
+| --- | --- |
+| `OMINO_CUSTOMER_ANDROID_URL` | HTTPS download or store listing for the customer app |
+| `OMINO_RIDER_ANDROID_URL` | HTTPS download or store listing for riders |
+| `OMINO_MERCHANT_ANDROID_URL` | HTTPS download or store listing for merchants |
+| `OMINO_RIDER_WEB_URL` | Rider portal web address |
+| `OMINO_MERCHANT_WEB_URL` | Merchant portal web address |
+
+For public distribution, configure the three Android URLs with signed releases. Without those settings the download routes use unexpired GitHub Actions ZIP artifacts from the repository's main branch. GitHub requires sign-in. An expired build or unavailable API leads to a fallback page.
+
+Run the API database migrations before deploying the clients. The new table is defined in `apps/api/drizzle/0020_partner_applications.sql`. Rebuild the Expo variants to ship the forms and review controls. Include each web origin in the API's `ALLOWED_ORIGINS`.
+
+Riders and merchants choose a password when applying. The API stores a salted hash and creates no account until approval. Admins review up to 100 pending applications at a time, oldest first, under **Applications** on the web or **Overview** in Expo. Verify contact details independently before approving. Approval creates a partner account. Rejection deletes the pending application and allows reapplication. Communicate the decision directly to the applicant. This flow does not send email or SMS.
