@@ -1,5 +1,8 @@
+import { SafeAreaView } from "react-native-safe-area-context";
+import Animated from "react-native-reanimated";
+import { enterPanel, LoadingMark } from "@/components/Motion";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { API_URL, mobileStorage } from "@/lib/api";
 import type { PartnerApplication, AdminServiceArea, Category, DynamicCoupon } from "@omino/shared";
@@ -753,13 +756,13 @@ export default function AdminApp() {
       <ScrollView contentContainerStyle={!token ? [styles.content, styles.authContent] : styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>OMINO <Text style={styles.accent}>ADMIN</Text></Text>
         <Text style={styles.sub}>ArcOrganization · Operations console</Text>
-        {!authReady ? (<View style={styles.panel}><ActivityIndicator color="#6554D9" /><Text style={styles.muted}>Restoring secure session…</Text></View>) : !token ? (
-          <View style={styles.panel}>
+        {!authReady ? <LoadingMark label="Restoring your session…" /> : !token ? (
+          <Animated.View entering={enterPanel} style={[styles.panel, { width: "100%", maxWidth: 480, alignSelf: "center" }]}>
             <Text style={styles.heading}>Administrator sign in</Text>
             <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Admin email" placeholderTextColor="#A1A1AA" style={styles.input} />
             <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#A1A1AA" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
             <Pressable disabled={busy || !email || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#101820" /> : <Text style={styles.primaryText}>Sign in securely</Text>}</Pressable>
-          </View>
+          </Animated.View>
         ) : (
           <>
             <View style={styles.toolbar}>
@@ -1100,7 +1103,7 @@ const styles = StyleSheet.create({
   heading: { color: "#14181F", fontSize: 18, fontWeight: "800", textAlign: "center" },
   input: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 12, padding: 12, color: "#14181F", width: "100%" },
   passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  passwordInput: { flex: 1 },
+  passwordInput: { flex: 1, minWidth: 0, width: undefined },
   visibilityButton: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12 },
   visibilityText: { color: "#6554D9", fontWeight: "900" },
   categoryCreate: { gap: 8, padding: 12, borderRadius: 12, backgroundColor: "#F7F6FC", borderWidth: 1, borderColor: "#E8E5F2" },

@@ -55,7 +55,7 @@ export default function AppsPage() {
           ))}
         </main>
         <footer className="mt-7 flex flex-wrap justify-between gap-3 text-xs leading-5 text-[#635f77]">
-          <p>GitHub builds require sign-in. Extract the ZIP to find the Android APK.</p>
+          <p>Open the downloaded APK to install. If only a GitHub Actions ZIP is available, sign in and extract it first.</p>
           <Link href="/privacy-policy" className="underline">Privacy policy</Link>
         </footer>
       </div>

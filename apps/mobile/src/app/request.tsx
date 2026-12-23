@@ -1,5 +1,6 @@
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { AudioModule, createAudioPlayer, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
@@ -272,7 +273,7 @@ export default function RequestScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView edges={["top", "left", "right"]} style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.hero}>
           <Text style={styles.eyebrow}>OMINO · ON-DEMAND HELP</Text>
@@ -357,7 +358,7 @@ export default function RequestScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F7F6FC" }, content: { flexGrow: 1, padding: 16, paddingBottom: 150, gap: 14 },
+  safe: { flex: 1, backgroundColor: "#F7F6FC" }, content: { flexGrow: 1, padding: 16, paddingBottom: 24, gap: 14 },
   hero: { backgroundColor: "#6554D9", borderRadius: 18, padding: 20, gap: 8 }, eyebrow: { color: "#6554D9", fontSize: 10, fontWeight: "900", letterSpacing: 1.5 },
   title: { color: "#FFFFFF", fontSize: 27, fontWeight: "900" }, heroText: { color: "#D7D1FF", fontSize: 13, lineHeight: 19 },
   card: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 16, gap: 12, borderWidth: 1, borderColor: "#E8E5F2" },

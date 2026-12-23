@@ -1,8 +1,8 @@
+import { LoadingMark } from "@/components/Motion";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import * as Location from "expo-location";
 import {
-  ActivityIndicator,
   Alert,
   Linking,
   Modal,
@@ -345,7 +345,7 @@ export default function HomeScreen() {
             </View>
             {searchError ? (
               <View style={styles.errorBox}>
-                <Text style={styles.errorTitle}>Search couldn't be completed</Text>
+                <Text style={styles.errorTitle}>Search couldn&apos;t be completed</Text>
                 <Text style={styles.errorSub}>{searchError}</Text>
                 <Pressable onPress={() => setSearchRetry((value) => value + 1)} style={styles.errorBtn}>
                   <Text style={styles.errorBtnText}>Retry search</Text>
@@ -366,11 +366,14 @@ export default function HomeScreen() {
             )}
           </View>
         ) : loading ? (
+          <>
+          <LoadingMark label="Finding essentials nearby…" />
           <View style={styles.grid}>
             {Array.from({ length: 6 }).map((_, i) => (
               <View key={i} style={styles.skeleton} />
             ))}
           </View>
+          </>
         ) : error ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorTitle}>{error}</Text>
@@ -858,7 +861,7 @@ const styles = StyleSheet.create({
     backgroundColor: OminoTheme.page,
     paddingHorizontal: 14,
     paddingTop: 16,
-    paddingBottom: 150,
+    paddingBottom: 24,
     gap: 20,
   },
   section: { gap: 12 },

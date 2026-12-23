@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   loginBtnText: { fontSize: 12, fontWeight: "700", color: OminoTheme.title },
-  content: { padding: 14, paddingBottom: 150, gap: 14 },
+  content: { padding: 14, paddingBottom: 24, gap: 14 },
   headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { fontSize: 18, fontWeight: "800", color: OminoTheme.title },
   backLink: { fontSize: 12, fontWeight: "800", color: OminoTheme.primary },

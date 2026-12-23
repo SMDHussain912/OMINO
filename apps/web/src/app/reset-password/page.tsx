@@ -39,7 +39,7 @@ function ResetPasswordForm() {
         <p className="text-xs font-extrabold tracking-[0.2em] text-emerald-700">OMINO</p>
         <h1 className="mt-3 text-2xl font-extrabold text-zinc-900">Reset your password</h1>
         <p className="mt-2 text-sm text-zinc-500">Choose a new password for your account.</p>
-        <form onSubmit={submit} className="mt-6 space-y-3">
+        <form onSubmit={submit} className="omino-auth mt-6 space-y-3">
           <input type="password" required minLength={10} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="New password (10+ characters)" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm outline-none focus:border-emerald-700" />
           <input type="password" required minLength={10} autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Confirm new password" className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm outline-none focus:border-emerald-700" />
           <button disabled={busy || !token} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{busy ? "Updating..." : "Update password"}</button>

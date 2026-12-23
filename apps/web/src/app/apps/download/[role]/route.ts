@@ -1,3 +1,4 @@
+import { androidPackages, findAndroidUpdate } from "@omino/shared";
 import { NextResponse } from "next/server";
 
 const repository = "smdgamekingindo-TN/OMINO";
@@ -13,6 +14,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ role
   }
   const url = process.env[`OMINO_${role.toUpperCase()}_ANDROID_URL`];
   if (url && URL.canParse(url) && new URL(url).protocol === "https:") return NextResponse.redirect(url);
+
+  const release = await findAndroidUpdate(androidPackages[role], 0, AbortSignal.timeout(5000));
+  if (release) return NextResponse.redirect(release.url);
 
   try {
     const response = await fetch(`https://api.github.com/repos/${repository}/actions/artifacts?name=omino-${role}-apk&per_page=20`, {

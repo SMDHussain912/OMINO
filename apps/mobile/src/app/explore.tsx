@@ -440,10 +440,10 @@ const styles = StyleSheet.create({
   subTabActive: { borderColor: OminoTheme.primary, backgroundColor: OminoTheme.primarySoft },
   subTabText: { fontSize: 11, fontWeight: "700", color: "#3F3F46" },
   subTabTextActive: { color: OminoTheme.primary, fontWeight: "800" },
-  gridContent: { padding: 10, paddingBottom: 150 },
+  gridContent: { padding: 10, paddingBottom: 24 },
   skeletonCard: { width: "48%", height: 208, borderRadius: 16, backgroundColor: "#F4F4F5" },
   grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 },
-  searchContent: { padding: 14, paddingBottom: 150, gap: 12 },
+  searchContent: { padding: 14, paddingBottom: 24, gap: 12 },
   emptyBox: {
     borderRadius: 16,
     borderWidth: 1,

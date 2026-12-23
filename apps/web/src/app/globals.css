@@ -410,3 +410,27 @@ input, select, textarea { min-width: 0; }
     50% { transform: translateY(1px) rotate(2deg); }
   }
 }
+
+@keyframes accountEnter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes accountSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .omino-auth { animation: accountEnter 280ms ease-out; }
+  .omino-auth button[aria-busy="true"]::before {
+    content: "";
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    margin-right: .6em;
+    vertical-align: -.15em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: accountSpin .75s linear infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .omino-skeleton::after { animation: none; }
+}

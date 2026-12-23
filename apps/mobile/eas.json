@@ -6,6 +6,7 @@
   "build": {
     "client-preview": {
       "distribution": "internal",
+      "autoIncrement": true,
       "channel": "preview",
       "env": {
         "OMINO_APP_VARIANT": "client",
@@ -15,6 +16,7 @@
     },
     "admin-preview": {
       "distribution": "internal",
+      "autoIncrement": true,
       "channel": "preview",
       "env": {
         "OMINO_APP_VARIANT": "admin",
@@ -24,6 +26,7 @@
     },
     "rider-preview": {
       "distribution": "internal",
+      "autoIncrement": true,
       "channel": "preview",
       "env": {
         "OMINO_APP_VARIANT": "rider",
@@ -33,6 +36,7 @@
     },
     "merchant-preview": {
       "distribution": "internal",
+      "autoIncrement": true,
       "channel": "preview",
       "env": {
         "OMINO_APP_VARIANT": "merchant",

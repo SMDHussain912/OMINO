@@ -159,3 +159,11 @@ Riders and merchants choose a password when applying. The API stores a salted ha
 - For optional Google routing, set `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` to a browser key restricted to the intended origins and Maps APIs. Otherwise the tracker uses OpenStreetMap with a Google Maps directions link. Keep server-only credentials separate.
 - The manual Expo build workflow is `.github/workflows/expo-android.yml`. The Capacitor beta workflow remains in `.github/workflows/android-release.yml`. The static Android storefront uses `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_APP_DIRECTORY` for hosted endpoints.
 - Release the API with the migration before enabling applications on the hosted clients. Check `/health`, the customer catalog and the admin application list after release.
+
+### Native Android releases
+
+Run **OMINO Native Android Builds** manually on main. Leave **build_apks** off for validation only. Enabling it consumes EAS builds and publishes the signed Customer, Rider and Merchant APKs to GitHub Releases after the builds pass. Configure the EXPO_TOKEN Actions secret and Android signing credentials in EAS first. Keep the existing signing keys for in-place upgrades.
+
+Use a long, random, single-line ADMIN_APK_PASSWORD Actions secret to include Admin. Without it, Admin is skipped. Public repository artifacts are readable by signed-in users, so only an encrypted Admin artifact is uploaded for 14 days. Extract the workflow ZIP and run `gpg --output omino-admin.apk --decrypt omino-admin.apk.gpg` locally. Restrict access to the original EAS build in Expo project settings too. This workflow does not change historical uploads.
+
+Install the first updater-enabled APK manually. Later builds use increasing Android version codes. Customer, Rider and Merchant check the latest stable release manifest on both OMINO repositories when opened and on returning to the foreground after six hours. Users can defer a build for a day or download the matching APK and confirm installation in Android. Keep the latest stable release reserved for these builds. The web apps page also uses this manifest unless an HTTPS download override is configured.

@@ -1,5 +1,8 @@
 import { router, usePathname } from "expo-router";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import Animated from "react-native-reanimated";
+import { enterPanel, popIn } from "./Motion";
+import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { formatInr } from "@omino/shared";
 import { OminoTheme } from "@/constants/theme";
@@ -13,6 +16,14 @@ export function WebBottomBar() {
   const pathname = usePathname();
   const { cart, favorites } = useOmino();
   const itemCount = cart?.itemCount ?? 0;
+
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () => setTyping(true));
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setTyping(false));
+    return () => { shown.remove(); hidden.remove(); };
+  }, []);
+  if (typing) return null;
 
   const tabs: {
     key: string;
@@ -32,7 +43,7 @@ export function WebBottomBar() {
   return (
     <SafeAreaView edges={["bottom"]} style={styles.wrap}>
       {itemCount > 0 && pathname !== "/cart" && (
-        <View style={styles.cartBarWrap}>
+        <Animated.View entering={enterPanel} style={styles.cartBarWrap}>
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push("/cart")}
@@ -53,7 +64,7 @@ export function WebBottomBar() {
             </View>
             <Text style={styles.cartCta}>View Cart →</Text>
           </Pressable>
-        </View>
+        </Animated.View>
       )}
 
       <View style={styles.nav}>
@@ -62,24 +73,25 @@ export function WebBottomBar() {
             key={tab.key}
             accessibilityRole="button"
             accessibilityLabel={tab.label}
-            onPress={() => router.push(tab.href)}
+            accessibilityState={{ selected: tab.active }}
+            onPress={() => { if (!tab.active) router.navigate(tab.href); }}
             style={styles.tab}
           >
-            <Text
+            <Animated.Text key={String(tab.active)} entering={tab.active ? popIn : undefined}
               style={[
                 styles.tabGlyph,
                 { color: tab.color ?? (tab.active ? OminoTheme.primary : OminoTheme.zinc) },
               ]}
             >
               {tab.glyph}
-            </Text>
+            </Animated.Text>
             <Text
               style={[
                 styles.tabLabel,
                 tab.active && { color: OminoTheme.primary },
                 tab.key === "saved" && tab.color ? { color: tab.color } : null,
               ]}
-              numberOfLines={1}
+              adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1}
             >
               {tab.key === "saved" ? `Saved (${favorites.length})` : tab.label}
             </Text>
@@ -92,11 +104,8 @@ export function WebBottomBar() {
 
 const styles = StyleSheet.create({
   wrap: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 40,
+    backgroundColor: "#FFFFFF",
+    flexShrink: 0,
   },
   cartBarWrap: {
     paddingHorizontal: 12,
