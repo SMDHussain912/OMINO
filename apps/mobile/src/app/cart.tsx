@@ -1,3 +1,4 @@
+import { Artwork, Icon } from "@/components/Artwork";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import * as Location from "expo-location";
@@ -253,7 +254,7 @@ export default function CartScreen() {
         {items.length === 0 ? (
           <View style={{ gap: 12 }}>
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyEmoji}>🛒</Text>
+              <Icon name="Cart" size={46} />
               <Text style={styles.emptyTitle}>Your cart is empty</Text>
               <Text style={styles.emptySub}>
                 Add items from the Home or Browse tab.
@@ -272,7 +273,7 @@ export default function CartScreen() {
                         disabled={itemActionBusy}
                         style={[styles.quickPickCard, itemActionBusy && { opacity: 0.5 }]}
                       >
-                        <Text style={{ fontSize: 22 }}>{p.emoji}</Text>
+                        <Artwork item={p} size={28} />
                         <View style={{ flex: 1 }}>
                           <Text numberOfLines={1} style={styles.itemName}>
                             {p.name}
@@ -291,7 +292,7 @@ export default function CartScreen() {
         ) : (
           <>
             <View style={styles.etaCard}>
-              <Text style={styles.etaIcon}>⏱️</Text>
+              <Icon name="Timer" size={22} />
               <View>
                 <Text style={styles.etaTitle}>
                   {serviceability?.serviceable
@@ -310,7 +311,7 @@ export default function CartScreen() {
                 <Text style={[styles.promoText, { flex: 1 }]}>
                   {remaining > 0
                     ? `Add ${formatInr(remaining)} more for FREE delivery`
-                    : "🎉 Yay! You get FREE delivery on this order"}
+                    : <><Icon name="Gift" size={12} /> Yay! You get FREE delivery on this order</>}
                 </Text>
                 {totalSavingsPaise > 0 && (
                   <Text style={styles.savingsPill}>
@@ -346,7 +347,7 @@ export default function CartScreen() {
                       { backgroundColor: product.tint },
                     ]}
                   >
-                    <Text style={{ fontSize: 22 }}>{product.emoji}</Text>
+                    <Artwork item={product} size={34} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.itemName}>{product.name}</Text>
@@ -628,11 +629,9 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: "800", color: "#1F1F1F" },
   clearText: { fontSize: 13, fontWeight: "700", color: "#DC2626" },
   emptyCard: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 32, alignItems: "center" },
-  emptyEmoji: { fontSize: 46 },
   emptyTitle: { marginTop: 10, fontSize: 16, fontWeight: "800", color: "#1F1F1F" },
   emptySub: { marginTop: 4, fontSize: 12, color: "#71717A", textAlign: "center" },
   etaCard: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 },
-  etaIcon: { fontSize: 22 },
   etaTitle: { fontSize: 14, fontWeight: "800", color: "#1F1F1F" },
   etaSub: { fontSize: 12, color: "#71717A", marginTop: 2 },
   promoBanner: { backgroundColor: "#EFEDFF", borderRadius: 16, padding: 12, borderWidth: 1, borderColor: "#D7D1FF", gap: 8 },

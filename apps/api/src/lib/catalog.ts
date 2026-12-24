@@ -1,7 +1,7 @@
 import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { Category, ComboCrate, Product } from "@omino/shared";
 import { db } from "../db/client";
-import { categories, merchants, products } from "../db/schema";
+import { banners, categories, merchants, products } from "../db/schema";
 
 export function toProduct(row: {
   id: string;
@@ -12,8 +12,7 @@ export function toProduct(row: {
   description: string;
   emoji: string;
   tint: string;
-  imageDataUrl?: string | null;
-  imageDriveFileId?: string | null;
+  imageVersion: string | null;
   pricePaise: number;
   mrpPaise: number;
   isDeal: boolean;
@@ -32,7 +31,7 @@ export function toProduct(row: {
     description: row.description,
     emoji: row.emoji,
     tint: row.tint,
-    imageUrl: row.imageDriveFileId || row.imageDataUrl ? `/products/${row.id}/image` : `/art/${row.slug}.svg`,
+    imageUrl: row.imageVersion ? `/products/${row.id}/image?v=${row.imageVersion}` : `/art/${row.slug}.svg?v=2`,
     pricePaise: row.pricePaise,
     mrpPaise: row.mrpPaise,
     isDeal: row.isDeal,
@@ -53,8 +52,7 @@ const productSelect = {
   description: products.description,
   emoji: products.emoji,
   tint: products.tint,
-  imageDataUrl: products.imageDataUrl,
-  imageDriveFileId: products.imageDriveFileId,
+  imageVersion: sql<string | null>`md5(coalesce(${products.imageDriveFileId}, ${products.imageDataUrl}))`,
   pricePaise: products.pricePaise,
   mrpPaise: products.mrpPaise,
   isDeal: products.isDeal,
@@ -185,26 +183,43 @@ export async function searchProducts(query: string) {
   return matches.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
+// Send small, versioned URLs in lists. Fetch the actual image only when displayed.
+function imagePath(table: typeof banners | typeof categories, kind: "banners" | "categories") {
+  return sql<string | null>`case when ${table.imageDataUrl} is not null then
+    '/catalog-images/' || ${kind}::text || '/' || ${table.id}::text || '?v=' || md5(${table.imageDataUrl}) end`;
+}
+
+export const categoryFields = {
+  id: categories.id, name: categories.name, slug: categories.slug, tint: categories.tint,
+  emoji: categories.emoji, parentId: categories.parentId, sortOrder: categories.sortOrder,
+  imageUrl: imagePath(categories, "categories"),
+};
+export const bannerFields = {
+  id: banners.id, title: banners.title, subtitle: banners.subtitle, tint: banners.tint,
+  emoji: banners.emoji, sortOrder: banners.sortOrder, imageUrl: imagePath(banners, "banners"),
+};
+
 export async function productsForCategory(categoryId: string) {
   const [category] = await db
-    .select()
+    .select(categoryFields)
     .from(categories)
     .where(eq(categories.id, categoryId))
     .limit(1);
   if (!category) return null;
 
   const children = await db
-    .select()
+    .select(categoryFields)
     .from(categories)
     .where(eq(categories.parentId, category.id));
 
-  const ids = children.length ? children.map((child) => child.id) : [category.id];
+  const ids = [category.id, ...children.map((child) => child.id)];
   const items = await listProducts(inArray(products.categoryId, ids));
   return {
     category: {
       id: category.id,
       slug: category.slug,
       name: category.name,
+      imageUrl: category.imageUrl,
       emoji: category.emoji,
       tint: category.tint,
       parentId: category.parentId,
@@ -213,6 +228,7 @@ export async function productsForCategory(categoryId: string) {
           id: child.id,
           slug: child.slug,
           name: child.name,
+          imageUrl: child.imageUrl,
           emoji: child.emoji,
           tint: child.tint,
           parentId: child.parentId,
@@ -224,13 +240,14 @@ export async function productsForCategory(categoryId: string) {
 }
 
 export async function categoryTree() {
-  const rows = await db.select().from(categories).orderBy(categories.sortOrder);
+  const rows = await db.select(categoryFields).from(categories).orderBy(categories.sortOrder);
   const parents = rows.filter((row) => !row.parentId);
   return parents.map(
     (parent): Category => ({
       id: parent.id,
       slug: parent.slug,
       name: parent.name,
+      imageUrl: parent.imageUrl,
       emoji: parent.emoji,
       tint: parent.tint,
       parentId: null,
@@ -240,6 +257,7 @@ export async function categoryTree() {
           id: child.id,
           slug: child.slug,
           name: child.name,
+          imageUrl: child.imageUrl,
           emoji: child.emoji,
           tint: child.tint,
           parentId: child.parentId,

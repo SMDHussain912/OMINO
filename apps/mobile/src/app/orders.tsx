@@ -1,3 +1,4 @@
+import { Artwork, Icon } from "@/components/Artwork";
 import { enterPanel, popIn } from "@/components/Motion";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
@@ -38,7 +39,7 @@ function DeliveryProgress({ progress, status }: { progress: number; status: Orde
     <View style={styles.routeTrack}>
       <Animated.View style={[styles.routeFill, fill]} />
       <Animated.View style={[styles.riderPin, pin]}>
-        <Text style={{ fontSize: 16 }}>{status === "out_for_delivery" ? "🛵" : "📦"}</Text>
+        <Icon name={status === "out_for_delivery" ? "Bike" : "Package"} size={16} />
       </Animated.View>
     </View>
   );
@@ -309,7 +310,7 @@ export default function OrdersScreen() {
         ) : orders.length === 0 ? (
           <View style={styles.emptyCard}>
             {!!ordersRefreshError && <Text style={styles.err}>{ordersRefreshError}</Text>}
-            <Text style={{ fontSize: 40 }}>📦</Text>
+            <Icon name="Package" size={40} />
             <Text style={styles.emptyTitle}>No orders yet</Text>
             <Text style={styles.emptySub}>
               Place an order from your cart to track live delivery here.
@@ -320,7 +321,7 @@ export default function OrdersScreen() {
             <View style={styles.walletCard}>
               <View>
                 <Text style={styles.etaBadge}>
-                  {user.hasOminoPass ? "OMINO WALLET · ✨ PASS" : "OMINO WALLET"}
+                  {user.hasOminoPass ? <>OMINO WALLET · <Icon name="Sparkles" size={12} /> PASS</> : "OMINO WALLET"}
                 </Text>
                 <Text style={styles.walletBalance}>
                   {formatInr(user.walletBalancePaise)}
@@ -386,7 +387,7 @@ export default function OrdersScreen() {
 
                 <View style={styles.mapBox}>
                   <View style={styles.mapLabels}>
-                    <Text style={styles.mapPoint}>🏪 Store</Text>
+                    <Text style={styles.mapPoint}><Icon name="Store" size={12} /> Store</Text>
                     {order.status === "out_for_delivery" && order.tracking?.riderLocationLive && validPoint(order.tracking.riderCoords) && (
                       <Pressable
                         onPress={() => {
@@ -396,11 +397,11 @@ export default function OrdersScreen() {
                           Linking.openURL(url).catch(() => Alert.alert("Could not open Google Maps", "Check your maps app and try again."));
                         }}
                       >
-                        <Text style={styles.openMapLink}>🗺️ View route →</Text>
+                        <Text style={styles.openMapLink}><Icon name="Map" size={12} /> View route →</Text>
                       </Pressable>
                     )}
                     <Text style={styles.mapPoint}>
-                      📍 {order.address.label}
+                      <Icon name="Pin" size={12} /> {order.address.label}
                     </Text>
                   </View>
                   <Text style={styles.locationStatus}>
@@ -423,7 +424,7 @@ export default function OrdersScreen() {
                       </Text>
                       <Text style={styles.riderVehicle}>{rider.vehicle}</Text>
                     </View>
-                    <Text style={styles.riderPhone}>📞 {rider.phone}</Text>
+                    <Text style={styles.riderPhone}><Icon name="Phone" size={12} /> {rider.phone}</Text>
                   </View>
                 )}
 
@@ -451,7 +452,7 @@ export default function OrdersScreen() {
                 <View style={styles.itemsList}>
                   {order.items.map((item) => (
                     <Text key={item.productId} style={styles.itemLine}>
-                      {item.emoji} {item.name} × {item.quantity} —{" "}
+                      <Artwork item={item} size={15} /> {item.name} × {item.quantity} —{" "}
                       {formatInr(item.pricePaise * item.quantity)}
                     </Text>
                   ))}
@@ -459,11 +460,11 @@ export default function OrdersScreen() {
 
                 {order.status === "delivered" && (
                   <View style={styles.feedbackCard}>
-                    <Text style={styles.feedbackTitle}>Delivery completed 🎉</Text>
+                    <Text style={styles.feedbackTitle}>Delivery completed <Icon name="Gift" size={12} /></Text>
                     <Text style={styles.feedbackHint}>How were the products in this order? Your ratings help improve OMINO.</Text>
                     {order.items.map((item) => (
                       <View key={item.productId} style={styles.feedbackItem}>
-                        <Text style={styles.feedbackName}>{item.emoji} {item.name}</Text>
+                        <Text style={styles.feedbackName}><Artwork item={item} size={15} /> {item.name}</Text>
                         {submittedReviews[item.productId] ? (
                           <Text style={styles.feedbackDone}>✓ Feedback submitted</Text>
                         ) : (
@@ -471,7 +472,7 @@ export default function OrdersScreen() {
                             <View style={styles.ratingRow}>
                               {[1, 2, 3, 4, 5].map((rating) => (
                                 <Pressable key={rating} onPress={() => setRatings((prev) => ({ ...prev, [item.productId]: rating }))} style={[styles.ratingButton, ratings[item.productId] === rating && styles.ratingButtonActive]}>
-                                  <Text style={[styles.ratingText, ratings[item.productId] === rating && styles.ratingTextActive]}>{rating} ★</Text>
+                                  <Text style={[styles.ratingText, ratings[item.productId] === rating && styles.ratingTextActive]}>{rating} <Icon name="Star" size={12} color={ratings[item.productId] === rating ? "#fff" : "#B45309"} /></Text>
                                 </Pressable>
                               ))}
                             </View>

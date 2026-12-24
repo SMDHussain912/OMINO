@@ -17,6 +17,7 @@ import {
   type RiderProfile,
   type SupportClaim,
 } from "@omino/shared";
+import { AdminPhoto, CategoryPhoto, photoUrl } from "@/components/AdminPhoto";
 import { API_URL } from "@/lib/api";
 import {
   notifyBrowser,
@@ -63,13 +64,16 @@ type RefundLedgerRow = {
   customerName: string | null;
 };
 
+type AdminCategory = Omit<Category, "children"> & { imageUrl?: string | null; children?: AdminCategory[] };
+const emptyBanner = { title: "", subtitle: "", tint: "#1f4d3a", emoji: "" };
+
 type OverviewPayload = {
   applications?: PartnerApplication[];
   stats: AdminStats;
   products: Product[];
   orders: AdminOrder[];
-  categories: Category[];
-  banners: Banner[];
+  categories: AdminCategory[];
+  banners: (Banner & { imageUrl?: string | null })[];
   merchants: Merchant[];
   coupons?: DynamicCoupon[];
   claims?: SupportClaim[];
@@ -139,7 +143,7 @@ export default function AdminPage() {
     name: "",
     brand: "Farmcart",
     unit: "500 g",
-    emoji: "🥬",
+    emoji: "",
     tint: "#EFEDFF",
     priceRupees: "49",
     mrpRupees: "59",
@@ -148,11 +152,25 @@ export default function AdminPage() {
     imageDataUrl: null as string | null,
   });
 
-  const [newBanner, setNewBanner] = useState({
-    title: "",
-    subtitle: "",
-    tint: "#1f4d3a",
-    emoji: "🧺",
+  const [photoVersions, setPhotoVersions] = useState<Record<string, number>>({});
+  function refreshPhoto(id: string) {
+    const version = Date.now();
+    setPhotoVersions(previous => ({ ...previous, [id]: version }));
+  }
+  function savedPhoto(item: { id?: string; imageUrl?: string | null }) {
+    const url = item.imageUrl;
+    const version = item.id && photoVersions[item.id];
+    return version && url?.startsWith("/") ? url + (url.includes("?") ? "&" : "?") + "v=" + version : url;
+  }
+
+  const [categoryImage, setCategoryImage] = useState<string>();
+  const [bannerBusy, setBannerBusy] = useState(false);
+  const [newBanner, setNewBanner] = useState<typeof emptyBanner & {
+    id?: string;
+    imageUrl?: string | null;
+    imageDataUrl?: string;
+  }>({
+    ...emptyBanner,
   });
 
   const [broadcast, setBroadcast] = useState({
@@ -197,33 +215,6 @@ export default function AdminPage() {
     imageDataUrl?: string | null;
   } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
-
-  function compressProductPhoto(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const maxDim = 700;
-          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            resolve(String(reader.result));
-            return;
-          }
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL("image/jpeg", 0.8));
-        };
-        img.onerror = () => reject(new Error("Invalid image file"));
-        img.src = String(reader.result);
-      };
-      reader.onerror = () => reject(new Error("Could not read file"));
-      reader.readAsDataURL(file);
-    });
-  }
 
   const openEditProductModal = (p: Product) => {
     const price = p.pricePaise / 100;
@@ -1042,8 +1033,9 @@ export default function AdminPage() {
                 if (name.length < 2) { notify("Category name must contain at least 2 characters."); return; }
                 setCategoryBusy(true);
                 try {
-                  await adminFetch("/admin/categories", { method: "POST", body: JSON.stringify({ name, parentId: newCategoryParentId || null, tint: "#EFEDFF" }) });
+                  await adminFetch("/admin/categories", { method: "POST", body: JSON.stringify({ name, imageDataUrl: categoryImage, parentId: newCategoryParentId || null, tint: "#EFEDFF" }) });
                   setNewCategoryName("");
+                  setCategoryImage(undefined);
                   await loadOverview();
                   notify(newCategoryParentId ? "Subcategory created." : "Main category created. You can now add subcategories.");
                 } catch (err) { notify(err instanceof Error ? err.message : "Could not create category"); }
@@ -1052,8 +1044,19 @@ export default function AdminPage() {
                 <input required minLength={2} maxLength={60} value={newCategoryName} onChange={(event) => setNewCategoryName(event.target.value)} placeholder="Category name (e.g. Dairy)" className="rounded-xl border border-zinc-200 px-3 py-2 text-xs" />
                 <select value={newCategoryParentId} onChange={(event) => setNewCategoryParentId(event.target.value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"><option value="">Main category (no parent)</option>{(data?.categories ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
                 <button type="submit" disabled={categoryBusy || newCategoryName.trim().length < 2} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{categoryBusy ? "Creating…" : "Create"}</button>
+                <div className="sm:col-span-3"><AdminPhoto label="category photo" value={categoryImage} onChange={setCategoryImage} disabled={categoryBusy} /></div>
               </form>}
-              <div className="mt-3 flex flex-wrap gap-2">{(data?.categories ?? []).map((category) => <span key={category.id} className="rounded-lg bg-[#F4F2FF] px-2.5 py-1.5 text-[11px] font-bold text-[#5143B8]">{category.name} <span className="font-normal text-[#706D83]">({category.children?.length ?? 0} subcategories)</span></span>)}{!(data?.categories ?? []).length && <p className="text-xs text-[#706D83]">No categories yet. Create your first main category.</p>}</div>
+              <div className="mt-3 grid gap-2 lg:grid-cols-2">
+                {data?.categories.flatMap(parent => [parent, ...(parent.children ?? [])].map(category => (
+                  <CategoryPhoto key={category.id} name={category === parent ? parent.name : parent.name + " → " + category.name}
+                    current={savedPhoto(category)} save={async imageDataUrl => {
+                      await adminFetch(`/admin/categories/${category.id}`, { method: "PATCH", body: JSON.stringify({ imageDataUrl }) });
+                      refreshPhoto(category.id);
+                      await loadOverview();
+                      notify("Category photo saved.");
+                    }} />
+                )))}
+                {!(data?.categories ?? []).length && <p className="text-xs text-[#706D83]">No categories yet. Create your first main category.</p>}</div>
             </div>
 
             {showNewProd && (
@@ -1072,7 +1075,7 @@ export default function AdminPage() {
                       name: newProd.name,
                       brand: newProd.brand,
                       unit: newProd.unit,
-                      emoji: newProd.emoji,
+                      emoji: newProd.emoji.trim() || undefined,
                       tint: newProd.tint,
                       pricePaise,
                       mrpPaise,
@@ -1119,12 +1122,12 @@ export default function AdminPage() {
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 />
                 <input
-                  required
+                  maxLength={8}
                   value={newProd.emoji}
                   onChange={(e) =>
                     setNewProd((p) => ({ ...p, emoji: e.target.value }))
                   }
-                  placeholder="Emoji"
+                  placeholder="Emoji (optional)"
                   className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
                 />
                 <input
@@ -1173,42 +1176,8 @@ export default function AdminPage() {
                   ))}
                 </select>
                 <div className="flex flex-wrap items-center gap-3 sm:col-span-4">
-                  <label className="cursor-pointer rounded-xl border border-dashed border-[#6554D9] bg-[#EFEDFF] px-3.5 py-2 text-xs font-extrabold text-[#6554D9] hover:bg-[#ddf7e8]">
-                    {newProd.imageDataUrl ? "Change Product Photo" : "Upload Product Photo"}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        try {
-                          const dataUrl = await compressProductPhoto(file);
-                          setNewProd((p) => ({ ...p, imageDataUrl: dataUrl }));
-                        } catch {
-                          notify("Could not process photo");
-                        }
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-                  {newProd.imageDataUrl && (
-                    <div className="flex items-center gap-2">
-                      <img
-                        src={newProd.imageDataUrl}
-                        alt="Preview"
-                        className="h-10 w-10 rounded-lg border border-zinc-200 object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setNewProd((p) => ({ ...p, imageDataUrl: null }))
-                        }
-                        className="text-xs font-bold text-red-600 hover:underline"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  )}
+                  <AdminPhoto label="product photo" value={newProd.imageDataUrl}
+                    onChange={value => setNewProd(p => ({ ...p, imageDataUrl: value ?? null }))} />
                 </div>
                 <button
                   type="submit"
@@ -1230,7 +1199,7 @@ export default function AdminPage() {
                       className="flex h-11 w-11 items-center justify-center rounded-xl text-2xl"
                       style={{ backgroundColor: p.tint }}
                     >
-                      {p.emoji}
+                      {p.imageUrl ? <img src={photoUrl(savedPhoto(p) || p.imageUrl)} alt="" className="h-full w-full rounded-xl object-cover" /> : p.emoji}
                     </span>
                     <div>
                       <div className="text-sm font-extrabold text-[#14181F]">
@@ -1503,24 +1472,29 @@ export default function AdminPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await adminFetch("/admin/banners", {
-                  method: "POST",
-                  body: JSON.stringify(newBanner),
-                });
-                setNewBanner({
-                  title: "",
-                  subtitle: "",
-                  tint: "#1f4d3a",
-                  emoji: "🧺",
-                });
-                notify("Banner added");
-                loadOverview();
+                if (bannerBusy) return;
+                const { id, title, subtitle, tint, emoji, imageDataUrl } = newBanner;
+                setBannerBusy(true);
+                try {
+                  await adminFetch(id ? `/admin/banners/${id}` : "/admin/banners", {
+                    method: id ? "PATCH" : "POST",
+                    body: JSON.stringify({ title, subtitle, tint, emoji: emoji.trim() || undefined, imageDataUrl }),
+                  });
+                  if (id && imageDataUrl) refreshPhoto(id);
+                  setNewBanner(emptyBanner);
+                  notify(id ? "Banner updated" : "Banner added");
+                  await loadOverview();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : "Could not save banner");
+                } finally {
+                  setBannerBusy(false);
+                }
               }}
               className="grid gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 sm:grid-cols-5"
             >
               <input
                 required
-                value={newBanner.title}
+                minLength={2} maxLength={60} value={newBanner.title}
                 onChange={(e) =>
                   setNewBanner((b) => ({ ...b, title: e.target.value }))
                 }
@@ -1529,7 +1503,7 @@ export default function AdminPage() {
               />
               <input
                 required
-                value={newBanner.subtitle}
+                minLength={2} maxLength={100} value={newBanner.subtitle}
                 onChange={(e) =>
                   setNewBanner((b) => ({ ...b, subtitle: e.target.value }))
                 }
@@ -1537,7 +1511,7 @@ export default function AdminPage() {
                 className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
               />
               <input
-                value={newBanner.tint}
+                required pattern="#[0-9A-Fa-f]{6}" value={newBanner.tint}
                 onChange={(e) =>
                   setNewBanner((b) => ({ ...b, tint: e.target.value }))
                 }
@@ -1545,26 +1519,32 @@ export default function AdminPage() {
                 className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
               />
               <input
-                value={newBanner.emoji}
+                maxLength={8} value={newBanner.emoji}
                 onChange={(e) =>
                   setNewBanner((b) => ({ ...b, emoji: e.target.value }))
                 }
-                placeholder="Emoji"
+                placeholder="Emoji (optional)"
                 className="rounded-xl border border-zinc-200 px-3 py-2 text-xs"
               />
               <button
-                type="submit"
+                type="submit" disabled={bannerBusy}
                 className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
               >
-                + Add Banner
+                {bannerBusy ? "Saving…" : newBanner.id ? "Save banner" : "+ Add Banner"}
               </button>
+              <div className="flex items-center gap-3 sm:col-span-5">
+                <AdminPhoto key={newBanner.id ?? "new"} label="banner photo" current={savedPhoto(newBanner)}
+                  value={newBanner.imageDataUrl} disabled={bannerBusy}
+                  onChange={imageDataUrl => setNewBanner(b => ({ ...b, imageDataUrl }))} />
+                {newBanner.id && <button type="button" disabled={bannerBusy} onClick={() => setNewBanner(emptyBanner)} className="text-xs font-bold">Cancel editing</button>}
+              </div>
             </form>
 
             <div className="grid gap-3 md:grid-cols-3">
               {data?.banners.map((b) => (
                 <div
                   key={b.id}
-                  className="flex items-center justify-between rounded-2xl p-4 text-white"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-white"
                   style={{ backgroundColor: b.tint }}
                 >
                   <div>
@@ -1572,15 +1552,24 @@ export default function AdminPage() {
                     <div className="text-xs text-white/80">{b.subtitle}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-2xl">{b.emoji}</span>
+                    {b.imageUrl ? <img src={photoUrl(savedPhoto(b) || b.imageUrl)} alt="" className="h-12 w-16 rounded-lg object-contain" /> : <span className="text-2xl">{b.emoji}</span>}
+                    <button type="button" disabled={bannerBusy} className="rounded-lg bg-black/30 px-2 py-1 text-xs font-bold"
+                      onClick={() => setNewBanner({ ...b, emoji: b.emoji ?? "" })}>Edit</button>
                     <button
-                      type="button"
+                      type="button" disabled={bannerBusy} aria-label={`Delete ${b.title}`}
                       onClick={async () => {
-                        await adminFetch(`/admin/banners/${b.id}`, {
-                          method: "DELETE",
-                        });
-                        notify("Banner deleted");
-                        loadOverview();
+                        if (!window.confirm(`Delete banner “${b.title}”?`)) return;
+                        setBannerBusy(true);
+                        try {
+                          await adminFetch(`/admin/banners/${b.id}`, { method: "DELETE" });
+                          if (newBanner.id === b.id) setNewBanner(emptyBanner);
+                          notify("Banner deleted");
+                          await loadOverview();
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : "Could not delete banner");
+                        } finally {
+                          setBannerBusy(false);
+                        }
                       }}
                       className="rounded-lg bg-black/30 px-2 py-1 text-xs font-bold"
                     >
@@ -1876,6 +1865,7 @@ export default function AdminPage() {
                       : {}),
                   }),
                 });
+                if (editModal.imageDataUrl) refreshPhoto(editModal.product.id);
                 notify(`Saved ${editModal.product.name}`);
                 setEditModal(null);
                 loadOverview();
@@ -2074,37 +2064,8 @@ export default function AdminPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5">
-              <label className="cursor-pointer rounded-lg border border-dashed border-[#6554D9] bg-[#EFEDFF] px-3 py-1.5 text-xs font-extrabold text-[#6554D9]">
-                {editModal.imageDataUrl ? "Change Photo" : "Upload / Replace Photo"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    try {
-                      const dataUrl = await compressProductPhoto(file);
-                      setEditModal((prev) =>
-                        prev ? { ...prev, imageDataUrl: dataUrl } : prev,
-                      );
-                    } catch {
-                      notify("Could not process photo");
-                    }
-                  }}
-                  className="hidden"
-                />
-              </label>
-              {editModal.imageDataUrl ? (
-                <img
-                  src={editModal.imageDataUrl}
-                  alt="New preview"
-                  className="h-10 w-10 rounded-lg border border-zinc-200 object-cover"
-                />
-              ) : (
-                <span className="text-[11px] text-[#706D83]">
-                  Optional: replaces default artwork
-                </span>
-              )}
+              <AdminPhoto key={editModal.product.id} label="product photo" current={savedPhoto(editModal.product)}
+                value={editModal.imageDataUrl} onChange={imageDataUrl => setEditModal(prev => prev && ({ ...prev, imageDataUrl }))} />
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">

@@ -87,6 +87,7 @@ export const categories = pgTable("categories", {
   id: uuid("id").defaultRandom().primaryKey(),
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
+  imageDataUrl: text("image_data_url"),
   emoji: text("emoji").notNull(),
   tint: text("tint").notNull(),
   parentId: uuid("parent_id"),
@@ -196,6 +197,7 @@ export const banners = pgTable("banners", {
   title: text("title").notNull(),
   subtitle: text("subtitle").notNull(),
   tint: text("tint").notNull(),
+  imageDataUrl: text("image_data_url"),
   emoji: text("emoji").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { Artwork } from "@/components/Artwork";
 import { useEffect, useMemo, useState } from "react";
 import { discountPercent, type Category, type Product } from "@omino/shared";
 import { CartDrawer } from "@/components/CartDrawer";
@@ -79,7 +80,7 @@ export default function CategoriesPage() {
       <main className="mx-auto max-w-7xl px-2 py-3 sm:px-4 sm:py-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-1 pb-3">
           <h1 className="text-base font-extrabold text-[#1F1F1F] sm:text-xl">
-            {selectedParent?.emoji} {selectedParent?.name ?? "Categories"}
+            {selectedParent && <Artwork item={selectedParent} size={24} />} {selectedParent?.name ?? "Categories"}
           </h1>
           <select
             value={sortMode}
@@ -125,7 +126,7 @@ export default function CategoriesPage() {
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xl"
                       style={{ backgroundColor: cat.tint }}
                     >
-                      {cat.emoji?.trim() || (cat.name.toLowerCase().includes("dairy") ? "🥛" : cat.name.toLowerCase().includes("fruit") ? "🍎" : cat.name.toLowerCase().includes("vegetable") ? "🥬" : cat.name.toLowerCase().includes("medicine") ? "💊" : cat.name.toLowerCase().includes("food") ? "🍽️" : "🛒")}
+                      <Artwork item={cat} size={36} />
                     </span>
                     <span className="line-clamp-2 text-[10px] font-bold leading-tight sm:text-xs">
                       {cat.name}

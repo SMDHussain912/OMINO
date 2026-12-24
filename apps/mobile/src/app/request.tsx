@@ -1,3 +1,4 @@
+import { Icon } from "@/components/Artwork";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -305,7 +306,7 @@ export default function RequestScreen() {
                 </Pressable>
                 {requestImage ? <Pressable onPress={() => setRequestImage(null)} style={styles.removeAttachment}><Text style={styles.removeAttachmentText}>Remove</Text></Pressable> : null}
               </View>
-              <Pressable onPress={useCurrentLocation} disabled={locating} style={styles.locationButton}><Text style={styles.locationText}>{locating ? "Getting location…" : coordinates ? "✓ Current location attached · Update" : "📍 Attach current location"}</Text></Pressable>
+              <Pressable onPress={useCurrentLocation} disabled={locating} style={styles.locationButton}><Text style={styles.locationText}>{locating ? "Getting location…" : coordinates ? "✓ Current location attached · Update" : <><Icon name="Pin" size={12} /> Attach current location</>}</Text></Pressable>
               <Pressable onPress={submitRequest} disabled={submitting || description.trim().length < 3} style={[styles.primary, (submitting || description.trim().length < 3) && styles.disabled]}>
                 {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Send custom request</Text>}
               </Pressable>
@@ -333,7 +334,7 @@ export default function RequestScreen() {
                         <View key={message.id} style={[styles.messageBubble, message.senderRole === "customer" ? styles.ownMessage : styles.otherMessage]}>
                           <Text style={styles.messageSender}>{message.senderRole === "customer" ? "You" : "Rider"}</Text>
                           {message.mediaType === "image" && message.mediaUrl ? <Image source={{ uri: message.mediaUrl, headers: { Authorization: `Bearer ${mobileStorage.getToken() ?? ""}` } }} style={styles.chatImage} resizeMode="contain" /> : null}
-                          {message.mediaType === "audio" && message.mediaUrl ? <Pressable onPress={() => playChatAudio(message)} style={styles.audioMessage}><Text style={styles.audioMessageText}>{playingMessageId === message.id ? "Ⅱ Pause voice message" : "▶ Play voice message"}</Text></Pressable> : null}
+                          {message.mediaType === "audio" && message.mediaUrl ? <Pressable onPress={() => playChatAudio(message)} style={styles.audioMessage}><Text style={styles.audioMessageText}>{playingMessageId === message.id ? <><Icon name="Pause" /> Pause voice message</> : <><Icon name="Play" /> Play voice message</>}</Text></Pressable> : null}
                           {!!message.message && <Text style={styles.messageText}>{message.message}</Text>}
                           <Text style={styles.messageTime}>{new Date(message.createdAt).toLocaleTimeString()}</Text>
                         </View>
@@ -341,8 +342,8 @@ export default function RequestScreen() {
                     </ScrollView>
                     <View style={styles.composer}>
                       <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message your rider…" placeholderTextColor="#706D83" style={[styles.input, styles.chatInput]} multiline maxLength={2000} />
-                      <Pressable onPress={() => void sendChatPhoto()} disabled={chatMediaSending || recorderState.isRecording} style={[styles.mediaButton, (chatMediaSending || recorderState.isRecording) && styles.disabled]}><Text style={styles.mediaButtonText}>📷</Text></Pressable>
-                      <Pressable onPress={() => void toggleChatRecording()} disabled={chatMediaSending} style={[styles.mediaButton, recorderState.isRecording && styles.recordingButton, chatMediaSending && styles.disabled]}><Text style={styles.mediaButtonText}>{recorderState.isRecording ? "■" : "🎙️"}</Text></Pressable>
+                      <Pressable accessibilityLabel="Attach photo" onPress={() => void sendChatPhoto()} disabled={chatMediaSending || recorderState.isRecording} style={[styles.mediaButton, (chatMediaSending || recorderState.isRecording) && styles.disabled]}><Icon name="Camera" size={18} /></Pressable>
+                      <Pressable accessibilityLabel={recorderState.isRecording ? "Stop recording" : "Record voice message"} onPress={() => void toggleChatRecording()} disabled={chatMediaSending} style={[styles.mediaButton, recorderState.isRecording && styles.recordingButton, chatMediaSending && styles.disabled]}><Icon name={recorderState.isRecording ? "Stop" : "Mic"} size={18} color={recorderState.isRecording ? "#DC2626" : "#5141C5"} /></Pressable>
                       <Pressable onPress={sendChatMessage} disabled={chatSending || chatMediaSending || !chatDraft.trim()} style={[styles.sendButton, (chatSending || chatMediaSending || !chatDraft.trim()) && styles.disabled]}><Text style={styles.primaryText}>{recorderState.isRecording ? "Recording…" : chatSending ? "…" : "Send"}</Text></Pressable>
                     </View>
                   </View>}
@@ -381,7 +382,7 @@ const styles = StyleSheet.create({
   messages: { maxHeight: 230 }, messageBubble: { borderRadius: 10, padding: 9, marginBottom: 7, maxWidth: "92%" },
   ownMessage: { backgroundColor: "#EFEDFF", alignSelf: "flex-end" }, otherMessage: { backgroundColor: "#FFFFFF", alignSelf: "flex-start" },
   messageSender: { color: "#6554D9", fontSize: 10, fontWeight: "900", marginBottom: 3 }, messageText: { color: "#14181F", fontSize: 13, lineHeight: 18 },
-  messageTime: { color: "#7A8491", fontSize: 9, marginTop: 4, textAlign: "right" }, chatImage: { width: 220, height: 180, borderRadius: 9, marginBottom: 5 }, audioMessage: { backgroundColor: "#EFEDFF", borderRadius: 9, padding: 10, marginBottom: 5 }, audioMessageText: { color: "#5141C5", fontWeight: "900", fontSize: 12 }, mediaButton: { borderWidth: 1, borderColor: "#DDE2E7", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 11 }, recordingButton: { backgroundColor: "#FEE2E2", borderColor: "#DC2626" }, mediaButtonText: { fontSize: 17 }, composer: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
+  messageTime: { color: "#7A8491", fontSize: 9, marginTop: 4, textAlign: "right" }, chatImage: { width: 220, height: 180, borderRadius: 9, marginBottom: 5 }, audioMessage: { backgroundColor: "#EFEDFF", borderRadius: 9, padding: 10, marginBottom: 5 }, audioMessageText: { color: "#5141C5", fontWeight: "900", fontSize: 12 }, mediaButton: { borderWidth: 1, borderColor: "#DDE2E7", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 11 }, recordingButton: { backgroundColor: "#FEE2E2", borderColor: "#DC2626" }, composer: { flexDirection: "row", alignItems: "flex-end", gap: 7 },
   chatInput: { flex: 1, minHeight: 42, maxHeight: 100, textAlignVertical: "top" }, sendButton: { backgroundColor: "#6554D9", borderRadius: 10, paddingHorizontal: 15, paddingVertical: 13 },
   error: { color: "#B42318", backgroundColor: "#FEECEB", borderRadius: 10, padding: 12, fontSize: 12 },
 });

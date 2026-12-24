@@ -1,5 +1,7 @@
 "use client";
 
+import { BadgeCheck, Heart, Snowflake, Star, Timer, Zap } from "lucide-react";
+import { Artwork, imageSource } from "@/components/Artwork";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -16,7 +18,7 @@ import { OrdersModal } from "@/components/OrdersModal";
 import { PincodeModal } from "@/components/PincodeModal";
 import { ProductCard } from "@/components/ProductCard";
 import { WebHeader } from "@/components/WebHeader";
-import { api, API_URL } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export default function ProductDetailPage() {
   return (
@@ -152,26 +154,26 @@ function ProductDetailContent() {
                   className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-base shadow-sm"
                 >
                   <span className={fav ? "text-rose-500" : "text-zinc-400"}>
-                    {fav ? "♥" : "♡"}
+                    <Heart size={18} fill={fav ? "currentColor" : "none"} />
                   </span>
                 </button>
                 {product.imageUrl && !imgFailed ? (
                   <img
-                    src={`${API_URL}${product.imageUrl}`}
+                    src={imageSource(product.imageUrl)}
                     alt={product.name}
                     onError={() => setImgFailed(true)}
                     className="h-full w-full object-contain p-6"
                   />
                 ) : (
                   <span role="img" aria-label={product.name}>
-                    {product.emoji}
+                    <Artwork item={product} size={96} fallbackOnly />
                   </span>
                 )}
               </div>
 
               <div className="space-y-4">
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F1FBF3] px-3 py-1 text-xs font-extrabold text-[#0C831F]">
-                  <span>⏱</span>
+                  <span><Timer aria-hidden className="inline-block align-middle" size="1.1em" /></span>
                   <span>Delivery in 10 mins</span>
                 </div>
                 <h1 className="text-2xl font-black text-[#1F1F1F] sm:text-3xl">
@@ -212,13 +214,13 @@ function ProductDetailContent() {
 
                 <div className="grid grid-cols-3 gap-2 text-center text-xs font-bold text-[#14181F]">
                   <div className="rounded-xl border border-[#E7ECF0] bg-[#F8FAFC] px-2 py-2.5">
-                    ❄️ Cold-Chain
+                    <Snowflake aria-hidden className="inline-block align-middle" size="1.1em" /> Cold-Chain
                   </div>
                   <div className="rounded-xl border border-[#E7ECF0] bg-[#F8FAFC] px-2 py-2.5">
-                    ⚡ 10-Min Dispatch
+                    <Zap aria-hidden className="inline-block align-middle" size="1.1em" /> 10-Min Dispatch
                   </div>
                   <div className="rounded-xl border border-[#E7ECF0] bg-[#F8FAFC] px-2 py-2.5">
-                    ✅ Quality Checked
+                    <BadgeCheck aria-hidden className="inline-block align-middle" size="1.1em" /> Quality Checked
                   </div>
                 </div>
 
@@ -273,7 +275,7 @@ function ProductDetailContent() {
                   Customer Reviews ({reviews.length})
                 </h2>
                 <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-extrabold text-amber-700">
-                  ★ {reviewAvg}
+                  <Star aria-hidden className="inline-block align-middle" size="1.1em" fill="currentColor" /> {reviewAvg}
                 </span>
               </div>
 
@@ -309,14 +311,14 @@ function ProductDetailContent() {
                   <div className="flex gap-1">
                     {[1, 2, 3, 4, 5].map((s) => (
                       <button
-                        key={s}
+                        key={s} aria-label={`Rate ${s} out of 5`}
                         type="button"
                         onClick={() => setRatingInput(s)}
                         className={`text-lg ${
                           s <= ratingInput ? "text-amber-400" : "text-zinc-300"
                         }`}
                       >
-                        ★
+                        <Star aria-hidden className="inline-block align-middle" size="1.1em" fill="currentColor" />
                       </button>
                     ))}
                   </div>
@@ -355,7 +357,7 @@ function ProductDetailContent() {
                           {r.author}
                         </span>
                         <span className="font-bold text-amber-500">
-                          {"★".repeat(r.rating)}
+                          {Array.from({ length: r.rating }, (_, i) => <Star key={i} size={12} className="inline" fill="currentColor" />)}
                         </span>
                       </div>
                       {r.comment && (

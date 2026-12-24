@@ -1,5 +1,7 @@
 "use client";
 
+import { Gift, ShoppingCart, Sparkles, Timer } from "lucide-react";
+import { Artwork } from "@/components/Artwork";
 import { useEffect, useMemo, useState } from "react";
 import {
   AVAILABLE_COUPONS,
@@ -289,7 +291,7 @@ export function CartDrawer({
             <h2 className="text-base font-extrabold text-[#1F1F1F]">My Cart</h2>
             {user && (
               <span className="rounded-full bg-[#ECFDF3] px-2 py-0.5 text-[10px] font-extrabold text-[#0C831F]">
-                {user.hasOminoPass ? "✨ PASS · " : ""}
+                {user.hasOminoPass ? <><Sparkles aria-hidden className="inline-block align-middle" size="1.1em" /> PASS · </> : ""}
                 {formatInr(user.walletBalancePaise)}
               </span>
             )}
@@ -318,7 +320,7 @@ export function CartDrawer({
           {items.length === 0 ? (
             <div className="space-y-3">
               <div className="flex flex-col items-center justify-center rounded-2xl bg-white p-8 text-center shadow-sm">
-                <div className="text-5xl">🛒</div>
+                <div className="text-5xl"><ShoppingCart aria-hidden className="inline-block align-middle" size="1.1em" /></div>
                 <h3 className="mt-3 text-base font-bold text-zinc-900">
                   You don&apos;t have any items in your cart
                 </h3>
@@ -348,7 +350,7 @@ export function CartDrawer({
                         className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 p-2 text-left transition hover:border-[#0C831F]"
                       >
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="text-xl">{p.emoji}</span>
+                          <span className="text-xl"><Artwork item={p} size={26} /></span>
                           <div className="min-w-0">
                             <div className="truncate text-[11px] font-bold text-zinc-900">
                               {p.name}
@@ -371,7 +373,7 @@ export function CartDrawer({
             <>
               <div className="flex items-center gap-3 rounded-2xl bg-white p-3.5 shadow-sm">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EBF8EE] text-lg">
-                  ⏱️
+                  <Timer aria-hidden className="inline-block align-middle" size="1.1em" />
                 </div>
                 <div className="flex-1">
                   <div className="text-sm font-extrabold text-[#1F1F1F]">
@@ -400,7 +402,7 @@ export function CartDrawer({
                         <span className="font-extrabold">FREE delivery</span>
                       </>
                     ) : (
-                      <>🎉 Yay! You get FREE delivery on this order</>
+                      <><Gift aria-hidden className="inline-block align-middle" size="1.1em" /> Yay! You get FREE delivery on this order</>
                     )}
                   </div>
                   {totalSavingsPaise > 0 && (
@@ -436,7 +438,7 @@ export function CartDrawer({
                       className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-zinc-100 text-2xl"
                       style={{ backgroundColor: product.tint }}
                     >
-                      {product.emoji}
+                      <Artwork item={product} size={44} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-semibold text-[#1F1F1F]">
@@ -496,7 +498,7 @@ export function CartDrawer({
                             className="flex h-14 items-center justify-center rounded-lg text-2xl"
                             style={{ backgroundColor: p.tint }}
                           >
-                            {p.emoji}
+                            <Artwork item={p} size={26} />
                           </div>
                           <p className="mt-1.5 line-clamp-2 text-[11px] font-semibold text-zinc-900">
                             {p.name}
@@ -733,7 +735,7 @@ export function CartDrawer({
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs">
                   <div>
                     <div className="font-extrabold text-amber-950">
-                      ✨ OMINO Pass · ₹99
+                      <Sparkles aria-hidden className="inline-block align-middle" size="1.1em" /> OMINO Pass · ₹99
                     </div>
                     <div className="text-[11px] text-amber-800">
                       ₹0 delivery &amp; handling + 5% Wallet cashback

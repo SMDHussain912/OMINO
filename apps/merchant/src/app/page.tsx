@@ -358,19 +358,19 @@ export default function MerchantPage() {
 
   if (!token) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F6F8FA] p-4">
-        <section className="w-full max-w-md rounded-3xl border border-[#E8E5F2] bg-white p-6 shadow-xl sm:p-8">
+      <main className="flex min-h-screen items-center justify-center bg-canvas p-4">
+        <section className="w-full max-w-md rounded-3xl border border-divider bg-white p-6 shadow-xl sm:p-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]"><Store size={24} /></div>
-            <div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#6554D9]">OMINO</p><p className="text-lg font-extrabold">Merchant Portal</p></div>
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lavender text-iris"><Store size={24} /></div>
+            <div><p className="text-xs font-black uppercase tracking-[0.18em] text-iris">OMINO</p><p className="text-lg font-extrabold">Merchant Portal</p></div>
           </div>
           <h1 className="mt-8 text-2xl font-black tracking-tight">Store sign in</h1>
-          <p className="mt-2 text-sm leading-6 text-[#706D83]">Sign in after approval or apply below.</p>
+          <p className="mt-2 text-sm leading-6 text-muted">Sign in after approval or apply below.</p>
           <form onSubmit={signIn} className="mt-6 space-y-3">
-            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Email</span><input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="store@example.com" className="w-full rounded-xl border border-[#E8E5F2] px-4 py-3 text-sm outline-none focus:border-[#6554D9]" /></label>
-            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Password</span><div className="relative flex gap-2"><input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-4 py-3 pr-16 text-sm outline-none focus:border-[#6554D9]" /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-[#E8E5F2] bg-white px-3 py-2 text-xs font-bold text-[#6554D9] active:bg-[#EFEDFF]">{showPassword ? "Hide" : "Show"}</button></div></label>
+            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Email</span><input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="store@example.com" className="w-full rounded-xl border border-divider px-4 py-3 text-sm outline-none focus:border-iris" /></label>
+            <label className="block space-y-1.5"><span className="text-xs font-bold text-[#454256]">Password</span><div className="relative flex gap-2"><input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" className="min-w-0 flex-1 rounded-xl border border-divider px-4 py-3 text-sm outline-none focus:border-iris" /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-divider bg-white px-3 py-2 text-xs font-bold text-iris active:bg-lavender">{showPassword ? "Hide" : "Show"}</button></div></label>
             {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
-            <button disabled={loginLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6554D9] px-4 py-3.5 text-sm font-extrabold text-white hover:bg-[#5143B8]">{loginLoading ? <Loader2 className="animate-spin" size={17} /> : <Store size={17} />}{loginLoading ? "Signing in…" : "Sign in to store"}</button>
+            <button disabled={loginLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-iris px-4 py-3.5 text-sm font-extrabold text-white">{loginLoading ? <Loader2 className="animate-spin" size={17} /> : <Store size={17} />}{loginLoading ? "Signing in…" : "Sign in to store"}</button>
           </form>
           <PartnerForm role="merchant" base={API_URL} />
 
@@ -380,19 +380,19 @@ export default function MerchantPage() {
   }
 
   return (
-    <main className="min-h-screen pb-24">
-      <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white/95 backdrop-blur">
+    <main className="min-h-screen pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <header className="sticky top-0 z-30 border-b border-divider bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EFEDFF] text-[#6554D9]"><Store size={21} /></div>
-            <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#6554D9]">OMINO MERCHANT</p><h1 className="truncate text-sm font-extrabold">{merchant?.name ?? "Store dashboard"}</h1></div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-lavender text-iris"><Store size={21} /></div>
+            <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-iris">OMINO MERCHANT</p><h1 className="truncate text-sm font-extrabold">{merchant?.name ?? "Store dashboard"}</h1></div>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => void enableAlerts()} aria-pressed={alertsEnabled} className={`flex h-10 items-center justify-center gap-2 rounded-xl border px-3 text-[11px] font-extrabold ${alertsEnabled ? "border-[#C9C2FF] bg-[#EFEDFF] text-[#5143B8]" : "border-[#E8E5F2] bg-white text-[#6554D9]"}`}>
+            <button type="button" onClick={() => void enableAlerts()} aria-label="Order alerts" aria-pressed={alertsEnabled} className={`flex h-10 items-center justify-center gap-2 rounded-xl border px-3 text-[11px] font-extrabold ${alertsEnabled ? "border-[#C9C2FF] bg-lavender text-iris" : "border-divider bg-white text-iris"}`}>
               {alertsEnabled ? <BellRing size={16} /> : <Bell size={16} />}
               <span className="hidden sm:inline">{alertsEnabled ? "Alerts on" : "Enable alerts"}</span>
             </button>
-            <button type="button" onClick={() => void loadOrders()} disabled={loading} aria-label="Refresh orders" className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E8E5F2] text-[#6554D9]"><RefreshCw size={17} className={loading ? "animate-spin" : ""} /></button>
+            <button type="button" onClick={() => void loadOrders()} disabled={loading} aria-label="Refresh orders" className="flex h-10 w-10 items-center justify-center rounded-xl border border-divider text-iris"><RefreshCw size={17} className={loading ? "animate-spin" : ""} /></button>
           </div>
         </div>
       </header>
@@ -401,49 +401,49 @@ export default function MerchantPage() {
         {error && <div role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">{error}</div>}
         {tab === "orders" ? (
           <>
-            <div className="flex items-end justify-between gap-3"><div><h2 className="text-xl font-black tracking-tight">Orders</h2><p className="mt-1 text-xs text-[#706D83]">Prepare your store items and mark your portion ready.</p>{alertsEnabled && <p className="mt-1 text-[10px] font-semibold text-[#6554D9]">New-order alerts are active · checking every 8 seconds</p>}</div>{lastUpdated && <p className="text-[10px] text-[#8A8798]">Updated {lastUpdated.toLocaleTimeString()}</p>}</div>
+            <div className="flex items-end justify-between gap-3"><div><h2 className="text-xl font-black tracking-tight">Orders</h2><p className="mt-1 text-xs text-muted">Prepare your store items and mark your portion ready.</p>{alertsEnabled && <p className="mt-1 text-[10px] font-semibold text-iris">New-order alerts are active · checking every 8 seconds</p>}</div>{lastUpdated && <p className="text-[10px] text-muted">Updated {lastUpdated.toLocaleTimeString()}</p>}</div>
             <div className="grid grid-cols-2 gap-3">
-              <button type="button" onClick={() => setFilter("pending")} className={`rounded-2xl border p-4 text-left ${filter === "pending" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-[#706D83]">Pending</p><p className="mt-1 text-2xl font-black tabular-nums">{pendingOrders.length}</p></button>
-              <button type="button" onClick={() => setFilter("completed")} className={`rounded-2xl border p-4 text-left ${filter === "completed" ? "border-[#6554D9] bg-[#EFEDFF]" : "border-[#E8E5F2] bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-[#706D83]">Completed</p><p className="mt-1 text-2xl font-black tabular-nums">{completedOrders.length}</p></button>
+              <button type="button" aria-pressed={filter === "pending"} onClick={() => setFilter("pending")} className={`rounded-2xl border p-4 text-left ${filter === "pending" ? "border-iris bg-lavender" : "border-divider bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-muted">Pending</p><p className="mt-1 text-2xl font-black tabular-nums">{pendingOrders.length}</p></button>
+              <button type="button" aria-pressed={filter === "completed"} onClick={() => setFilter("completed")} className={`rounded-2xl border p-4 text-left ${filter === "completed" ? "border-iris bg-lavender" : "border-divider bg-white"}`}><p className="text-[10px] font-black uppercase tracking-wide text-muted">Completed</p><p className="mt-1 text-2xl font-black tabular-nums">{completedOrders.length}</p></button>
             </div>
-            <section aria-label="Search and filter orders" className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-3">
-              <label className="flex items-center gap-2 rounded-xl border border-[#E8E5F2] px-3 py-2.5 focus-within:border-[#6554D9]">
-                <Search size={17} className="shrink-0 text-[#8A8798]" />
-                <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search order, customer, phone or product" aria-label="Search orders" className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[#A19EAD]" />
-                {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search" className="rounded-lg p-1 text-[#8A8798]"><X size={15} /></button>}
+            <section aria-label="Search and filter orders" className="space-y-3 rounded-2xl border border-divider bg-white p-3">
+              <label className="flex items-center gap-2 rounded-xl border border-divider px-3 py-2.5 focus-within:border-iris">
+                <Search size={17} className="shrink-0 text-muted" />
+                <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search order, customer, phone or product" aria-label="Search orders" className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted" />
+                {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search" className="rounded-lg p-1 text-muted"><X size={15} /></button>}
               </label>
               <div className="grid grid-cols-2 gap-2">
-                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#8A8798]"><CalendarDays size={12} /> From</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} aria-label="Orders from date" className="w-full min-w-0 rounded-xl border border-[#E8E5F2] px-2 py-2 text-xs text-[#454256] outline-none focus:border-[#6554D9]" /></label>
-                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#8A8798]"><CalendarDays size={12} /> To</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} aria-label="Orders to date" className="w-full min-w-0 rounded-xl border border-[#E8E5F2] px-2 py-2 text-xs text-[#454256] outline-none focus:border-[#6554D9]" /></label>
+                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted"><CalendarDays size={12} /> From</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} aria-label="Orders from date" className="w-full min-w-0 rounded-xl border border-divider px-2 py-2 text-xs text-[#454256] outline-none focus:border-iris" /></label>
+                <label className="min-w-0 space-y-1"><span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted"><CalendarDays size={12} /> To</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} aria-label="Orders to date" className="w-full min-w-0 rounded-xl border border-divider px-2 py-2 text-xs text-[#454256] outline-none focus:border-iris" /></label>
               </div>
-              {hasOrderFilters && <div className="flex items-center justify-between gap-2"><p className="text-[10px] font-semibold text-[#706D83]">{visibleOrders.length} matching {visibleOrders.length === 1 ? "order" : "orders"}</p><button type="button" onClick={clearOrderFilters} className="text-[10px] font-extrabold text-[#6554D9]">Clear filters</button></div>}
+              {hasOrderFilters && <div className="flex items-center justify-between gap-2"><p className="text-[10px] font-semibold text-muted">{visibleOrders.length} matching {visibleOrders.length === 1 ? "order" : "orders"}</p><button type="button" onClick={clearOrderFilters} className="text-[10px] font-extrabold text-iris">Clear filters</button></div>}
             </section>
             {loading && orders.length === 0 ? <div className="h-36 animate-pulse rounded-2xl bg-zinc-200" /> : visibleOrders.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#D9D5E8] bg-white px-6 py-12 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]">{filter === "pending" ? <Clock3 size={23} /> : <CheckCircle2 size={23} />}</div><h3 className="mt-3 text-sm font-extrabold">{hasOrderFilters ? "No matching orders" : filter === "pending" ? "No pending orders" : "No completed orders yet"}</h3><p className="mt-1 text-xs text-[#706D83]">{hasOrderFilters ? "Try another search or date range." : filter === "pending" ? "New orders for your store will appear here." : "Orders you mark ready will appear here."}</p></div>
+              <div className="rounded-2xl border border-dashed border-[#D9D5E8] bg-white px-6 py-12 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-lavender text-iris">{filter === "pending" ? <Clock3 size={23} /> : <CheckCircle2 size={23} />}</div><h3 className="mt-3 text-sm font-extrabold">{hasOrderFilters ? "No matching orders" : filter === "pending" ? "No pending orders" : "No completed orders yet"}</h3><p className="mt-1 text-xs text-muted">{hasOrderFilters ? "Try another search or date range." : filter === "pending" ? "New orders for your store will appear here." : "Orders you mark ready will appear here."}</p></div>
             ) : (
               <div className="space-y-3">
                 {visibleOrders.map((order) => (
-                  <article key={order.id} className="space-y-4 rounded-2xl border border-[#E8E5F2] bg-white p-4 shadow-sm">
+                  <article key={order.id} className="space-y-4 rounded-2xl border border-divider bg-white p-4 shadow-sm">
                     <div className="flex items-start justify-between gap-3">
-                      <div><p className="text-[10px] font-black uppercase tracking-wide text-[#8A8798]">Order #{order.id.slice(0, 8)}</p><p className="mt-1 text-sm font-extrabold">{new Date(order.createdAt).toLocaleString()}</p></div>
+                      <div><p className="text-[10px] font-black uppercase tracking-wide text-muted">Order #{order.id.slice(0, 8)}</p><p className="mt-1 text-sm font-extrabold">{new Date(order.createdAt).toLocaleString()}</p></div>
                       <div className="flex flex-col items-end gap-1">
-                        {newOrderIds.includes(order.id) && <span className="rounded-full bg-[#6554D9] px-2.5 py-1 text-[9px] font-black uppercase text-white">New</span>}
-                        <span className={`rounded-full px-3 py-1 text-[10px] font-black uppercase ${order.status === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{order.status === "completed" ? "Ready for pickup" : "Pending"}</span>
+                        {newOrderIds.includes(order.id) && <span className="rounded-full bg-iris px-2.5 py-1 text-[9px] font-black uppercase text-white">New</span>}
+                        <span className={`rounded-full px-3 py-1 text-[10px] font-black uppercase ${order.status === "completed" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>{order.status === "completed" ? "Ready for pickup" : "Pending"}</span>
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#F8F7FC] p-3">
-                      {order.items.map((item) => <div key={item.productId} className="flex items-center justify-between gap-3 py-1.5 text-xs"><div className="min-w-0"><p className="truncate font-bold text-[#29263B]">{item.emoji} {item.name}</p><p className="mt-0.5 text-[10px] text-[#706D83]">{item.unit} · Qty {item.quantity}</p></div><p className="shrink-0 font-extrabold tabular-nums">{formatInr(item.pricePaise * item.quantity)}</p></div>)}
+                    <div className="rounded-xl bg-canvas p-3">
+                      {order.items.map((item) => <div key={item.productId} className="flex items-center justify-between gap-3 py-1.5 text-xs"><div className="min-w-0"><p className="truncate font-bold text-[#29263B]">{item.emoji} {item.name}</p><p className="mt-0.5 text-[10px] text-muted">{item.unit} · Qty {item.quantity}</p></div><p className="shrink-0 font-extrabold tabular-nums">{formatInr(item.pricePaise * item.quantity)}</p></div>)}
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-xl border border-[#E8E5F2] p-3"><p className="text-[10px] font-bold uppercase text-[#8A8798]">Your portion</p><p className="mt-1 text-sm font-black tabular-nums">{formatInr(order.merchantSubtotalPaise)}</p></div>
-                      <div className="rounded-xl border border-[#E8E5F2] p-3"><p className="text-[10px] font-bold uppercase text-[#8A8798]">Payment</p><p className="mt-1 text-sm font-black uppercase">{order.paymentMethod}</p></div>
+                      <div className="rounded-xl border border-divider p-3"><p className="text-[10px] font-bold uppercase text-muted">Your portion</p><p className="mt-1 text-sm font-black tabular-nums">{formatInr(order.merchantSubtotalPaise)}</p></div>
+                      <div className="rounded-xl border border-divider p-3"><p className="text-[10px] font-bold uppercase text-muted">Payment</p><p className="mt-1 text-sm font-black uppercase">{order.paymentMethod}</p></div>
                     </div>
                     <div className="space-y-1.5 text-xs text-[#555267]">
-                      <p className="flex items-center gap-2 font-bold"><UserRound size={14} className="text-[#6554D9]" />{order.customerName || "OMINO customer"}</p>
-                      {order.customerPhone && <a href={`tel:${order.customerPhone}`} className="flex items-center gap-2 font-semibold text-[#6554D9]"><Phone size={14} />{order.customerPhone}</a>}
-                      {order.address && <p className="flex items-start gap-2"><MapPin size={14} className="mt-0.5 shrink-0 text-[#6554D9]" /><span>{order.address.label}: {order.address.line1}{order.address.line2 ? `, ${order.address.line2}` : ""}{order.address.landmark ? `, ${order.address.landmark}` : ""}, {order.address.city} - {order.address.pincode}</span></p>}
+                      <p className="flex items-center gap-2 font-bold"><UserRound size={14} className="text-iris" />{order.customerName || "OMINO customer"}</p>
+                      {order.customerPhone && <a href={`tel:${order.customerPhone}`} className="flex items-center gap-2 font-semibold text-iris"><Phone size={14} />{order.customerPhone}</a>}
+                      {order.address && <p className="flex items-start gap-2"><MapPin size={14} className="mt-0.5 shrink-0 text-iris" /><span>{order.address.label}: {order.address.line1}{order.address.line2 ? `, ${order.address.line2}` : ""}{order.address.landmark ? `, ${order.address.landmark}` : ""}, {order.address.city} - {order.address.pincode}</span></p>}
                     </div>
-                    {order.status === "pending" ? <button type="button" disabled={completingId !== null} onClick={() => void completeOrder(order.id)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6554D9] px-4 py-3 text-xs font-extrabold text-white hover:bg-[#5143B8]">{completingId === order.id ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {completingId === order.id ? "Updating…" : "Mark my portion completed"}</button> : <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-3 text-xs font-bold text-emerald-800"><CheckCircle2 size={16} />Your portion is ready for rider pickup{order.completedAt ? ` · ${new Date(order.completedAt).toLocaleTimeString()}` : ""}</div>}
+                    {order.status === "pending" ? <button type="button" disabled={completingId !== null} onClick={() => void completeOrder(order.id)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-iris px-4 py-3 text-xs font-extrabold text-white">{completingId === order.id ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {completingId === order.id ? "Updating…" : "Mark my portion completed"}</button> : <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-3 text-xs font-bold text-emerald-800"><CheckCircle2 size={16} />Your portion is ready for rider pickup{order.completedAt ? ` · ${new Date(order.completedAt).toLocaleTimeString()}` : ""}</div>}
                   </article>
                 ))}
               </div>
@@ -451,28 +451,28 @@ export default function MerchantPage() {
           </>
         ) : (
           <section className="space-y-4">
-            <div><h2 className="text-xl font-black tracking-tight">Account</h2><p className="mt-1 text-xs text-[#706D83]">Your merchant account details.</p></div>
-            <div className="flex items-center gap-3 rounded-2xl border border-[#E8E5F2] bg-white p-4"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFEDFF] text-[#6554D9]"><Store size={23} /></div><div><p className="text-sm font-extrabold">{merchant?.name ?? "Merchant"}</p><p className="text-xs text-[#706D83]">{merchant?.email}</p></div></div>
-            <div className="rounded-2xl border border-[#E8E5F2] bg-white p-4">
+            <div><h2 className="text-xl font-black tracking-tight">Account</h2><p className="mt-1 text-xs text-muted">Your merchant account details.</p></div>
+            <div className="flex items-center gap-3 rounded-2xl border border-divider bg-white p-4"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lavender text-iris"><Store size={23} /></div><div><p className="text-sm font-extrabold">{merchant?.name ?? "Merchant"}</p><p className="text-xs text-muted">{merchant?.email}</p></div></div>
+            <div className="rounded-2xl border border-divider bg-white p-4">
               <p className="text-sm font-extrabold">Background notifications</p>
-              <p className="mt-1 text-xs text-[#706D83]">Get new-order alerts even when the merchant portal is closed.</p>
-              <button type="button" disabled={pushBusy || !token} onClick={() => void togglePushNotifications()} className="mt-3 rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{pushBusy ? "Updating…" : pushEnabled ? "Disable push notifications" : "Enable push notifications"}</button>
+              <p className="mt-1 text-xs text-muted">Get new-order alerts even when the merchant portal is closed.</p>
+              <button type="button" disabled={pushBusy || !token} onClick={() => void togglePushNotifications()} className="mt-3 rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white">{pushBusy ? "Updating…" : pushEnabled ? "Disable push notifications" : "Enable push notifications"}</button>
             </div>
-            <div className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4 text-sm">
-              <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Store name</p><p className="mt-1 font-bold">{merchant?.name || "—"}</p></div>
-              <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Login email</p><p className="mt-1 font-bold">{merchant?.email || "—"}</p></div>
-              <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Contact phone</p><p className="mt-1 font-bold">{merchant?.phone || "Not provided"}</p></div>
-              <div><p className="text-[10px] font-black uppercase text-[#8A8798]">Store address</p><p className="mt-1 font-bold">{merchant?.address || "Not provided"}</p></div>
+            <div className="space-y-3 rounded-2xl border border-divider bg-white p-4 text-sm">
+              <div><p className="text-[10px] font-black uppercase text-muted">Store name</p><p className="mt-1 font-bold">{merchant?.name || "—"}</p></div>
+              <div><p className="text-[10px] font-black uppercase text-muted">Login email</p><p className="mt-1 font-bold">{merchant?.email || "—"}</p></div>
+              <div><p className="text-[10px] font-black uppercase text-muted">Contact phone</p><p className="mt-1 font-bold">{merchant?.phone || "Not provided"}</p></div>
+              <div><p className="text-[10px] font-black uppercase text-muted">Store address</p><p className="mt-1 font-bold">{merchant?.address || "Not provided"}</p></div>
             </div>
             <button type="button" onClick={() => void signOut()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-100 bg-white px-4 py-3 text-xs font-extrabold text-red-700"><LogOut size={16} /> Sign out</button>
           </section>
         )}
       </section>
 
-      <nav aria-label="Merchant navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E8E5F2] bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
+      <nav aria-label="Merchant navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-divider bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
         <div className="mx-auto grid max-w-3xl grid-cols-2 px-3 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
-          <button type="button" aria-current={tab === "orders" ? "page" : undefined} onClick={() => setTab("orders")} className={`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "orders" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83]"}`}><Package size={20} /><span>Orders</span>{newOrderCount > 0 && <span className="absolute right-[calc(50%-28px)] top-1 min-w-5 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black leading-none text-white">{newOrderCount > 9 ? "9+" : newOrderCount}</span>}</button>
-          <button type="button" aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "account" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83]"}`}><UserRound size={20} /><span>Account</span></button>
+          <button type="button" aria-current={tab === "orders" ? "page" : undefined} onClick={() => setTab("orders")} className={`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "orders" ? "bg-lavender text-iris" : "text-muted"}`}><Package size={20} /><span>Orders</span>{newOrderCount > 0 && <span className="absolute right-[calc(50%-28px)] top-1 min-w-5 rounded-full bg-red-700 px-1.5 py-0.5 text-[9px] font-black leading-none text-white">{newOrderCount > 9 ? "9+" : newOrderCount}</span>}</button>
+          <button type="button" aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold ${tab === "account" ? "bg-lavender text-iris" : "text-muted"}`}><UserRound size={20} /><span>Account</span></button>
         </div>
       </nav>
       {toast && <div role="status" className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#17152B] px-4 py-3 text-xs font-bold text-white shadow-xl">{toast}</div>}

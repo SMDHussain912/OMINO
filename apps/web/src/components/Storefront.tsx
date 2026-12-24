@@ -1,17 +1,21 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowUpRight,
   Bike,
+  Gift,
   Phone,
   Pill,
   ShoppingBag,
+  Snowflake,
   Sparkles,
   Utensils,
   Zap,
 } from "lucide-react";
+import { Artwork } from "@/components/Artwork";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { discountPercent, formatInr, type Category, type Product } from "@omino/shared";
 import { api } from "@/lib/api";
 import { CartDrawer } from "./CartDrawer";
@@ -29,6 +33,8 @@ type QuickFilter = "all" | "under_99" | "high_discount";
 export function Storefront() {
   const {
     home,
+    pincode,
+    user,
     orders,
     serviceability,
     loading,
@@ -61,7 +67,34 @@ export function Storefront() {
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [conciergeNote, setConciergeNote] = useState("");
-  const [conciergeSent, setConciergeSent] = useState(false);
+  const [conciergePhone, setConciergePhone] = useState("");
+  const [conciergeBusy, setConciergeBusy] = useState(false);
+  const [conciergeError, setConciergeError] = useState("");
+  const [conciergeSent, setConciergeSent] = useState("");
+
+  async function submitConcierge() {
+    if (conciergeBusy) return;
+    setConciergeSent("");
+    const description = conciergeNote.trim();
+    const contactPhone = conciergePhone.trim() || user?.phone || "";
+    if (description.length < 3) return setConciergeError("Describe your request in at least 3 characters.");
+    if (contactPhone.replace(/\D/g, "").length < 6) return setConciergeError("Enter a phone number for the rider.");
+    setConciergeBusy(true);
+    setConciergeError("");
+    try {
+      const { request } = await api.createCustomRequest({ description, contactPhone, pincode });
+      if (!request?.id) throw new Error("No confirmation received. Check your requests before retrying.");
+      setConciergeSent(request.nearbyRidersCount > 0
+        ? "Request saved and available to nearby riders."
+        : "Request saved. Waiting for a rider in your area.");
+      setConciergeNote("");
+    } catch (cause) {
+      setConciergeError(cause instanceof Error ? cause.message : "Could not send the request.");
+    } finally {
+      setConciergeBusy(false);
+    }
+  }
+
 
   const [activeParentCategory, setActiveParentCategory] =
     useState<Category | null>(null);
@@ -311,7 +344,7 @@ export function Storefront() {
             </div>
             {savedProducts.length === 0 ? (
               <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-12 text-center text-sm text-zinc-500">
-                Tap ♡ on any product card to save it here for quick reordering.
+                Tap the heart on any product card to save it here for quick reordering.
               </div>
             ) : (
               <div className="omino-stagger grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6">
@@ -400,7 +433,7 @@ export function Storefront() {
                       }`}
                     >
                       <span className="text-lg">
-                        {activeParentCategory.emoji}
+                        <Artwork item={activeParentCategory} size={26} />
                       </span>
                       <span>All {activeParentCategory.name}</span>
                     </button>
@@ -417,7 +450,7 @@ export function Storefront() {
                               : "text-zinc-700 hover:bg-zinc-50"
                           }`}
                         >
-                          <span className="text-base">{sub.emoji}</span>
+                          <span className="text-base"><Artwork item={sub} size={22} /></span>
                           <span>{sub.name}</span>
                         </button>
                       ))}
@@ -501,7 +534,7 @@ export function Storefront() {
                     <button
                       type="button"
                       onClick={() => {
-                        setConciergeSent(false);
+                        setConciergeSent("");
                         setConciergeOpen(true);
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F] shadow-sm transition hover:brightness-95"
@@ -584,7 +617,7 @@ export function Storefront() {
                           {banner.subtitle}
                         </p>
                       </div>
-                      <span className="text-4xl">{banner.emoji}</span>
+                      <span className="text-4xl"><Artwork item={banner} size={64} banner /></span>
                     </button>
                   );
                 })}
@@ -610,7 +643,7 @@ export function Storefront() {
                         className="flex h-16 w-full items-center justify-center rounded-2xl border border-black/[0.04] text-3xl transition-transform duration-200 group-hover:scale-105 sm:h-20 sm:text-4xl"
                         style={{ backgroundColor: cat.tint }}
                       >
-                        {cat.emoji?.trim() || (cat.name.toLowerCase().includes("dairy") ? "🥛" : cat.name.toLowerCase().includes("fruit") ? "🍎" : cat.name.toLowerCase().includes("vegetable") ? "🥬" : cat.name.toLowerCase().includes("medicine") ? "💊" : cat.name.toLowerCase().includes("food") ? "🍽️" : "🛒")}
+                        <Artwork item={cat} size={52} />
                       </div>
                       <span className="mt-2 line-clamp-2 text-[11px] font-bold text-[#14181F] sm:text-xs">
                         {cat.name}
@@ -624,17 +657,17 @@ export function Storefront() {
             <section className="grid gap-2.5 sm:grid-cols-3">
               {[
                 {
-                  icon: "⚡",
+                  icon: Zap,
                   title: "10-Min Crate Delivery",
                   sub: "Packed fresh at your nearest OMINO store",
                 },
                 {
-                  icon: "🥬",
+                  icon: Snowflake,
                   title: "Cold-Chain Quality",
                   sub: "Temperature-controlled dairy & produce",
                 },
                 {
-                  icon: "🎉",
+                  icon: Gift,
                   title: "Free Delivery ₹199+",
                   sub: "Plus extra savings with OMINO50 & FIRST20",
                 },
@@ -644,7 +677,7 @@ export function Storefront() {
                   className="flex items-center gap-3 rounded-2xl border border-[#E7ECF0] bg-white px-4 py-3"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ECFDF3] text-lg">
-                    {item.icon}
+                    <item.icon size={19} color="#0C831F" />
                   </span>
                   <div>
                     <div className="text-xs font-extrabold text-[#14181F]">
@@ -685,7 +718,7 @@ export function Storefront() {
                           className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl"
                           style={{ backgroundColor: crate.tint }}
                         >
-                          {crate.emoji}
+                          <Artwork item={crate} size={36} />
                         </span>
                       </div>
 
@@ -695,7 +728,7 @@ export function Storefront() {
                             key={item.productId}
                             className="rounded-md bg-[#F6F8FA] px-2 py-0.5 text-[10px] font-semibold text-[#525C6A]"
                           >
-                            {item.emoji} {item.name}
+                            <Artwork item={item} size={16} /> {item.name}
                           </span>
                         ))}
                       </div>
@@ -784,7 +817,7 @@ export function Storefront() {
             ))}
           </>
         )}
-        <Link href="/apps" className="my-6 block rounded-2xl bg-[#241c4b] px-6 py-5 text-center font-bold text-white">Get the OMINO apps · Shop, deliver or sell ↗</Link>
+        <Link href="/apps" className="my-6 block rounded-2xl bg-[#241c4b] px-6 py-5 text-center font-bold text-white">Get the OMINO apps · Shop, deliver or sell <ArrowUpRight aria-hidden className="inline-block align-middle" size="1.1em" /></Link>
       </main>
 
 
@@ -839,7 +872,7 @@ export function Storefront() {
           onClick={() => setConciergeOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-2xl"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E7ECF0] bg-white p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -872,9 +905,7 @@ export function Storefront() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!conciergeNote.trim()) return;
-                setConciergeSent(true);
-                setConciergeNote("");
+                void submitConcierge();
               }}
               className="mt-4 space-y-2.5 border-t border-zinc-100 pt-4"
             >
@@ -882,21 +913,26 @@ export function Storefront() {
                 Or send a 1-click custom request:
               </label>
               <textarea
-                rows={3}
+                rows={3} maxLength={500} disabled={conciergeBusy}
                 value={conciergeNote}
-                onChange={(e) => setConciergeNote(e.target.value)}
+                onChange={(e) => { setConciergeNote(e.target.value); setConciergeSent(""); }}
                 placeholder="e.g. Dolo 650 + 1L Nandini Milk + Veg Biryani Bowl"
                 className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs focus:border-[#0C831F] focus:outline-none"
               />
+              <input type="tel" aria-label="Rider contact phone" placeholder="Phone for rider"
+                maxLength={20} disabled={conciergeBusy} value={conciergePhone || user?.phone || ""}
+                onChange={e => setConciergePhone(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm" />
+              {conciergeError && <p role="alert" className="text-sm text-red-700">{conciergeError}</p>}
               <button
-                type="submit"
+                type="submit" disabled={conciergeBusy}
                 className="w-full rounded-xl bg-[#F8CB46] py-2.5 text-xs font-black text-[#14181F] hover:brightness-95"
               >
-                Send 1-Click Request
+                {conciergeBusy ? "Sending…" : "Send request"}
               </button>
               {conciergeSent && (
                 <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
-                  ✓ Request received! Our nearest OMINO hub is preparing your multi-solution crate.
+                  {conciergeSent}
                 </p>
               )}
             </form>
@@ -949,7 +985,7 @@ function ShelfRow({
           </h2>
           {shelf.id === "deals" && (
             <span className="tabular-nums rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
-              ⚡ Ends in {hh}:{mm}:{ss}
+              <Zap aria-hidden className="inline-block align-middle" size="1.1em" /> Ends in {hh}:{mm}:{ss}
             </span>
           )}
         </div>

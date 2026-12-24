@@ -6,6 +6,8 @@ import { db, sql } from "./db/client";
 import {
   addresses,
   adminAccounts,
+  categories,
+  banners,
   partnerApplications,
   adminSessions,
   cartItems,
@@ -339,6 +341,37 @@ describe("OMINO API endpoints", () => {
     }
   });
 
+  it("restricts image writes and serves category and banner images without embedding them in home", async () => {
+    const headers = { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" };
+    const imageDataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+    const write = (path: string, body: object, method = "POST") =>
+      app.request(path, { method, headers, body: JSON.stringify(body) });
+    for (const resource of ["categories", "banners"] as const) {
+      const path = "/admin/" + resource;
+      const fields = resource === "categories" ? { name: "Image fixture" } : { title: "Image fixture", subtitle: "New" };
+      assert.equal((await app.request(path, { method: "POST", body: JSON.stringify(fields) })).status, 401);
+      assert.equal((await write(path, { ...fields, imageDataUrl: "data:image/png;base64,AAAA" })).status, 400);
+      const res = await write(path, { ...fields, imageDataUrl });
+      assert.equal(res.status, 200);
+      const entity = (await res.json())[resource === "categories" ? "category" : "banner"];
+      try {
+        assert.ok(entity.imageUrl.startsWith("/catalog-images/" + resource + "/"));
+        const image = await app.request(entity.imageUrl);
+        assert.equal(image.headers.get("Content-Type"), "image/png");
+        assert.equal(Buffer.from(await image.arrayBuffer()).toString("base64"), imageDataUrl.split(",")[1]);
+        const home = await (await app.request("/home")).json();
+        const item = home[resource].find((row: { id: string }) => row.id === entity.id);
+        assert.equal(item.imageUrl, entity.imageUrl);
+        assert.equal("imageDataUrl" in item, false);
+        assert.equal((await write(path + "/" + entity.id, { imageDataUrl: null }, "PATCH")).status, 200);
+        assert.equal((await app.request(entity.imageUrl)).status, 404);
+      } finally {
+        if (resource === "categories") await db.delete(categories).where(eq(categories.id, entity.id));
+        else await db.delete(banners).where(eq(banners.id, entity.id));
+      }
+    }
+  });
+
   it("preserves prices and promotions across edits and finds the updated listing", async () => {
     const home = await (await app.request("/home")).json();
     const headers = { "Content-Type": "application/json", "X-Admin-Key": "omino-admin-2026" };
@@ -359,6 +392,14 @@ describe("OMINO API endpoints", () => {
     try {
       assert.equal((await patch({ mrpPaise: 4900 })).status, 400);
       assert.equal((await patch({ name: "   " })).status, 400);
+      if (!process.env.GOOGLE_DRIVE_CLIENT_ID) {
+        const imageDataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+        assert.equal((await patch({ imageDataUrl })).status, 200);
+        const saved = await (await app.request("/products/" + product.id)).json();
+        const image = await app.request(saved.product.imageUrl);
+        assert.equal(image.headers.get("Content-Type"), "image/png");
+        assert.equal(Buffer.from(await image.arrayBuffer()).toString("base64"), imageDataUrl.split(",")[1]);
+      }
       const updated = await patch({ name: "Fixture oats", unit: "375 g", brand: "Grainlab" });
       assert.equal(updated.status, 200);
       const result = await (await app.request("/search?q=375%20GRAINLAB%20oats")).json();

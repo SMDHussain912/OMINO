@@ -75,7 +75,7 @@ export default function SavedScreen() {
             <Text style={styles.emptyText}>
               {favorites.length > 0
                 ? "Some saved products could not be loaded. Try again shortly."
-                : "Tap ♡ on any product card to save it here for quick reordering."}
+                : "Tap the heart on any product card to save it here for quick reordering."}
             </Text>
           </View>
         ) : (

@@ -113,11 +113,18 @@ export function createApiClient(options: ClientOptions) {
       request<{ ok: boolean }>(`/addresses/${id}`, {
         method: "DELETE",
       }),
-    placeOrder: (input: PlaceOrderInput) =>
-      request<{ order: Order }>("/orders", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+    placeOrder: async (input: PlaceOrderInput) => {
+      try {
+        const result = await request<{ order: Order }>("/orders", {
+          method: "POST", body: JSON.stringify(input),
+        });
+        if (!result.order?.id) throw new Error("Missing order confirmation");
+        return result;
+      } catch (error) {
+        if (error instanceof ApiError && error.status < 500) throw error;
+        throw new Error("We couldn’t confirm checkout. Check My Orders before trying again.");
+      }
+    },
     orders: () => request<{ orders: Order[] }>("/orders"),
     order: (id: string) => request<{ order: Order }>(`/orders/${id}`),
     cancelOrder: (id: string) =>

@@ -68,14 +68,26 @@ export const adminMerchantCredentialsSchema = z.object({
   password: z.string().min(10).max(128),
 });
 
+const catalogImage = z.string().max(1_500_000)
+  .regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/, "Choose a JPEG, PNG or WebP image")
+  .refine(data => {
+    const [header, bytes] = data.split(",");
+    if (!bytes || bytes.length % 4 !== 0) return false;
+    if (header === "data:image/png;base64") return bytes.startsWith("iVBORw0KGgo");
+    if (header === "data:image/jpeg;base64") return bytes.startsWith("/9j/");
+    return bytes.startsWith("UklGR") && bytes.slice(12, 16) === "RUJQ";
+  }, "Image data does not match its format").nullable();
+
+export const adminCategoryImageSchema = z.object({ imageDataUrl: catalogImage });
+
 export const adminProductInputSchema = z.object({
   name: z.string().trim().min(2).max(80),
   brand: z.string().trim().min(1).max(60),
   unit: z.string().trim().min(1).max(30),
   description: z.string().trim().max(300).optional(),
-  emoji: z.string().trim().min(1).max(8).default("🛒"),
+  emoji: z.string().trim().max(8).default(""),
   tint: z.string().trim().min(4).max(16).default("#ECFDF3"),
-  imageDataUrl: z.string().max(1_500_000).nullable().optional(),
+  imageDataUrl: catalogImage.optional(),
   pricePaise: z.number().int().min(100),
   mrpPaise: z.number().int().min(100),
   categoryId: z.string().uuid(),
@@ -95,7 +107,7 @@ export const adminProductPatchSchema = adminProductInputSchema.pick({
   mrpPaise: z.number().int().min(100).optional(),
   isBestseller: z.boolean().optional(),
   isDeal: z.boolean().optional(),
-  imageDataUrl: z.string().max(1_500_000).nullable().optional(),
+  imageDataUrl: catalogImage.optional(),
 });
 
 export const adminOrderStatusSchema = z.object({
@@ -109,17 +121,19 @@ export const adminOrderStatusSchema = z.object({
 });
 
 export const adminBannerInputSchema = z.object({
+  imageDataUrl: catalogImage.optional(),
   title: z.string().trim().min(2).max(60),
   subtitle: z.string().trim().min(2).max(100),
   tint: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default("#1f4d3a"),
-  emoji: z.string().trim().min(1).max(8).default("🧺"),
+  emoji: z.string().trim().max(8).default(""),
 });
 
 export const adminBannerPatchSchema = z.object({
+  imageDataUrl: catalogImage.optional(),
   title: z.string().trim().min(2).max(60).optional(),
   subtitle: z.string().trim().min(2).max(100).optional(),
   tint: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).optional(),
-  emoji: z.string().trim().min(1).max(8).optional(),
+  emoji: z.string().trim().max(8).optional(),
   sortOrder: z.number().int().min(0).max(10000).optional(),
 }).refine((value) => Object.keys(value).length > 0, "Provide at least one banner field");
 
@@ -215,6 +229,7 @@ export const adminLoginSchema = z.object({
 });
 
 export const adminCategoryInputSchema = z.object({
+  imageDataUrl: catalogImage.optional(),
   name: z.string().trim().min(2).max(60),
   parentId: z.string().uuid().nullable().optional(),
   tint: z.string().trim().min(4).max(20).default("#ECFDF3"),

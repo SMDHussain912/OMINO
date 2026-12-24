@@ -3,6 +3,11 @@ import { randomUUID } from "node:crypto";
 type DriveToken = { value: string; expiresAt: number };
 let cachedToken: DriveToken | null = null;
 
+export function driveImagesConfigured() {
+  return ["GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET", "GOOGLE_DRIVE_REFRESH_TOKEN", "GOOGLE_DRIVE_FOLDER_ID"]
+    .every(name => Boolean(process.env[name]?.trim()));
+}
+
 function driveConfig() {
   const clientId = process.env.GOOGLE_DRIVE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim();

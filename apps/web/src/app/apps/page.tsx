@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { ArrowUpRight, Bike, Download, ShoppingBasket, Store } from "lucide-react";
+import Link from "next/link";
 import { PartnerForm } from "@/components/PartnerForm";
 import { API_URL } from "@/lib/api";
 
@@ -50,7 +50,7 @@ export default function AppsPage() {
               </a>
               <div className="mt-4 flex flex-wrap justify-center gap-4 text-sm font-bold text-[#5141c5]">
                 <a href={`${scheme}://`}>Open installed app</a>
-                {web && <a href={web}>Open web app ↗</a>}
+                {web && <a href={web}>Open web app <ArrowUpRight aria-hidden className="inline-block align-middle" size="1.1em" /></a>}
               </div>
               {role !== "customer" && <PartnerForm role={role} base={API_URL} />}
             </article>

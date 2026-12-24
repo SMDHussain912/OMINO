@@ -1,5 +1,6 @@
 "use client";
 
+import { Bike } from "lucide-react";
 /**
  * Branded OMINO loader: a scooter gliding along a live route with pulsing pins.
  */
@@ -32,7 +33,7 @@ export function OminoLoader({
           </div>
           <div className="omino-scooter-track absolute top-1/2 -translate-y-1/2">
             <div className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#6554D9] bg-white text-base shadow-[0_6px_16px_rgba(101,84,217,.35)]">
-              🛵
+              <Bike aria-hidden className="inline-block align-middle" size="1.1em" />
             </div>
           </div>
           <span className="absolute -left-1 top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border-2 border-[#6554D9] bg-white" />

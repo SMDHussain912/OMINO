@@ -1,5 +1,6 @@
 "use client";
 
+import { Package } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatInr } from "@omino/shared";
 import { LiveOrderTracker } from "./LiveOrderTracker";
@@ -235,7 +236,7 @@ export function OrdersModal({
                 </button>
               </form>
               <div className="py-8 text-center">
-                <div className="text-4xl">📦</div>
+                <div className="text-4xl"><Package aria-hidden className="inline-block align-middle" size="1.1em" /></div>
                 <p className="mt-2 text-sm font-semibold text-zinc-900">
                   No orders yet
                 </p>

@@ -1,3 +1,4 @@
+import { Artwork, Icon, imageSource } from "@/components/Artwork";
 import Animated from "react-native-reanimated";
 import { popIn } from "@/components/Motion";
 import { useEffect, useState } from "react";
@@ -5,7 +6,7 @@ import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "rea
 import { discountPercent, formatInr, type Product } from "@omino/shared";
 import { OminoTheme } from "@/constants/theme";
 import { useOmino } from "@/context/OminoContext";
-import { API_URL, api } from "@/lib/api";
+import { api } from "@/lib/api";
 
 type Props = {
   product: Product;
@@ -69,21 +70,21 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
       )}
 
       <Pressable onPress={() => toggleFavorite(product.id)} style={styles.favBtn} accessibilityLabel="Save product">
-        <Text style={[styles.favText, fav && styles.favTextActive]}>{fav ? "♥" : "♡"}</Text>
+        <Icon name={fav ? "Saved" : "Heart"} size={17} color={fav ? OminoTheme.rose : OminoTheme.zinc} />
       </Pressable>
 
       <Pressable onPress={openDetail}>
         <View style={[styles.artwork, compact && styles.artworkCompact, { backgroundColor: product.tint }]}>
           {product.imageUrl && !imgFailed ? (
             <Image
-              source={{ uri: `${API_URL}${product.imageUrl}` }}
+              source={{ uri: imageSource(product.imageUrl) }}
               style={styles.image}
               resizeMode="cover"
               onError={() => setImgFailed(true)}
             />
           ) : (
             <>
-              <Text style={styles.emoji}>{product.emoji}</Text>
+              <Artwork item={product} size={58} fallbackOnly />
               <View style={styles.brandPill}>
                 <Text style={styles.brandPillText}>{product.brand}</Text>
               </View>
@@ -150,9 +151,7 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
                     onPress={() => toggleFavorite(activeProduct.id)}
                     style={styles.modalRoundBtn}
                   >
-                    <Text style={[styles.favText, isFavorite(activeProduct.id) && styles.favTextActive]}>
-                      {isFavorite(activeProduct.id) ? "♥" : "♡"}
-                    </Text>
+                    <Icon name={isFavorite(activeProduct.id) ? "Saved" : "Heart"} size={17} color={isFavorite(activeProduct.id) ? OminoTheme.rose : OminoTheme.zinc} />
                   </Pressable>
                   <Pressable onPress={() => setDetailOpen(false)} style={styles.modalRoundBtn}>
                     <Text style={styles.modalCloseText}>✕</Text>
@@ -160,13 +159,13 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
                 </View>
                 {imageUrl && !imgFailed ? (
                   <Image
-                    source={{ uri: `${API_URL}${imageUrl}` }}
+                    source={{ uri: imageSource(imageUrl) }}
                     style={styles.modalImage}
                     resizeMode="contain"
                     onError={() => setImgFailed(true)}
                   />
                 ) : (
-                  <Text style={styles.modalEmoji}>{activeProduct.emoji}</Text>
+                  <Artwork item={activeProduct} size={90} fallbackOnly />
                 )}
               </View>
 
@@ -212,9 +211,9 @@ export function ProductCard({ product, compact = false, onSelect }: Props) {
                 )}
 
                 <View style={styles.trustRow}>
-                  <View style={styles.trustChip}><Text style={styles.trustText}>❄️ Cold-Chain</Text></View>
-                  <View style={styles.trustChip}><Text style={styles.trustText}>⚡ 10-Min Dispatch</Text></View>
-                  <View style={styles.trustChip}><Text style={styles.trustText}>✅ Quality Checked</Text></View>
+                  <View style={styles.trustChip}><Text style={styles.trustText}><Icon name="Snowflake" size={12} /> Cold-Chain</Text></View>
+                  <View style={styles.trustChip}><Text style={styles.trustText}><Icon name="Zap" size={12} /> 10-Min Dispatch</Text></View>
+                  <View style={styles.trustChip}><Text style={styles.trustText}><Icon name="Check" size={12} /> Quality Checked</Text></View>
                 </View>
 
                 <View style={styles.modalFooter}>
@@ -310,13 +309,6 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 1 },
   },
-  favText: {
-    fontSize: 14,
-    color: OminoTheme.zinc,
-  },
-  favTextActive: {
-    color: OminoTheme.rose,
-  },
   artwork: {
     height: 136,
     borderRadius: 12,
@@ -332,9 +324,6 @@ const styles = StyleSheet.create({
   image: {
     width: "100%",
     height: "100%",
-  },
-  emoji: {
-    fontSize: 46,
   },
   brandPill: {
     position: "absolute",
@@ -502,9 +491,6 @@ const styles = StyleSheet.create({
   modalImage: {
     width: "100%",
     height: "100%",
-  },
-  modalEmoji: {
-    fontSize: 72,
   },
   modalBody: {
     padding: 24,
