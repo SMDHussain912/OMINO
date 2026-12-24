@@ -1,10 +1,10 @@
 "use client";
 
+import { Bell, Clock, Flame, Heart, Moon, Search, ShoppingCart, Sun, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { Bell, Moon, Sun, Zap } from "lucide-react";
 import { formatInr } from "@omino/shared";
 import { useOmino } from "./OminoProvider";
 
@@ -186,7 +186,7 @@ export function WebHeader({
           className="relative w-full xl:min-w-[240px] xl:flex-1"
         >
           <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-zinc-400">
-            🔍
+            <Search aria-hidden className="inline-block align-middle" size="1.1em" />
           </span>
           <input
             ref={searchInputRef}
@@ -235,7 +235,7 @@ export function WebHeader({
                         }}
                         className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-semibold text-zinc-700 hover:border-[#6554D9] hover:text-[#6554D9]"
                       >
-                        🕒 {term}
+                        <Clock aria-hidden className="inline-block align-middle" size="1.1em" /> {term}
                       </button>
                     ))}
                   </div>
@@ -262,7 +262,7 @@ export function WebHeader({
                       }}
                       className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-semibold text-zinc-700 hover:border-[#6554D9] hover:bg-[#ECFDF3] hover:text-[#6554D9]"
                     >
-                      🔥 {term}
+                      <Flame aria-hidden className="inline-block align-middle" size="1.1em" /> {term}
                     </button>
                   ),
                 )}
@@ -377,7 +377,7 @@ export function WebHeader({
               }`}
             >
               <span className={favorites.length > 0 ? "text-rose-500" : ""}>
-                {favorites.length > 0 ? "♥" : "♡"}
+                <Heart size={18} fill={favorites.length > 0 ? "currentColor" : "none"} />
               </span>
               <span>Saved ({favorites.length})</span>
             </button>
@@ -387,7 +387,7 @@ export function WebHeader({
               className="flex items-center gap-1.5 rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50"
             >
               <span className={favorites.length > 0 ? "text-rose-500" : ""}>
-                {favorites.length > 0 ? "♥" : "♡"}
+                <Heart size={18} fill={favorites.length > 0 ? "currentColor" : "none"} />
               </span>
               <span>Saved ({favorites.length})</span>
             </Link>
@@ -450,7 +450,7 @@ export function WebHeader({
             key={cart?.itemCount ?? 0}
             className="omino-pop flex items-center gap-2 rounded-xl bg-[#0C831F] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#096b19] active:scale-95"
           >
-            <span>🛒</span>
+            <span><ShoppingCart aria-hidden className="inline-block align-middle" size="1.1em" /></span>
             {(cart?.itemCount ?? 0) > 0 ? (
               <div className="text-left leading-tight">
                 <div>

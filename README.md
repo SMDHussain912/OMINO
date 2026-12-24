@@ -54,7 +54,7 @@ GOOGLE_DRIVE_FOLDER_ID=your-drive-folder-id
 
 The Google account that authorized the refresh token must have access to the target folder. Keep the folder private: the API authenticates to Drive and proxies images, so public file sharing is not required. Do not commit OAuth credentials or refresh tokens to GitHub.
 
-The API requires the database schema update after deployment: `pnpm --filter @omino/api db:push`. Until the four Drive environment variables are configured, image uploads return a clear service-not-configured error; existing products and legacy images remain usable.
+Initialize an empty database once using `pnpm --filter @omino/api db:push`. For existing installations, API startup runs the explicit SQL migrations without interactive schema reconciliation. Category and banner images are stored in PostgreSQL. Product photos use Drive when configured and PostgreSQL otherwise. Existing Drive photos still require the original Drive credentials. Catalog images are public. Use JPEG, PNG or WebP with an encoded size up to 1,500,000 characters.
 
 ## Production checkout and application security
 
@@ -101,7 +101,7 @@ VAPID_PRIVATE_KEY=your-base64url-private-key
 VAPID_SUBJECT=mailto:your-real-support-email@example.com
 ```
 
-Keep the private key secret and never expose it to either frontend. After deploying the API and database schema, run `pnpm --filter @omino/api db:push` to create the push-subscription table. Deploy the Rider and Merchant apps over HTTPS, then sign in and enable push notifications in each app. The API's `ALLOWED_ORIGINS` must include both portal HTTPS origins.
+Keep the private key secret and never expose it to either frontend. The installed API startup migrations create the web push and FCM device tables. Deploy the Rider and Merchant apps over HTTPS, then sign in and enable push notifications in each app. The API's `ALLOWED_ORIGINS` must include both portal HTTPS origins.
 
 Push notifications use the operating system/browser notification presentation and default notification sound; sound and vibration are controlled by the device's notification settings. Custom in-app audio cannot play after a browser has been closed. Android Chrome supports background web push; on iPhone/iPad, users generally need to add the web app to the Home Screen and use a supported iOS version. Delivery still depends on browser/device support, permission, network access, and battery/background restrictions.
 

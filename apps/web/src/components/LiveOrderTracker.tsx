@@ -1,5 +1,19 @@
 "use client";
 
+import {
+  ArrowUpRight,
+  Bike,
+  LifeBuoy,
+  Link as UiLink,
+  Map as UiMap,
+  MapPin,
+  Package,
+  Phone,
+  Receipt,
+  Star,
+  Store,
+} from "lucide-react";
+import { Artwork } from "@/components/Artwork";
 import { GoogleDeliveryMap } from "./GoogleDeliveryMap";
 import Link from "next/link";
 import { useState } from "react";
@@ -167,7 +181,7 @@ export function LiveOrderTracker({
                   : "text-[#525C6A] hover:bg-zinc-50"
               }`}
             >
-              🗺️ Map
+              <UiMap aria-hidden className="inline-block align-middle" size="1.1em" /> Map
             </button>
             <button
               type="button"
@@ -178,7 +192,7 @@ export function LiveOrderTracker({
                   : "text-[#525C6A] hover:bg-zinc-50"
               }`}
             >
-              🛵 Progress
+              <Bike aria-hidden className="inline-block align-middle" size="1.1em" /> Progress
             </button>
           </div>}
         </div>
@@ -208,10 +222,10 @@ export function LiveOrderTracker({
                 rel="noreferrer"
                 href={deliveryDirections(order.address, order.tracking?.customerCoords, riderCoords)}
               >
-                View route in Google Maps ↗
+                View route in Google Maps <ArrowUpRight aria-hidden className="inline-block align-middle" size="1.1em" />
               </a>
               <span>
-                📍 {order.address.label} ({order.address.pincode})
+                <MapPin aria-hidden className="inline-block align-middle" size="1.1em" /> {order.address.label} ({order.address.pincode})
               </span>
             </div>
           </div>
@@ -228,10 +242,10 @@ export function LiveOrderTracker({
 
             <div className="relative z-10 flex items-center justify-between text-[11px] font-bold text-[#14181F]">
               <span className="rounded-lg bg-white px-2 py-1 shadow-xs">
-                🏪 {order.tracking?.storeName ?? "OMINO Store"}
+                <Store aria-hidden className="inline-block align-middle" size="1.1em" /> {order.tracking?.storeName ?? "OMINO Store"}
               </span>
               <span className="rounded-lg bg-white px-2 py-1 shadow-xs">
-                📍 {order.address.label} ({order.address.pincode})
+                <MapPin aria-hidden className="inline-block align-middle" size="1.1em" /> {order.address.label} ({order.address.pincode})
               </span>
             </div>
 
@@ -248,7 +262,7 @@ export function LiveOrderTracker({
                   {order.status === "out_for_delivery" && (
                     <span className="absolute inset-0 motion-safe:animate-ping rounded-full bg-[#0C831F]/30" />
                   )}
-                  <span className={order.status === "out_for_delivery" ? "delivery-scooter" : ""}>{order.status === "out_for_delivery" ? "🛵" : "📦"}</span>
+                  <span className={order.status === "out_for_delivery" ? "delivery-scooter" : ""}>{order.status === "out_for_delivery" ? <Bike aria-hidden className="inline-block align-middle" size="1.1em" /> : <Package aria-hidden className="inline-block align-middle" size="1.1em" />}</span>
                 </div>
               </div>
             </div>
@@ -283,7 +297,7 @@ export function LiveOrderTracker({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E7ECF0] bg-white p-3">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ECFDF3] text-lg">
-                🛵
+                <Bike aria-hidden className="inline-block align-middle" size="1.1em" />
               </div>
               <div>
                 <div className="text-xs font-extrabold text-[#14181F]">
@@ -301,7 +315,7 @@ export function LiveOrderTracker({
               href={`tel:${rider.phone.replace(/\s+/g, "")}`}
               className="rounded-lg border border-[#0C831F] bg-[#ECFDF3] px-3 py-1.5 text-xs font-extrabold text-[#0C831F] transition hover:bg-[#0C831F] hover:text-white"
             >
-              📞 Call Rider
+              <Phone aria-hidden className="inline-block align-middle" size="1.1em" /> Call Rider
             </a>
           </div>
         )}
@@ -311,20 +325,20 @@ export function LiveOrderTracker({
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E7ECF0] bg-white px-3 py-2.5 text-xs">
             <span className="font-bold text-[#14181F]">
               {rating > 0
-                ? `Thanks for rating ${rating} ★!`
+                ? `Thanks for rating ${rating}/5!`
                 : "Rate your 10-min delivery:"}
             </span>
             <div className="flex gap-1">
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
-                  key={star}
+                  key={star} aria-label={`Rate ${star} out of 5`}
                   type="button"
                   onClick={() => setRating(star)}
                   className={`text-base transition hover:scale-110 ${
                     star <= rating ? "text-amber-400" : "text-zinc-300"
                   }`}
                 >
-                  ★
+                  <Star aria-hidden className="inline-block align-middle" size="1.1em" fill="currentColor" />
                 </button>
               ))}
             </div>
@@ -336,7 +350,7 @@ export function LiveOrderTracker({
           {order.items.map((item) => (
             <div key={item.productId} className="flex justify-between">
               <span>
-                {item.emoji} {item.name} × {item.quantity}
+                <Artwork item={item} size={16} /> {item.name} × {item.quantity}
               </span>
               <span className="tabular-nums font-semibold">
                 {formatInr(item.pricePaise * item.quantity)}
@@ -353,7 +367,7 @@ export function LiveOrderTracker({
                 onClick={handleDownloadReceipt}
                 className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-bold text-[#14181F] hover:bg-zinc-50"
               >
-                🧾 Receipt
+                <Receipt aria-hidden className="inline-block align-middle" size="1.1em" /> Receipt
               </button>
               <button
                 type="button"
@@ -365,14 +379,14 @@ export function LiveOrderTracker({
                 }}
                 className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-bold text-[#14181F] hover:bg-zinc-50"
               >
-                {copiedLink ? "✓ Copied" : "🔗 Share"}
+                {copiedLink ? <>✓ Copied</> : <><UiLink aria-hidden className="inline-block align-middle" size="1.1em" /> Share</>}
               </button>
               <button
                 type="button"
                 onClick={() => setClaimOpen((v) => !v)}
                 className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
               >
-                🛟 Report Issue
+                <LifeBuoy aria-hidden className="inline-block align-middle" size="1.1em" /> Report Issue
               </button>
             </div>
             <div className="flex items-center gap-2">

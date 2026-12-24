@@ -1,8 +1,9 @@
 "use client";
 
+import { Heart } from "lucide-react";
+import { Artwork, imageSource } from "@/components/Artwork";
 import { useState } from "react";
 import { discountPercent, formatInr, type Product } from "@omino/shared";
-import { API_URL } from "@/lib/api";
 import { useOmino } from "./OminoProvider";
 
 type Props = {
@@ -35,7 +36,7 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
         className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-white/85 text-sm shadow-sm backdrop-blur-sm transition hover:scale-110"
       >
         <span className={fav ? "saved-heart text-rose-500" : "text-zinc-400"}>
-          {fav ? "♥" : "♡"}
+          <Heart size={18} fill={fav ? "currentColor" : "none"} />
         </span>
       </button>
 
@@ -52,7 +53,7 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
         >
           {product.imageUrl && !imgFailed ? (
             <img
-              src={`${API_URL}${product.imageUrl}`}
+              src={imageSource(product.imageUrl)}
               alt={product.name}
               onError={() => setImgFailed(true)}
               className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
@@ -64,7 +65,7 @@ export function ProductCard({ product, onSelect, className = "" }: Props) {
                 aria-label={product.name}
                 className="text-5xl drop-shadow-sm transition-transform duration-300 ease-out group-hover:scale-110"
               >
-                {product.emoji}
+                <Artwork item={product} size={60} fallbackOnly />
               </span>
               <span className="absolute bottom-1.5 left-1.5 rounded-md bg-white/90 px-1.5 py-0.5 text-[9px] font-bold text-zinc-600 shadow-xs">
                 {product.brand}

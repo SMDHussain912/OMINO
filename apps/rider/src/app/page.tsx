@@ -612,26 +612,26 @@ export default function RiderPanelPage() {
 
   if (!savedToken) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F6FC] p-4">
-        <div className="omino-fade-up w-full max-w-md rounded-3xl border border-[#E8E5F2] bg-white p-5 shadow-xl sm:p-7">
+      <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
+        <div className="omino-fade-up w-full max-w-md rounded-3xl border border-divider bg-white p-5 shadow-xl sm:p-7">
           <div className="flex items-center justify-between">
-            <span className="rounded-lg bg-[#6554D9] px-2.5 py-1 text-base font-black text-white">
+            <span className="rounded-lg bg-iris px-2.5 py-1 text-base font-black text-white">
               🛵 OMINO RIDER
             </span>
-            <span className="rounded-full bg-[#EFEDFF] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#6554D9]">
+            <span className="rounded-full bg-lavender px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-iris">
               Delivery App
             </span>
           </div>
-          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#14181F]">Delivery Partner Login</h1>
-          <p className="mt-1 text-xs text-[#706D83]">Sign in after approval or apply below.</p>
+          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">Delivery Partner Login</h1>
+          <p className="mt-1 text-xs text-muted">Sign in after approval or apply below.</p>
           <form onSubmit={(e) => { e.preventDefault(); void signIn(); }} className="mt-4 space-y-3">
-            <input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Rider email address" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-[#14181F] focus:border-[#6554D9] focus:outline-none" />
+            <input required type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Rider email address" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-ink focus:border-iris focus:outline-none" />
             <div className="relative flex gap-2">
-              <input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-[#14181F] focus:border-[#6554D9] focus:outline-none" />
-              <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-bold text-[#6554D9] active:bg-[#EFEDFF]">{showPassword ? "Hide" : "Show"}</button>
+              <input required type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="min-w-0 flex-1 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm text-ink focus:border-iris focus:outline-none" />
+              <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)} className="relative z-10 shrink-0 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-bold text-iris active:bg-lavender">{showPassword ? "Hide" : "Show"}</button>
             </div>
-            {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
-            <button type="submit" disabled={loginLoading} className="w-full rounded-xl bg-[#6554D9] py-3 text-sm font-extrabold text-white disabled:cursor-wait disabled:opacity-50">{loginLoading ? "Please wait..." : "Sign in"}</button>
+            {error && <p role="alert" className="text-xs font-semibold text-red-700">{error}</p>}
+            <button type="submit" disabled={loginLoading} className="w-full rounded-xl bg-iris py-3 text-sm font-extrabold text-white disabled:cursor-wait">{loginLoading ? "Please wait..." : "Sign in"}</button>
           </form>
           <PartnerForm role="rider" base={API_URL} />
         </div>
@@ -640,8 +640,8 @@ export default function RiderPanelPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F6FC] pb-24 text-[#14181F]">
-      <header className="sticky top-0 z-30 border-b border-[#E8E5F2] bg-white">
+    <div className="min-h-screen bg-canvas pb-[calc(6rem+env(safe-area-inset-bottom))] text-ink">
+      <header className="sticky top-0 z-30 border-b border-divider bg-white">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="rounded-xl bg-[#17152B] px-3 py-1.5 text-sm font-black tracking-tight text-white">
@@ -660,7 +660,7 @@ export default function RiderPanelPage() {
               {availabilityUpdating ? "Updating…" : online ? "● Online" : "○ Offline"}
             </button>
             {lastGps && (
-              <span className="hidden rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-[#706D83] sm:inline-block">
+              <span className="hidden rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-muted sm:inline-block">
                 📡 {lastGps.lat.toFixed(4)}, {lastGps.lng.toFixed(4)}
               </span>
             )}
@@ -691,27 +691,27 @@ export default function RiderPanelPage() {
 
       <main className="omino-page-enter mx-auto max-w-3xl space-y-4 px-3 py-4 sm:px-4 sm:py-5">
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
-          <div className="omino-interactive-card min-w-0 rounded-2xl border border-[#E8E5F2] bg-white p-3 sm:p-3.5">
-            <div className="text-[10px] font-bold uppercase text-[#706D83]">
+          <div className="omino-interactive-card min-w-0 rounded-2xl border border-divider bg-white p-3 sm:p-3.5">
+            <div className="text-[10px] font-bold uppercase text-muted">
               Active Tasks
             </div>
-            <div className="text-xl font-black text-[#6554D9]">
+            <div className="text-xl font-black text-iris">
               {activeDeliveries.length}
             </div>
           </div>
-          <div className="min-w-0 rounded-2xl border border-[#E8E5F2] bg-white p-3 sm:p-3.5">
-            <div className="text-[10px] font-bold uppercase text-[#706D83]">
+          <div className="min-w-0 rounded-2xl border border-divider bg-white p-3 sm:p-3.5">
+            <div className="text-[10px] font-bold uppercase text-muted">
               Completed
             </div>
-            <div className="text-xl font-black text-[#14181F]">
+            <div className="text-xl font-black text-ink">
               {completedCount}
             </div>
           </div>
-          <div className="min-w-0 rounded-2xl border border-[#E8E5F2] bg-white p-3 sm:p-3.5">
-            <div className="text-[10px] font-bold uppercase text-[#706D83]">
+          <div className="min-w-0 rounded-2xl border border-divider bg-white p-3 sm:p-3.5">
+            <div className="text-[10px] font-bold uppercase text-muted">
               Payout
             </div>
-            <div className="break-words text-lg font-black text-[#14181F] sm:text-xl">
+            <div className="break-words text-lg font-black text-ink sm:text-xl">
               {formatInr(earningsPaise)}
             </div>
           </div>
@@ -724,32 +724,32 @@ export default function RiderPanelPage() {
         )}
 
         {riderTab === "account" ? (
-          <section className="space-y-3 rounded-2xl border border-[#E8E5F2] bg-white p-4">
+          <section className="space-y-3 rounded-2xl border border-divider bg-white p-4">
             <div>
-              <h2 className="text-base font-extrabold text-[#14181F]">Rider account</h2>
-              <p className="mt-1 text-xs text-[#706D83]">Manage availability and review delivery activity.</p>
+              <h2 className="text-base font-extrabold text-ink">Rider account</h2>
+              <p className="mt-1 text-xs text-muted">Manage availability and review delivery activity.</p>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Availability</p><p className="mt-1 text-sm font-extrabold">{online ? "Online" : "Offline"}</p></div>
-              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">GPS sharing</p><p className="mt-1 text-sm font-extrabold">{gpsActive ? "Active" : "Inactive"}</p></div>
-              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Completed deliveries</p><p className="mt-1 text-sm font-extrabold">{completedCount}</p></div>
-              <div className="rounded-xl bg-[#F7F6FC] p-3"><p className="text-[10px] font-bold uppercase text-[#706D83]">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p><p className="mt-1 text-[10px] text-[#706D83]">@ ₹40 per delivery</p></div>
+              <div className="rounded-xl bg-canvas p-3"><p className="text-[10px] font-bold uppercase text-muted">Availability</p><p className="mt-1 text-sm font-extrabold">{online ? "Online" : "Offline"}</p></div>
+              <div className="rounded-xl bg-canvas p-3"><p className="text-[10px] font-bold uppercase text-muted">GPS sharing</p><p className="mt-1 text-sm font-extrabold">{gpsActive ? "Active" : "Inactive"}</p></div>
+              <div className="rounded-xl bg-canvas p-3"><p className="text-[10px] font-bold uppercase text-muted">Completed deliveries</p><p className="mt-1 text-sm font-extrabold">{completedCount}</p></div>
+              <div className="rounded-xl bg-canvas p-3"><p className="text-[10px] font-bold uppercase text-muted">Estimated payout</p><p className="mt-1 text-sm font-extrabold">{formatInr(earningsPaise)}</p><p className="mt-1 text-[10px] text-muted">@ ₹40 per delivery</p></div>
             </div>
-            <div className="rounded-xl border border-[#E8E5F2] bg-[#F7F6FC] p-3">
-              <p className="text-xs font-extrabold text-[#14181F]">Sound alerts</p>
-              <p className="mt-1 text-[11px] text-[#706D83]">Tap once to test and allow delivery/chat sounds while the Rider app is open.</p>
-              <button type="button" onClick={() => { playChime("order"); notify("Sound alert test played."); }} className="mt-3 rounded-xl border border-[#E8E5F2] bg-white px-4 py-2 text-xs font-extrabold text-[#6554D9]">Test sound</button>
+            <div className="rounded-xl border border-divider bg-canvas p-3">
+              <p className="text-xs font-extrabold text-ink">Sound alerts</p>
+              <p className="mt-1 text-[11px] text-muted">Tap once to test and allow delivery/chat sounds while the Rider app is open.</p>
+              <button type="button" onClick={() => { playChime("order"); notify("Sound alert test played."); }} className="mt-3 rounded-xl border border-divider bg-white px-4 py-2 text-xs font-extrabold text-iris">Test sound</button>
             </div>
-            <div className="rounded-xl border border-[#E8E5F2] bg-[#F7F6FC] p-3">
-              <p className="text-xs font-extrabold text-[#14181F]">Background notifications</p>
-              <p className="mt-1 text-[11px] text-[#706D83]">Receive delivery and customer chat alerts even when this tab is closed.</p>
-              <button type="button" disabled={pushBusy} onClick={() => void togglePushNotifications()} className="mt-3 rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{pushBusy ? "Updating…" : pushEnabled ? "Disable push notifications" : "Enable push notifications"}</button>
+            <div className="rounded-xl border border-divider bg-canvas p-3">
+              <p className="text-xs font-extrabold text-ink">Background notifications</p>
+              <p className="mt-1 text-[11px] text-muted">Receive delivery and customer chat alerts even when this tab is closed.</p>
+              <button type="button" disabled={pushBusy} onClick={() => void togglePushNotifications()} className="mt-3 rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white">{pushBusy ? "Updating…" : pushEnabled ? "Disable push notifications" : "Enable push notifications"}</button>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={availabilityUpdating} onClick={() => void toggleRiderAvailability()} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9] disabled:opacity-50">{availabilityUpdating ? "Updating…" : online ? "Go offline" : "Go online"}</button>
-              <button type="button" onClick={() => setGpsActive((value) => !value)} className="rounded-xl border border-[#E8E5F2] px-4 py-2 text-xs font-extrabold text-[#6554D9]">{gpsActive ? "Stop GPS sharing" : "Start GPS sharing"}</button>
+              <button type="button" disabled={availabilityUpdating} onClick={() => void toggleRiderAvailability()} className="rounded-xl border border-divider px-4 py-2 text-xs font-extrabold text-iris">{availabilityUpdating ? "Updating…" : online ? "Go offline" : "Go online"}</button>
+              <button type="button" onClick={() => setGpsActive((value) => !value)} className="rounded-xl border border-divider px-4 py-2 text-xs font-extrabold text-iris">{gpsActive ? "Stop GPS sharing" : "Start GPS sharing"}</button>
             </div>
-            <p className="text-[11px] leading-relaxed text-[#706D83]">Payout is only an estimate at ₹40 per delivered order. It is not a verified settlement report.</p>
+            <p className="text-[11px] leading-relaxed text-muted">Payout is only an estimate at ₹40 per delivered order. It is not a verified settlement report.</p>
             <button type="button" onClick={() => {
               if (savedToken) {
                 void disableWebPush(savedToken, "rider").catch(() => {});
@@ -763,12 +763,12 @@ export default function RiderPanelPage() {
           </section>
         ) : riderTab === "requests" ? (
           customRequests.length === 0 ? (
-            <div className="rounded-2xl border border-[#E8E5F2] bg-white p-10 text-center">
+            <div className="rounded-2xl border border-divider bg-white p-10 text-center">
               <div className="text-4xl">⚡</div>
-              <p className="mt-2 text-sm font-bold text-[#14181F]">
+              <p className="mt-2 text-sm font-bold text-ink">
                 No custom requests right now
               </p>
-              <p className="mt-1 text-xs text-[#706D83]">
+              <p className="mt-1 text-xs text-muted">
                 When nearby customers submit a custom text/photo request, it will appear here.
               </p>
             </div>
@@ -780,14 +780,14 @@ export default function RiderPanelPage() {
                   className="space-y-2.5 rounded-2xl border border-[#F8CB46] bg-white p-4 shadow-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-[#FEF7E0] px-2.5 py-0.5 text-[10px] font-black uppercase text-[#14181F]">
+                    <span className="rounded-full bg-[#FEF7E0] px-2.5 py-0.5 text-[10px] font-black uppercase text-ink">
                       ⚡ {req.status} · Pincode {req.pincode}
                     </span>
-                    <span className="text-[11px] font-bold text-[#706D83]">
+                    <span className="text-[11px] font-bold text-muted">
                       {new Date(req.createdAt).toLocaleTimeString()}
                     </span>
                   </div>
-                  <p className="text-sm font-bold text-[#14181F]">
+                  <p className="text-sm font-bold text-ink">
                     {req.description}
                   </p>
                   {req.imageDataUrl && (
@@ -797,14 +797,14 @@ export default function RiderPanelPage() {
                       className="max-h-48 rounded-xl border border-zinc-200 object-contain"
                     />
                   )}
-                  <div className="text-xs text-[#706D83]">
+                  <div className="text-xs text-muted">
                     {req.addressLine && <span>📍 {req.addressLine} · </span>}
                     {req.customerPhone && <span>📞 {req.customerPhone}</span>}
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
                     {req.status === "accepted" && req.assignedRiderPhone && (
                       <button type="button" onClick={() => openChat(req)}
-                        className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white">
+                        className="rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white">
                         💬 Chat with customer{(unreadByRequest[req.id] ?? 0) > 0 ? ` · ${unreadByRequest[req.id]} new` : ""}
                       </button>
                     )}
@@ -814,7 +814,7 @@ export default function RiderPanelPage() {
                         type="button"
                         disabled={!online}
                         onClick={() => void updateCustomRequest(req.id, "accept")}
-                        className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-[#14181F] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="rounded-xl bg-[#F8CB46] px-4 py-2 text-xs font-black text-ink disabled:cursor-not-allowed"
                       >
                         {online ? "✅ Accept Request" : "Go online to accept"}
                       </button>
@@ -823,7 +823,7 @@ export default function RiderPanelPage() {
                       <button
                         type="button"
                         onClick={() => void updateCustomRequest(req.id, "complete")}
-                        className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
+                        className="rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white"
                       >
                         🎉 Mark Completed
                       </button>
@@ -836,12 +836,12 @@ export default function RiderPanelPage() {
         ) : loading && orders.length === 0 ? (
           <div className="h-48 animate-pulse rounded-2xl bg-zinc-200" />
         ) : activeDeliveries.length === 0 ? (
-          <div className="rounded-2xl border border-[#E8E5F2] bg-white p-10 text-center">
+          <div className="rounded-2xl border border-divider bg-white p-10 text-center">
             <div className="text-4xl">🛵</div>
-            <p className="mt-2 text-sm font-bold text-[#14181F]">
+            <p className="mt-2 text-sm font-bold text-ink">
               No active deliveries right now
             </p>
-            <p className="mt-1 text-xs text-[#706D83]">
+            <p className="mt-1 text-xs text-muted">
               New orders placed by customers will appear here automatically.
             </p>
           </div>
@@ -851,34 +851,34 @@ export default function RiderPanelPage() {
             return (
               <div
                 key={order.id}
-                className="omino-interactive-card space-y-3 rounded-2xl border border-[#BCEAD0] bg-white p-4 shadow-xs"
+                className="omino-interactive-card space-y-3 rounded-2xl border border-divider bg-white p-4 shadow-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="rounded-full bg-[#EFEDFF] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#6554D9]">
+                    <span className="rounded-full bg-lavender px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-iris">
                       {order.status.replaceAll("_", " ")} ·{" "}
                       {order.etaMinutes}m ETA
                     </span>
-                    <h2 className="mt-1.5 text-base font-extrabold text-[#14181F]">
+                    <h2 className="mt-1.5 text-base font-extrabold text-ink">
                       #{order.id.slice(0, 8)} ·{" "}
                       {order.customerName || `+91 ${order.customerPhone}`}
                     </h2>
-                    <p className="text-xs text-[#706D83]">
+                    <p className="text-xs text-muted">
                       📍 {order.address.label}: {order.address.line1},{" "}
                       {[order.address.line2, order.address.landmark, order.address.city, order.address.pincode].filter(Boolean).join(", ")}
                     </p>
                   </div>
                   <div className="text-right">
-                    <div className="text-sm font-black text-[#14181F]">
+                    <div className="text-sm font-black text-ink">
                       {formatInr(order.bill.grandTotalPaise)}
                     </div>
-                    <div className="text-[10px] font-bold uppercase text-[#706D83]">
+                    <div className="text-[10px] font-bold uppercase text-muted">
                       {order.paymentMethod} · {order.paymentStatus}
                     </div>
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#F7F6FC] p-2.5 text-xs text-[#706D83]">
+                <div className="rounded-xl bg-canvas p-2.5 text-xs text-muted">
                   {order.items.map((i) => (
                     <div key={i.productId}>
                       {i.emoji} {i.name} ({i.unit}) × {i.quantity}
@@ -887,10 +887,10 @@ export default function RiderPanelPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <a
                       href={`tel:+91${order.customerPhone}`}
-                      className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F]"
+                      className="inline-flex items-center rounded-xl border border-field px-3 py-2 text-xs font-bold text-ink"
                     >
                       📞 Call
                     </a>
@@ -898,7 +898,7 @@ export default function RiderPanelPage() {
                       href={navUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-bold text-[#14181F]"
+                      className="inline-flex items-center rounded-xl border border-field px-3 py-2 text-xs font-bold text-ink"
                     >
                       🗺️ Directions
                     </a>
@@ -907,8 +907,8 @@ export default function RiderPanelPage() {
                       onClick={() => setGpsActive((v) => !v)}
                       className={`rounded-xl border px-3 py-2 text-xs font-bold ${
                         gpsActive
-                          ? "border-[#6554D9] bg-[#EFEDFF] text-[#6554D9]"
-                          : "border-zinc-200 text-[#14181F]"
+                          ? "border-iris bg-lavender text-iris"
+                          : "border-zinc-200 text-ink"
                       }`}
                     >
                       {gpsActive ? "📡 GPS Live" : "📡 Start GPS"}
@@ -930,7 +930,7 @@ export default function RiderPanelPage() {
                         <button
                           type="button"
                           onClick={() => void updateStatus(order.id, "out_for_delivery")}
-                          className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-white"
+                          className="rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white"
                         >
                           📦 Pick Up Crate
                         </button>
@@ -944,7 +944,7 @@ export default function RiderPanelPage() {
                           const confirmed = order.paymentMethod !== "cod" || window.confirm(`Confirm you received ₹${(amount / 100).toFixed(2)} in cash from the customer? This records the full COD collection.`);
                           if (confirmed) void updateStatus(order.id, "delivered", order.paymentMethod === "cod");
                         }}
-                        className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white"
+                        className="rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white"
                       >
                         {order.paymentMethod === "cod" ? `💵 Collect ₹${(order.bill.grandTotalPaise / 100).toFixed(2)} & Deliver` : "✅ Mark Delivered"}
                       </button>
@@ -957,18 +957,18 @@ export default function RiderPanelPage() {
         )}
       </main>
 
-      <nav aria-label="Rider navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E8E5F2] bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
+      <nav aria-label="Rider navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-divider bg-white/95 shadow-[0_-8px_24px_rgba(20,24,31,0.06)] backdrop-blur">
         <div className="mx-auto grid max-w-3xl grid-cols-3 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
-          <button type="button" aria-current={riderTab === "orders" ? "page" : undefined} onClick={() => setRiderTab("orders")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "orders" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+          <button type="button" aria-current={riderTab === "orders" ? "page" : undefined} onClick={() => setRiderTab("orders")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "orders" ? "bg-lavender text-iris" : "text-muted hover:bg-canvas"}`}>
             <span className="text-xl leading-none">📦</span>
             <span>Orders</span>
           </button>
-          <button type="button" aria-current={riderTab === "requests" ? "page" : undefined} onClick={() => setRiderTab("requests")} className={`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "requests" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+          <button type="button" aria-current={riderTab === "requests" ? "page" : undefined} onClick={() => setRiderTab("requests")} className={`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "requests" ? "bg-lavender text-iris" : "text-muted hover:bg-canvas"}`}>
             <span className="text-xl leading-none">💬</span>
             <span>Custom Requests</span>
             {customRequests.filter((request) => request.status !== "completed" && request.status !== "cancelled").length > 0 && <span className="absolute right-5 top-1 h-2 w-2 rounded-full bg-[#F8CB46]" />}
           </button>
-          <button type="button" aria-current={riderTab === "account" ? "page" : undefined} onClick={() => setRiderTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "account" ? "bg-[#EFEDFF] text-[#6554D9]" : "text-[#706D83] hover:bg-[#F7F6FC]"}`}>
+          <button type="button" aria-current={riderTab === "account" ? "page" : undefined} onClick={() => setRiderTab("account")} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-extrabold transition-colors ${riderTab === "account" ? "bg-lavender text-iris" : "text-muted hover:bg-canvas"}`}>
             <span className="text-xl leading-none">👤</span>
             <span>Account</span>
           </button>
@@ -978,56 +978,56 @@ export default function RiderPanelPage() {
       {chatRequest && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
           <section className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
-            <header className="flex items-center justify-between border-b border-[#E8E5F2] p-4">
-              <div><h2 className="font-extrabold text-[#19172B]">Customer chat</h2><p className="text-[11px] text-[#706D83]">Custom request · {chatRequest.id.slice(0,8)}</p></div>
-              <button type="button" onClick={closeChat} className="rounded-lg px-3 py-2 text-sm font-bold text-[#706D83]">✕</button>
+            <header className="flex items-center justify-between border-b border-divider p-4">
+              <div><h2 className="font-extrabold text-ink">Customer chat</h2><p className="text-[11px] text-muted">Custom request · {chatRequest.id.slice(0,8)}</p></div>
+              <button type="button" aria-label="Close chat" onClick={closeChat} className="rounded-lg px-3 py-2 text-sm font-bold text-muted">✕</button>
             </header>
-            <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-[#F7F6FC] p-4">
-              {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-[#706D83]">No messages yet. Message the customer with an update.</p> :
-                chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#6554D9] p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-[#E8E5F2] bg-white p-3 text-[#19172B]"}>
+            <div className="min-h-64 flex-1 space-y-2 overflow-y-auto bg-canvas p-4">
+              {chatMessages.length === 0 ? <p className="py-10 text-center text-xs text-muted">No messages yet. Message the customer with an update.</p> :
+                chatMessages.map((msg) => <div key={msg.id} className={msg.senderRole === "rider" ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-iris p-3 text-white" : "mr-auto max-w-[85%] rounded-2xl rounded-bl-sm border border-divider bg-white p-3 text-ink"}>
                   {msg.mediaType === "image" && msg.mediaUrl ? <a href={chatMediaUrls[msg.id] ?? undefined} target="_blank" rel="noreferrer"><img src={chatMediaUrls[msg.id] ?? ""} alt="Chat attachment" className="mb-2 max-h-64 max-w-full rounded-xl object-contain" /></a> : null}
                   {msg.mediaType === "audio" && msg.mediaUrl ? <audio controls preload="metadata" src={chatMediaUrls[msg.id]} className="mb-2 max-w-full" /> : null}
                   {msg.message ? <p className="whitespace-pre-wrap text-sm">{msg.message}</p> : null}
-                  <p className="mt-1 text-right text-[9px] opacity-70">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
+                  <p className="mt-1 text-right text-[9px]">{new Date(msg.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{msg.senderRole === "rider" ? <span className="ml-2">{msg.readAt ? "✓✓ Read" : "✓ Sent"}</span> : null}</p>
                 </div>)}
               <div ref={chatEndRef} />
             </div>
-            <div className="border-t border-[#E8E5F2] px-3 pt-3">
-              <button type="button" onClick={() => setProductFinderOpen((open) => !open)} className="text-xs font-extrabold text-[#6554D9]">
+            <div className="border-t border-divider px-3 pt-3">
+              <button type="button" onClick={() => setProductFinderOpen((open) => !open)} className="text-xs font-extrabold text-iris">
                 {productFinderOpen ? "− Hide product suggestions" : "+ Share a product and price"}
               </button>
               {productFinderOpen && <div className="mt-2 space-y-2">
                 <form onSubmit={(event) => { event.preventDefault(); void searchChatProducts(); }} className="flex gap-2">
-                  <input value={productQuery} onChange={(event) => setProductQuery(event.target.value)} placeholder="Search OMINO products…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-xs outline-none focus:border-[#6554D9]" />
-                  <button type="submit" disabled={!productQuery.trim() || productSearchLoading} className="rounded-xl bg-[#EFEDFF] px-3 py-2 text-xs font-extrabold text-[#6554D9] disabled:opacity-50">{productSearchLoading ? "…" : "Search"}</button>
+                  <input value={productQuery} onChange={(event) => setProductQuery(event.target.value)} placeholder="Search OMINO products…" className="min-w-0 flex-1 rounded-xl border border-divider px-3 py-2 text-xs outline-none focus:border-iris" />
+                  <button type="submit" disabled={!productQuery.trim() || productSearchLoading} className="rounded-xl bg-lavender px-3 py-2 text-xs font-extrabold text-iris">{productSearchLoading ? "…" : "Search"}</button>
                 </form>
                 {chatProducts.length > 0 && <div className="max-h-48 space-y-2 overflow-y-auto">
-                  {chatProducts.map((product) => <div key={product.id} className="flex items-center gap-2 rounded-xl border border-[#E8E5F2] p-2">
-                    <img src={product.imageUrl?.startsWith("http") ? product.imageUrl : `${API_URL}${product.imageUrl ?? ""}`} alt="" className="h-12 w-12 rounded-lg bg-[#F7F6FC] object-contain" />
+                  {chatProducts.map((product) => <div key={product.id} className="flex items-center gap-2 rounded-xl border border-divider p-2">
+                    <img src={product.imageUrl?.startsWith("http") ? product.imageUrl : `${API_URL}${product.imageUrl ?? ""}`} alt="" className="h-12 w-12 rounded-lg bg-canvas object-contain" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-extrabold text-[#19172B]">{product.emoji} {product.name}</p>
-                      <p className="truncate text-[10px] text-[#706D83]">{product.brand} · {product.unit}</p>
-                      <p className="text-xs font-black text-[#0C831F]">{formatInr(product.pricePaise)} {product.mrpPaise > product.pricePaise && <span className="ml-1 font-normal text-[#8A879A] line-through">{formatInr(product.mrpPaise)}</span>}</p>
+                      <p className="truncate text-xs font-extrabold text-ink">{product.emoji} {product.name}</p>
+                      <p className="truncate text-[10px] text-muted">{product.brand} · {product.unit}</p>
+                      <p className="text-xs font-black text-iris">{formatInr(product.pricePaise)} {product.mrpPaise > product.pricePaise && <span className="ml-1 font-normal text-muted line-through">{formatInr(product.mrpPaise)}</span>}</p>
                     </div>
-                    <button type="button" onClick={() => void sendProductSuggestion(product)} disabled={chatSending} className="rounded-lg bg-[#6554D9] px-2.5 py-2 text-[10px] font-extrabold text-white disabled:opacity-50">Send</button>
+                    <button type="button" onClick={() => void sendProductSuggestion(product)} disabled={chatSending} className="rounded-lg bg-iris px-2.5 py-2 text-[10px] font-extrabold text-white">Send</button>
                   </div>)}
                 </div>}
-                {!productSearchLoading && productQuery.trim() && chatProducts.length === 0 && <p className="text-[10px] text-[#706D83]">No matching products yet. Try another name.</p>}
+                {!productSearchLoading && productQuery.trim() && chatProducts.length === 0 && <p className="text-[10px] text-muted">No matching products yet. Try another name.</p>}
               </div>}
             </div>
-            <form onSubmit={sendChatMessage} className="flex items-center gap-2 border-t border-[#E8E5F2] p-3">
-              <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message customer…" className="min-w-0 flex-1 rounded-xl border border-[#E8E5F2] px-3 py-2 text-sm outline-none focus:border-[#6554D9]" />
-              <button type="button" onClick={() => photoInputRef.current?.click()} disabled={mediaUploading || recording} aria-label="Attach photo" title="Attach photo" className="rounded-xl border border-[#E8E5F2] px-3 py-2 text-lg disabled:opacity-50">📷</button>
-              <button type="button" onClick={() => void toggleVoiceRecording()} disabled={mediaUploading} aria-label={recording ? "Stop recording" : "Record voice message"} title={recording ? "Stop and send recording" : "Record voice message"} className={`rounded-xl px-3 py-2 text-lg disabled:opacity-50 ${recording ? "bg-red-100 text-red-700" : "border border-[#E8E5F2]"}`}>{recording ? "⏹" : "🎙️"}</button>
-              <button disabled={!chatDraft.trim() || chatSending || mediaUploading || recording} className="rounded-xl bg-[#6554D9] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{chatSending ? "Sending…" : "Send"}</button>
+            <form onSubmit={sendChatMessage} className="flex flex-wrap items-center gap-2 border-t border-divider p-3">
+              <input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} maxLength={2000} placeholder="Message customer…" className="min-w-0 grow basis-full sm:basis-40 rounded-xl border border-divider px-3 py-2 text-sm outline-none focus:border-iris" />
+              <button type="button" onClick={() => photoInputRef.current?.click()} disabled={mediaUploading || recording} aria-label="Attach photo" title="Attach photo" className="rounded-xl border border-divider px-3 py-2 text-lg">📷</button>
+              <button type="button" onClick={() => void toggleVoiceRecording()} disabled={mediaUploading} aria-label={recording ? "Stop recording" : "Record voice message"} title={recording ? "Stop and send recording" : "Record voice message"} className={`rounded-xl px-3 py-2 text-lg ${recording ? "bg-red-100 text-red-700" : "border border-divider"}`}>{recording ? "⏹" : "🎙️"}</button>
+              <button disabled={!chatDraft.trim() || chatSending || mediaUploading || recording} className="rounded-xl bg-iris px-4 py-2 text-xs font-extrabold text-white">{chatSending ? "Sending…" : "Send"}</button>
               <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void sendChatMedia(file, file.name); event.currentTarget.value = ""; }} />
             </form>
-            {(recording || mediaUploading) && <p className="border-t border-[#E8E5F2] px-4 pb-3 text-[11px] font-semibold text-[#6554D9]">{recording ? "● Recording… tap stop to send" : "Uploading attachment…"}</p>}
+            {(recording || mediaUploading) && <p className="border-t border-divider px-4 pb-3 text-[11px] font-semibold text-iris">{recording ? "● Recording… tap stop to send" : "Uploading attachment…"}</p>}
           </section>
         </div>
       )}
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#14181F] px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
+        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
           {toast}
         </div>
       )}

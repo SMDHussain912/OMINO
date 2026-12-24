@@ -1,5 +1,7 @@
 "use client";
 
+import { Package, Sparkles } from "lucide-react";
+import { Artwork } from "@/components/Artwork";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatInr, type OrderStatus } from "@omino/shared";
@@ -256,7 +258,7 @@ export default function OrdersPage() {
                   </span>
                   {user.hasOminoPass && (
                     <span className="rounded-full bg-[#F8CB46] px-2 py-0.5 text-[10px] font-black text-[#14181F]">
-                      ✨ PASS ACTIVE
+                      <Sparkles aria-hidden className="inline-block align-middle" size="1.1em" /> PASS ACTIVE
                     </span>
                   )}
                 </div>
@@ -398,7 +400,7 @@ export default function OrdersPage() {
 
             {orders.length === 0 ? (
               <div className="rounded-2xl border border-zinc-200 bg-white p-10 text-center shadow-sm">
-                <div className="text-4xl">📦</div>
+                <div className="text-4xl"><Package aria-hidden className="inline-block align-middle" size="1.1em" /></div>
                 <p className="mt-2 text-sm font-bold text-zinc-900">
                   No orders placed yet
                 </p>
@@ -482,7 +484,7 @@ export default function OrdersPage() {
                             className="flex justify-between"
                           >
                             <span>
-                              {item.emoji} {item.name} × {item.quantity}
+                              <Artwork item={item} size={16} /> {item.name} × {item.quantity}
                             </span>
                             <span className="font-semibold">
                               {formatInr(item.pricePaise * item.quantity)}

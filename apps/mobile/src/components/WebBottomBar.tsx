@@ -1,3 +1,4 @@
+import { Icon } from "@/components/Artwork";
 import { router, usePathname } from "expo-router";
 import { useEffect, useState } from "react";
 import Animated from "react-native-reanimated";
@@ -28,7 +29,7 @@ export function WebBottomBar() {
   const tabs: {
     key: string;
     label: string;
-    glyph: string;
+    glyph: React.ReactNode;
     href: "/" | "/explore" | "/request" | "/saved" | "/orders";
     active: boolean;
     color?: string;
@@ -36,7 +37,7 @@ export function WebBottomBar() {
     { key: "home", label: "Home", glyph: "⌂", href: "/", active: pathname === "/" },
     { key: "categories", label: "Categories", glyph: "▦", href: "/explore", active: pathname.startsWith("/explore") },
     { key: "request", label: "Request", glyph: "ϟ", href: "/request", active: pathname.startsWith("/request") },
-    { key: "saved", label: "Saved", glyph: favorites.length > 0 ? "♥" : "♡", href: "/saved", active: pathname.startsWith("/saved"), color: favorites.length > 0 ? OminoTheme.rose : undefined },
+    { key: "saved", label: "Saved", glyph: <Icon name={favorites.length ? "Saved" : "Heart"} size={17} color={favorites.length ? OminoTheme.rose : pathname.startsWith("/saved") ? OminoTheme.primary : OminoTheme.zinc} />, href: "/saved", active: pathname.startsWith("/saved"), color: favorites.length > 0 ? OminoTheme.rose : undefined },
     { key: "orders", label: "Orders", glyph: "▤", href: "/orders", active: pathname.startsWith("/orders") },
   ];
 
@@ -51,7 +52,7 @@ export function WebBottomBar() {
           >
             <View style={styles.cartLeft}>
               <View style={styles.cartIconBox}>
-                <Text style={styles.cartIcon}>🛒</Text>
+                <Icon name="Cart" size={16} color="#fff" />
               </View>
               <View>
                 <Text style={styles.cartCount}>
@@ -137,9 +138,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.18)",
     alignItems: "center",
     justifyContent: "center",
-  },
-  cartIcon: {
-    fontSize: 14,
   },
   cartCount: {
     fontSize: 10,

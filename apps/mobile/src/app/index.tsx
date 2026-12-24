@@ -1,3 +1,4 @@
+import { Artwork, Icon } from "@/components/Artwork";
 import { LoadingMark } from "@/components/Motion";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -42,15 +43,16 @@ const ONE_CLICK_HUBS = [
 ];
 
 const TRUST_ITEMS = [
-  { icon: "⚡", title: "10-Min Crate Delivery", sub: "Packed fresh at your nearest OMINO store" },
-  { icon: "🥬", title: "Cold-Chain Quality", sub: "Temperature-controlled dairy & produce" },
-  { icon: "🎉", title: "Free Delivery ₹199+", sub: "Plus extra savings with OMINO50 & FIRST20" },
-];
+  { icon: "Zap", title: "10-Min Crate Delivery", sub: "Packed fresh at your nearest OMINO store" },
+  { icon: "Snowflake", title: "Cold-Chain Quality", sub: "Temperature-controlled dairy & produce" },
+  { icon: "Gift", title: "Free Delivery ₹199+", sub: "Plus extra savings with OMINO50 & FIRST20" },
+] as const;
 
 /** Customer home screen — mirrors apps/web Storefront mobile view. */
 export default function HomeScreen() {
   const {
     home,
+    user,
     orders,
     pincode,
     serviceability,
@@ -86,7 +88,34 @@ export default function HomeScreen() {
 
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [conciergeNote, setConciergeNote] = useState("");
-  const [conciergeSent, setConciergeSent] = useState(false);
+  const [conciergePhone, setConciergePhone] = useState("");
+  const [conciergeBusy, setConciergeBusy] = useState(false);
+  const [conciergeError, setConciergeError] = useState("");
+  const [conciergeSent, setConciergeSent] = useState("");
+
+  async function submitConcierge() {
+    if (conciergeBusy) return;
+    setConciergeSent("");
+    const description = conciergeNote.trim();
+    const contactPhone = conciergePhone.trim() || user?.phone || "";
+    if (description.length < 3) return setConciergeError("Describe your request in at least 3 characters.");
+    if (contactPhone.replace(/\D/g, "").length < 6) return setConciergeError("Enter a phone number for the rider.");
+    setConciergeBusy(true);
+    setConciergeError("");
+    try {
+      const { request } = await api.createCustomRequest({ description, contactPhone, pincode });
+      if (!request?.id) throw new Error("No confirmation received. Check your requests before retrying.");
+      setConciergeSent(request.nearbyRidersCount > 0
+        ? "Request saved and available to nearby riders."
+        : "Request saved. Waiting for a rider in your area.");
+      setConciergeNote("");
+    } catch (cause) {
+      setConciergeError(cause instanceof Error ? cause.message : "Could not send the request.");
+    } finally {
+      setConciergeBusy(false);
+    }
+  }
+
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchRetry, setSearchRetry] = useState(0);
@@ -251,7 +280,7 @@ export default function HomeScreen() {
               </Text>
             </Pressable>
             <Pressable onPress={() => setNotifOpen(true)} style={styles.notificationButton} accessibilityRole="button" accessibilityLabel="Notifications">
-              <Text style={styles.notificationIcon}>🔔</Text>
+              <Icon name="Bell" size={18} />
               {unreadCount > 0 && (
                 <View style={styles.notificationBadge}>
                   <Text style={styles.notificationBadgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
@@ -265,7 +294,7 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.searchWrap}>
-          <Text style={styles.searchIcon}>🔍</Text>
+          <View style={styles.searchIcon}><Icon name="Search" size={16} color="#71717A" /></View>
           <TextInput
             value={search}
             onChangeText={setSearch}
@@ -308,7 +337,7 @@ export default function HomeScreen() {
           <Pressable onPress={() => router.push("/orders")} style={styles.liveOrderBanner}>
             <View style={styles.liveOrderLeft}>
               <View style={styles.liveDot} />
-              <Text style={styles.liveOrderIcon}>🛵</Text>
+              <Icon name="Bike" size={20} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.liveOrderLabel}>
                   LIVE ORDER · {activeOrder.status.replaceAll("_", " ")}
@@ -389,7 +418,7 @@ export default function HomeScreen() {
               <View style={styles.heroGlow} />
               <View style={styles.heroBadge}>
                 <Text style={styles.heroBadgeText}>
-                  ⚡ ONE CLICK · MANY SOLUTIONS · {home?.storeName ?? "OMINO"}
+                  <Icon name="Zap" color={OminoTheme.lavender} size={12} /> ONE CLICK · MANY SOLUTIONS · {home?.storeName ?? "OMINO"}
                 </Text>
               </View>
               <Text style={styles.heroTitle}>
@@ -406,7 +435,7 @@ export default function HomeScreen() {
                   }
                   style={styles.heroBtnLight}
                 >
-                  <Text style={styles.heroBtnGreenText}>💊 Medicines</Text>
+                  <Text style={styles.heroBtnGreenText}><Icon name="Pill" size={12} /> Medicines</Text>
                 </Pressable>
                 <Pressable
                   onPress={() =>
@@ -414,16 +443,16 @@ export default function HomeScreen() {
                   }
                   style={styles.heroBtnLight}
                 >
-                  <Text style={styles.heroBtnDarkText}>🍽 Hot Food</Text>
+                  <Text style={styles.heroBtnDarkText}><Icon name="Utensils" size={12} /> Hot Food</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => {
-                    setConciergeSent(false);
+                    setConciergeSent("");
                     setConciergeOpen(true);
                   }}
                   style={styles.heroBtnDark}
                 >
-                  <Text style={styles.heroBtnDarkOnDarkText}>📞 1-Call Concierge</Text>
+                  <Text style={styles.heroBtnDarkOnDarkText}><Icon name="Phone" color="#fff" /> 1-Call Concierge</Text>
                 </Pressable>
               </View>
             </View>
@@ -442,7 +471,7 @@ export default function HomeScreen() {
                   </Pressable>
                 ))}
                 <Pressable onPress={() => router.push("/request")} style={styles.customRequestBtn}>
-                  <Text style={styles.customRequestText}>⚡ Custom Request</Text>
+                  <Text style={styles.customRequestText}><Icon name="Zap" color={OminoTheme.lavender} /> Custom Request</Text>
                 </Pressable>
               </View>
             </View>
@@ -463,7 +492,7 @@ export default function HomeScreen() {
                         <Text style={styles.bannerTitle}>{banner.title}</Text>
                         <Text style={styles.bannerSub}>{banner.subtitle}</Text>
                       </View>
-                      <Text style={styles.bannerEmoji}>{banner.emoji}</Text>
+                      <Artwork item={banner} size={58} banner />
                     </Pressable>
                   );
                 })}
@@ -478,7 +507,7 @@ export default function HomeScreen() {
                   {home.categories.map((cat) => (
                     <Pressable key={cat.id} onPress={() => openCategory(cat)} style={styles.categoryItem}>
                       <View style={[styles.categoryIcon, { backgroundColor: cat.tint }]}>
-                        <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
+                        <Artwork item={cat} size={48} />
                       </View>
                       <Text numberOfLines={2} style={styles.categoryName}>
                         {cat.name}
@@ -494,7 +523,7 @@ export default function HomeScreen() {
               {TRUST_ITEMS.map((item) => (
                 <View key={item.title} style={styles.trustCard}>
                   <View style={styles.trustIconBox}>
-                    <Text style={{ fontSize: 18 }}>{item.icon}</Text>
+                    <Icon name={item.icon} size={19} color="#0C831F" />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.trustTitle}>{item.title}</Text>
@@ -520,15 +549,15 @@ export default function HomeScreen() {
                         <Text style={styles.comboTitle}>{crate.title}</Text>
                         <Text style={styles.comboSub}>{crate.subtitle}</Text>
                       </View>
-                      <View style={[styles.comboEmojiBox, { backgroundColor: crate.tint }]}>
-                        <Text style={{ fontSize: 24 }}>{crate.emoji}</Text>
+                      <View style={[styles.comboArtworkBox, { backgroundColor: crate.tint }]}>
+                        <Artwork item={crate} size={36} />
                       </View>
                     </View>
                     <View style={styles.comboItems}>
                       {crate.items.map((item) => (
                         <View key={item.productId} style={styles.comboItemChip}>
                           <Text style={styles.comboItemText}>
-                            {item.emoji} {item.name}
+                            <Artwork item={item} size={15} /> {item.name}
                           </Text>
                         </View>
                       ))}
@@ -616,7 +645,7 @@ export default function HomeScreen() {
                     <Text style={styles.shelfTitle}>{shelf.title}</Text>
                     {shelf.id === "deals" && (
                       <View style={styles.dealBadge}>
-                        <Text style={styles.dealBadgeText}>⚡ FLASH</Text>
+                        <Text style={styles.dealBadgeText}><Icon name="Zap" color="#92400E" size={11} /> FLASH</Text>
                       </View>
                     )}
                   </View>
@@ -746,10 +775,10 @@ export default function HomeScreen() {
       {/* 1-Call Concierge modal */}
       <Modal visible={conciergeOpen} transparent animationType="fade" onRequestClose={() => setConciergeOpen(false)}>
         <View style={styles.conciergeBackdrop}>
-          <View style={styles.conciergeCard}>
+          <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flexGrow: 0, width: "100%", maxWidth: 440 }} contentContainerStyle={styles.conciergeCard}>
             <View style={styles.modalHeader}>
               <View style={styles.conciergeBadge}>
-                <Text style={styles.conciergeBadgeText}>✨ ONE CALL · MANY SOLUTIONS</Text>
+                <Text style={styles.conciergeBadgeText}><Icon name="Sparkles" size={12} /> ONE CALL · MANY SOLUTIONS</Text>
               </View>
               <Pressable onPress={() => setConciergeOpen(false)}>
                 <Text style={styles.modalClose}>✕</Text>
@@ -764,34 +793,37 @@ export default function HomeScreen() {
               onPress={() => Linking.openURL("tel:+918045680100").catch(() => undefined)}
               style={styles.conciergeCallBtn}
             >
-              <Text style={styles.conciergeCallText}>📞 Call OMINO Express (+91 80 4568 0100)</Text>
+              <Text style={styles.conciergeCallText}><Icon name="Phone" color="#fff" /> Call OMINO Express (+91 80 4568 0100)</Text>
             </Pressable>
             <View style={styles.conciergeDivider} />
             <Text style={styles.conciergeLabel}>Or send a 1-click custom request:</Text>
             <TextInput
-              value={conciergeNote}
-              onChangeText={setConciergeNote}
+              value={conciergePhone || user?.phone || ""} onChangeText={setConciergePhone}
+              accessibilityLabel="Rider contact phone" keyboardType="phone-pad" maxLength={20}
+              placeholder="Phone for rider" placeholderTextColor="#706D83" editable={!conciergeBusy}
+              style={[styles.conciergeInput, { minHeight: 44, height: 44 }]}
+            />
+            <TextInput
+              value={conciergeNote} maxLength={500} editable={!conciergeBusy}
+              onChangeText={text => { setConciergeNote(text); setConciergeSent(""); }}
               multiline
               placeholder="e.g. Dolo 650 + 1L Nandini Milk + Veg Biryani Bowl"
               placeholderTextColor="#A1A1AA"
               style={styles.conciergeInput}
             />
             <Pressable
-              onPress={() => {
-                if (!conciergeNote.trim()) return;
-                setConciergeSent(true);
-                setConciergeNote("");
-              }}
+              accessibilityRole="button" disabled={conciergeBusy} onPress={submitConcierge}
               style={styles.conciergeSendBtn}
             >
-              <Text style={styles.conciergeSendText}>Send 1-Click Request</Text>
+              <Text style={styles.conciergeSendText}>{conciergeBusy ? "Sending…" : "Send request"}</Text>
             </Pressable>
-            {conciergeSent && (
+            {!!conciergeError && <Text accessibilityRole="alert" style={{ color: "#ad203e" }}>{conciergeError}</Text>}
+            {!!conciergeSent && (
               <Text style={styles.conciergeSuccess}>
-                ✓ Request received! Our nearest OMINO hub is preparing your multi-solution crate.
+                {conciergeSent}
               </Text>
             )}
-          </View>
+          </ScrollView>
         </View>
       </Modal>
     </SafeAreaView>
@@ -844,7 +876,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  searchIcon: { position: "absolute", left: 12, fontSize: 14, color: "#A1A1AA", zIndex: 1 },
+  searchIcon: { position: "absolute", left: 12, zIndex: 1 },
   searchInput: {
     flex: 1,
     borderRadius: 12,
@@ -879,7 +911,6 @@ const styles = StyleSheet.create({
   },
   liveOrderLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
   liveDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: OminoTheme.primary },
-  liveOrderIcon: { fontSize: 18 },
   liveOrderLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 0.5, color: OminoTheme.primary },
   liveOrderTitle: { fontSize: 13, fontWeight: "700", color: OminoTheme.title, marginTop: 2 },
   liveOrderCta: { fontSize: 12, fontWeight: "800", color: OminoTheme.primary },
@@ -971,7 +1002,6 @@ const styles = StyleSheet.create({
   },
   bannerTitle: { fontSize: 16, fontWeight: "800", color: "#FFFFFF" },
   bannerSub: { fontSize: 12, color: "rgba(255,255,255,0.86)", marginTop: 2 },
-  bannerEmoji: { fontSize: 36 },
 
   categoryCard: {
     borderRadius: 16,
@@ -993,7 +1023,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  categoryEmoji: { fontSize: 28 },
   categoryName: { fontSize: 11, fontWeight: "700", color: OminoTheme.ink, textAlign: "center" },
 
   trustCard: {
@@ -1040,7 +1069,7 @@ const styles = StyleSheet.create({
   comboTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   comboTitle: { fontSize: 14, fontWeight: "800", color: OminoTheme.ink },
   comboSub: { fontSize: 12, color: OminoTheme.mutedSoft, marginTop: 2 },
-  comboEmojiBox: { width: 48, height: 48, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  comboArtworkBox: { width: 48, height: 48, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   comboItems: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
   comboItemChip: { borderRadius: 6, backgroundColor: "#F6F8FA", paddingHorizontal: 8, paddingVertical: 2 },
   comboItemText: { fontSize: 10, fontWeight: "600", color: OminoTheme.mutedSoft },
@@ -1101,7 +1130,6 @@ const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
   modalDismissArea: { flex: 1 },
   notificationButton: { width: 36, height: 36, borderRadius: 11, borderWidth: 1, borderColor: "#E4E4E7", alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF" },
-  notificationIcon: { fontSize: 16 },
   notificationBadge: { position: "absolute", top: -5, right: -5, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 3, alignItems: "center", justifyContent: "center", backgroundColor: "#DC2626" },
   notificationBadgeText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900" },
   toastBanner: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 12, marginTop: 8, borderRadius: 12, padding: 12, backgroundColor: OminoTheme.midnight },

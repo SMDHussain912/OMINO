@@ -1,3 +1,4 @@
+import { Artwork } from "@/components/Artwork";
 import { router } from "expo-router";
 import { useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
@@ -42,16 +43,16 @@ export function FloatingCartBar() {
     >
       <Pressable onPress={() => router.push("/cart")} style={styles.bar}>
         <View style={styles.leftRow}>
-          <View style={styles.emojiStack}>
+          <View style={styles.artworkStack}>
             {previewItems.map((item, idx) => (
               <View
                 key={item.product.id}
                 style={[
-                  styles.emojiCircle,
+                  styles.artworkCircle,
                   { marginLeft: idx === 0 ? 0 : -10, zIndex: 3 - idx },
                 ]}
               >
-                <Text style={{ fontSize: 14 }}>{item.product.emoji}</Text>
+                <Artwork item={item.product} size={20} />
               </View>
             ))}
           </View>
@@ -98,11 +99,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  emojiStack: {
+  artworkStack: {
     flexDirection: "row",
     alignItems: "center",
   },
-  emojiCircle: {
+  artworkCircle: {
     width: 30,
     height: 30,
     borderRadius: 15,

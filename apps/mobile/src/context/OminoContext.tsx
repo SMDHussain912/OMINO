@@ -463,6 +463,7 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     async (input: PlaceOrderInput) => {
       const res = await api.placeOrder(input);
       setOrders((prev) => [res.order, ...prev]);
+      setCart(null);
       // The order is already committed by the API. Follow-up refreshes are
       // best-effort and must never make a successful checkout look like a failure.
       const [cartResult, homeResult, userResult] = await Promise.allSettled([

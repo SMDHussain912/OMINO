@@ -1,33 +1,53 @@
 @import "tailwindcss";
+@source "../../../web/src/components/PartnerForm.tsx";
 
-:root {
-  --background: #f6f8fa;
-  --foreground: #14181f;
-  --omino-green: #0c831f;
-  --omino-green-dark: #096b19;
-  --omino-green-soft: #ecfdf3;
-  --omino-yellow: #f8cb46;
-  --omino-border: #e7ecf0;
-  --omino-muted: #525c6a;
+@theme {
+  --color-canvas: #f7f6fc;
+  --color-ink: #19172b;
+  --color-muted: #59556e;
+  --color-iris: #5141c5;
+  --color-lavender: #efedff;
+  --color-divider: #e8e5f2;
+  --color-field: #847f99;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  color-scheme: light;
+  background: var(--color-canvas);
+  color: var(--color-ink);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  overflow-wrap: anywhere;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+button, a, input, summary { -webkit-tap-highlight-color: transparent; }
+button, a[href^="tel:"], a[target="_blank"] { min-height: 44px; touch-action: manipulation; }
+button { transition: background-color 160ms ease, border-color 160ms ease; }
+button:enabled { cursor: pointer; }
+button:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+  background-color: #e8e5f2;
+  color: #514d66;
 }
+input { min-width: 0; }
+input.border, label.border:has(input) { border-color: var(--color-field); }
+input::placeholder { color: var(--color-muted); opacity: 1; }
+:is(button, a, input, summary):focus-visible {
+  outline: 3px solid var(--color-iris);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  button.bg-iris:enabled:hover { background-color: #4031a5; }
+}
+@media (max-width: 640px) {
+  input { font-size: 16px; }
+}
+::selection { background: #d7d1ff; color: var(--color-ink); }
 
 @keyframes ominoFadeUp {
   from {
@@ -109,62 +129,6 @@ body {
   scrollbar-width: none;
 }
 
-html.omino-dark body,
-html.omino-dark .min-h-screen {
-  background-color: #0b1015 !important;
-  color: #f1f5f9 !important;
-}
-
-html.omino-dark header,
-html.omino-dark nav,
-html.omino-dark footer,
-html.omino-dark aside {
-  background-color: #121921 !important;
-  border-color: #24303e !important;
-  color: #f1f5f9 !important;
-}
-
-html.omino-dark .bg-white,
-html.omino-dark .bg-\[\#F5F7FD\],
-html.omino-dark .bg-\[\#F8FAFC\],
-html.omino-dark .bg-\[\#F8F9FA\],
-html.omino-dark .bg-zinc-50 {
-  background-color: #161f29 !important;
-  border-color: #263342 !important;
-  color: #f1f5f9 !important;
-}
-
-html.omino-dark input,
-html.omino-dark select {
-  background-color: #0f161e !important;
-  border-color: #2c3b4d !important;
-  color: #f1f5f9 !important;
-}
-
-html.omino-dark .text-\[\#1F1F1F\],
-html.omino-dark .text-\[\#14181F\],
-html.omino-dark .text-zinc-900 {
-  color: #f1f5f9 !important;
-}
-
-html.omino-dark .text-zinc-600,
-html.omino-dark .text-zinc-500,
-html.omino-dark .text-\[\#666666\],
-html.omino-dark .text-\[\#525C6A\] {
-  color: #94a3b8 !important;
-}
-
-
-/* Consistent responsive interaction polish across OMINO web surfaces. */
-button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
-button { transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease, border-color 160ms ease; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid rgba(12,131,31,.28); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { button:not(:disabled):hover { transform: translateY(-1px); } }
-@media (max-width: 640px) { input, select, textarea { max-width: 100%; } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }
-
-
-/* OMINO interaction system: subtle depth, clear focus and calm motion. */
 @keyframes ominoPageReveal {
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
@@ -178,80 +142,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .omino-stagger > *:nth-child(3) { animation-delay: 90ms; }
 .omino-stagger > *:nth-child(4) { animation-delay: 135ms; }
 .omino-stagger > *:nth-child(5) { animation-delay: 180ms; }
-.omino-interactive-card {
-  border-color: #e6ece8;
-  box-shadow: 0 2px 8px rgba(20, 35, 24, .035);
-  transition: transform 220ms cubic-bezier(.2,.75,.25,1), box-shadow 220ms ease, border-color 220ms ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .omino-interactive-card:hover {
-    transform: translateY(-4px);
-    border-color: rgba(12,131,31,.28);
-    box-shadow: 0 16px 34px rgba(12,131,31,.10);
-  }
-}
-.omino-glass-panel {
-  background: rgba(255,255,255,.82);
-  border: 1px solid rgba(255,255,255,.72);
-  box-shadow: 0 12px 34px rgba(15,35,20,.08);
-  backdrop-filter: blur(16px);
-}
-.omino-skeleton { position: relative; overflow: hidden; background: #edf1ee; }
-.omino-skeleton::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 -45%;
-  width: 45%;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.72), transparent);
-  animation: ominoShimmer 1.25s ease-in-out infinite;
-}
-button:active:not(:disabled), a:active { transform: scale(.985); }
-::selection { background: rgba(12,131,31,.16); }
-
-
-/* OMINO visual identity — Midnight / Iris / Lavender / Coral */
-:root {
-  --background: #f7f6fc;
-  --foreground: #19172b;
-  --omino-primary: #6554d9;
-  --omino-primary-strong: #5141c5;
-  --omino-primary-soft: #efedff;
-  --omino-midnight: #17152b;
-  --omino-lavender: #f1efff;
-  --omino-coral: #ff806e;
-  --omino-border: #e8e5f2;
-  --omino-muted: #706d83;
-}
-body { background: var(--background); color: var(--foreground); }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 3px solid rgba(101,84,217,.28); outline-offset: 2px;
-}
-::selection { background: rgba(101,84,217,.18); }
-/* Translate legacy utility classes while screens are progressively refreshed. */
-[class*="bg-[#0C831F]"], [class*="bg-[#096b19]"], [class*="bg-[#0c831f]"] { background-color: #6554d9 !important; }
-[class*="hover:bg-[#096b19]"]:hover { background-color: #5141c5 !important; }
-[class*="text-[#0C831F]"], [class*="text-[#0c831f]"] { color: #6554d9 !important; }
-[class*="border-[#0C831F]"], [class*="border-[#0c831f]"] { border-color: #6554d9 !important; }
-[class*="bg-[#F8CB46]"], [class*="bg-[#f8cb46]"] { background-color: #17152b !important; }
-[class*="text-[#F8CB46]"], [class*="text-[#f8cb46]"] { color: #b7adff !important; }
-[class*="bg-[#ECFDF3]"], [class*="bg-[#F1FBF3]"], [class*="bg-[#E8F5E9]"] { background-color: #efedff !important; }
-[class*="border-[#C6E9CE]"], [class*="border-[#BCEAD0]"] { border-color: #d7d1ff !important; }
 .omino-interactive-card { border-color: #e8e5f2; box-shadow: 0 3px 12px rgba(31,24,76,.045); }
 @media (hover:hover) and (pointer:fine) {
  .omino-interactive-card:hover { border-color: rgba(101,84,217,.32); box-shadow: 0 16px 34px rgba(81,65,197,.11); }
 }
 
-/* Responsive baseline: prevent viewport-level horizontal scrolling while keeping data tables swipeable. */
-html, body { max-width: 100%; overflow-x: clip; }
-body { min-width: 320px; }
-main, section, article, header, footer, nav, aside { min-width: 0; }
-img, video, canvas { max-width: 100%; height: auto; }
-input, select, textarea { min-width: 0; }
-.overflow-x-auto { max-width: 100%; overscroll-behavior-x: contain; }
-@supports (padding: env(safe-area-inset-bottom)) {
-  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
-}
-@media (max-width: 640px) {
-  .omino-page-enter { animation-duration: .25s; }
-  button, a { touch-action: manipulation; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

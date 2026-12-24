@@ -1,16 +1,15 @@
 import { SafeAreaView } from "react-native-safe-area-context";
-import Animated from "react-native-reanimated";
-import { enterPanel, LoadingMark } from "@/components/Motion";
-import { PartnerForm } from "@/components/PartnerForm";
+import { StatusBar } from "expo-status-bar";
+import { palette, PartnerButton, PartnerLogin, PartnerNav } from "@/components/PartnerUI";
 import { deliveryDirections, type LatLng } from "@omino/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
-import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { API_URL, mobileStorage } from "@/lib/api";
 import { registerNativePush, unregisterNativePush } from "@/lib/native-push";
 
 type RiderOrder = {
-  id: string; status: string; paymentMethod: string; paymentStatus?: string;
+  id: string; status: string; merchantReady?: boolean; paymentMethod: string; paymentStatus?: string;
   etaMinutes?: number; bill: { grandTotalPaise: number };
   tracking?: { customerCoords?: LatLng | null };
   address: { label?: string; line1: string; line2?: string; landmark?: string; city: string; pincode: string };
@@ -35,13 +34,14 @@ const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "curren
 export default function RiderApp() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [riderName, setRiderName] = useState("");
   const [orders, setOrders] = useState<RiderOrder[]>([]);
   const [requests, setRequests] = useState<RiderRequest[]>([]);
-  const [activeTab, setActiveTab] = useState<"orders" | "requests">("orders");
-  const [online, setOnline] = useState(true);
+  const [activeTab, setActiveTab] = useState<"orders" | "requests" | "account">("orders");
+  const [online, setOnline] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const availabilityVersion = useRef(0);
   const [busy, setBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [error, setError] = useState("");
@@ -60,6 +60,7 @@ export default function RiderApp() {
     if (inFlight) return inFlight;
 
     const refresh = (async () => {
+      const version = availabilityVersion.current;
       const [orderResponse, requestResponse] = await Promise.all([
         fetch(`${API_URL}/rider/orders`, { headers: { Authorization: `Bearer ${auth}` } }),
         fetch(`${API_URL}/rider/requests`, { headers: { Authorization: `Bearer ${auth}` } }),
@@ -72,6 +73,9 @@ export default function RiderApp() {
       if (!requestResponse.ok) throw new Error(requestData.error ?? "Unable to load custom requests");
       // Ignore responses from a session that has since signed out or changed.
       if (activeTokenRef.current !== auth) return;
+      if (version === availabilityVersion.current && typeof orderData.isOnline === "boolean") {
+        setOnline(orderData.isOnline);
+      }
       setOrders(orderData.orders ?? []);
       setRequests(requestData.requests ?? []);
     })();
@@ -111,7 +115,7 @@ export default function RiderApp() {
     return () => clearInterval(timer);
   }, [token, online, refreshWorkspace]);
 
-  const chatRequestIsActive = requests.some(item => item.id === chatRequestId && item.status === "accepted");
+  const chatRequestIsActive = activeTab === "requests" && requests.some(item => item.id === chatRequestId && item.status === "accepted");
   useEffect(() => {
     if (!token || !chatRequestId || !chatRequestIsActive) return;
     let cancelled = false;
@@ -184,7 +188,7 @@ export default function RiderApp() {
       await refreshWorkspace(data.token);
       await mobileStorage.setToken(data.token);
       await mobileStorage.setRiderName(data.rider?.name ?? "Rider");
-      setPassword(""); setShowPassword(false); setToken(data.token); setRiderName(data.rider?.name ?? "Rider");
+      setPassword(""); setToken(data.token); setRiderName(data.rider?.name ?? "Rider");
       void registerNativePush("rider", data.token);
     } catch (e) { setError(e instanceof Error ? e.message : "Sign in failed"); }
     finally { setBusy(false); }
@@ -225,12 +229,32 @@ export default function RiderApp() {
     finally { setBusy(false); }
   }
 
+  async function toggleAvailability() {
+    if (!token || updating) return;
+    setUpdating(true);
+    setError("");
+    try {
+      const response = await fetch(`${API_URL}/rider/availability`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ isOnline: !online }),
+      });
+      const data = await response.json();
+      if (!response.ok || typeof data.isOnline !== "boolean") throw new Error(data.error ?? "Unable to update availability");
+      if (activeTokenRef.current !== token) return;
+      availabilityVersion.current++;
+      setOnline(data.isOnline);
+    } catch (e) {
+      if (activeTokenRef.current === token) setError(e instanceof Error ? e.message : "Unable to update availability");
+    } finally { setUpdating(false); }
+  }
+
   async function signOut() {
     activeTokenRef.current = null;
     if (token) { await unregisterNativePush("rider", token); await fetch(`${API_URL}/rider/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined); }
     await mobileStorage.setToken(null);
     await mobileStorage.setRiderName(null);
-    setLastLocationAt(""); setToken(null); setOrders([]); setRequests([]); setRiderName("");
+    setActiveTab("orders"); setOnline(false); setLastLocationAt(""); setToken(null); setOrders([]); setRequests([]); setRiderName("");
     setChatRequestId(null); setChatMessages([]); setChatDraft("");
   }
 
@@ -316,157 +340,145 @@ export default function RiderApp() {
     };
   }, [token, gpsPaused, activeDeliveryIds]);
 
+  if (!authReady || !token) return (
+    <PartnerLogin role="rider" ready={authReady} busy={busy} error={error}
+      email={email} setEmail={setEmail} password={password} setPassword={setPassword} signIn={signIn} />
+  );
+
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.brand}>OMINO <Text style={styles.accent}>RIDER</Text></Text>
-        <Text style={styles.sub}>ArcOrganization · Delivery partner</Text>
-        {!authReady ? <LoadingMark label="Restoring your session…" /> : !token ? (
-          <Animated.View entering={enterPanel} style={[styles.panel, { width: "100%", maxWidth: 480, alignSelf: "center" }]}>
-            <Text style={styles.heading}>Rider sign in</Text>
-            <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="Rider email address" placeholderTextColor="#A1A1AA" style={styles.input} />
-            <View style={styles.passwordRow}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#A1A1AA" style={[styles.input, styles.passwordInput]} /><Pressable accessibilityRole="button" onPress={() => setShowPassword(v => !v)} style={styles.visibilityButton}><Text style={styles.visibilityText}>{showPassword ? "Hide" : "Show"}</Text></Pressable></View>
-            <Pressable disabled={busy || !email.trim() || !password} onPress={signIn} style={styles.primary}>{busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Sign in</Text>}</Pressable>
-            <PartnerForm role="rider" />
-          </Animated.View>
+      <StatusBar style="dark" />
+      <ScrollView key={activeTab} automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.toolbar}>
+          <Text style={styles.brand}>OMINO <Text style={styles.accent}>RIDER</Text></Text>
+          <PartnerButton secondary={online} disabled={updating} onPress={toggleAvailability}
+            label={updating ? "Updating…" : online ? "● Online" : "Offline · Go online"} />
+        </View>
+        {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        <View style={styles.gpsPanel}>
+          <Text style={styles.gpsText}>{gpsPaused ?? gpsStatus}</Text>
+          {!gpsPaused && !!lastLocationAt && <Text style={styles.gpsTime}>Last location update: {lastLocationAt}</Text>}
+        </View>
+        {activeTab === "account" ? (
+          <View style={styles.order}>
+            <Text style={styles.heading}>{riderName}</Text>
+            <Text style={styles.address}>Active deliveries · {activeOrders.length}</Text>
+            <Text style={styles.address}>Completed deliveries · {orders.filter(order => order.status === "delivered").length}</Text>
+            <PartnerButton secondary label="Sign out" onPress={signOut} />
+          </View>
         ) : (
-          <>
-            <View style={styles.toolbar}>
-              <View><Text style={styles.heading}>Hello, {riderName}</Text><Text style={styles.muted}>Your delivery workspace</Text></View>
-              <View style={styles.toolbarActions}>
-                <Pressable onPress={() => setOnline(v => !v)}><Text style={[styles.link, { color: online ? "#6554D9" : "#706D83" }]}>{online ? "● Online" : "○ Offline"}</Text></Pressable>
-                <Pressable onPress={() => refreshWorkspace(token).catch(e => setError(e.message))}><Text style={styles.link}>Refresh</Text></Pressable>
-              </View>
-            </View>
-            <View style={styles.gpsPanel}>
-              <Text style={styles.gpsText}>📍 {gpsPaused ?? gpsStatus}</Text>
-              {!gpsPaused && !!lastLocationAt && <Text style={styles.gpsTime}>Last location update: {lastLocationAt}</Text>}
-            </View>
-            <View style={styles.tabs}>
-              <Pressable onPress={() => setActiveTab("orders")} style={[styles.tab, activeTab === "orders" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "orders" && styles.tabTextActive]}>📦 Deliveries ({activeOrders.length})</Text></Pressable>
-              <Pressable onPress={() => setActiveTab("requests")} style={[styles.tab, activeTab === "requests" && styles.tabActive]}><Text style={[styles.tabText, activeTab === "requests" && styles.tabTextActive]}>⚡ Requests ({requests.filter(r => r.status !== "completed").length})</Text></Pressable>
-            </View>
-            {activeTab === "requests" ? (
-              requests.length === 0 ? <Text style={styles.empty}>No custom requests right now.</Text> :
-              requests.map(request => (
-                <View key={request.id} style={styles.order}>
-                  <Text style={styles.requestBadge}>⚡ {request.status.toUpperCase()} · PIN {request.pincode}</Text>
-                  <Text style={styles.address}>{request.description}</Text>
-                  {request.imageDataUrl ? <Image source={{ uri: request.imageDataUrl }} style={styles.requestImage} resizeMode="contain" /> : null}
-                  {!!request.addressLine && <Text style={styles.muted}>📍 {request.addressLine}</Text>}
-                  {!!request.customerPhone && <Pressable onPress={() => Linking.openURL(`tel:${request.customerPhone}`)}><Text style={styles.link}>📞 {request.customerPhone}</Text></Pressable>}
-                  <Text style={styles.muted}>{new Date(request.createdAt).toLocaleString()}</Text>
-                  <View style={styles.requestActions}>
-                    {request.status === "dispatched" && <Pressable disabled={busy} onPress={() => updateRequest(request, "accept")} style={styles.requestAccept}><Text style={styles.primaryText}>Accept request</Text></Pressable>}
-                    {request.status === "accepted" && <Pressable onPress={() => {
-                      setChatMessages([]);
-                      setChatDraft("");
-                      setChatRequestId(current => current === request.id ? null : request.id);
-                    }} style={styles.secondary}><Text style={styles.secondaryText}>{chatRequestId === request.id ? "Close chat" : "Chat with customer"}</Text></Pressable>}
-                    {request.status !== "completed" && <Pressable disabled={busy} onPress={() => updateRequest(request, "complete")} style={styles.primary}><Text style={styles.primaryText}>Mark completed</Text></Pressable>}
-                  </View>
-                  {chatRequestId === request.id && request.status === "accepted" && (
-                    <View style={styles.chatPanel}>
-                      <Text style={styles.chatHeading}>Customer chat</Text>
-                      <ScrollView style={styles.chatMessages} nestedScrollEnabled>
-                        {chatMessages.length === 0 ? <Text style={styles.muted}>No messages yet. Send an update to the customer.</Text> : chatMessages.map(item => (
-                          <View key={item.id} style={[styles.chatBubble, item.senderRole === "rider" ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
-                            <Text style={styles.chatSender}>{item.senderRole === "rider" ? "You" : item.senderRole === "admin" ? "OMINO support" : "Customer"}</Text>
-                            <Text style={styles.chatMessage}>{item.message}</Text>
-                            <Text style={styles.chatTime}>{new Date(item.createdAt).toLocaleTimeString()}</Text>
-                          </View>
-                        ))}
-                      </ScrollView>
-                      <View style={styles.chatComposer}>
-                        <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message the customer…" placeholderTextColor="#A1A1AA" style={[styles.input, styles.chatInput]} multiline maxLength={1000} />
-                        <Pressable disabled={chatSending || !chatDraft.trim()} onPress={sendChatMessage} style={[styles.chatSend, (chatSending || !chatDraft.trim()) && { opacity: 0.5 }]}>
-                          <Text style={styles.primaryText}>{chatSending ? "…" : "Send"}</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  )}
-                </View>
-              ))
-            ) : activeOrders.length === 0 ? <Text style={styles.empty}>No active deliveries right now.</Text> :
-              activeOrders.map(order => (
-                <View key={order.id} style={styles.order}>
-                  <Text style={styles.orderTitle}>Order #{order.id.slice(0, 8)} · {order.customerName ?? "OMINO customer"}</Text>
-                  <Text style={styles.muted}>{order.status.replaceAll("_", " ").toUpperCase()} · {order.paymentMethod.toUpperCase()} · {order.paymentStatus ?? "payment status unavailable"}</Text>
-                  <Text style={styles.address}>{order.address.label ? `${order.address.label}: ` : ""}{order.address.line1}, {order.address.city} - {order.address.pincode}</Text>
-                  {(order.items ?? []).map(item => <Text key={item.productId} style={styles.muted}>{item.emoji ?? "•"} {item.name} ({item.unit ?? "unit"}) × {item.quantity}</Text>)}
-                  {!!order.customerPhone && <Pressable onPress={() => Linking.openURL(`tel:${order.customerPhone}`)}><Text style={styles.link}>📞 Call customer · {order.customerPhone}</Text></Pressable>}
-                  <Pressable onPress={() => {
-                    Linking.openURL(deliveryDirections(order.address, order.tracking?.customerCoords))
-                      .catch(() => Alert.alert("Could not open Maps", "Open your maps app and enter the delivery address."));
-                  }}>
-                    <Text style={styles.link}>🗺️ Navigate to customer</Text>
-                  </Pressable>
-                  <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
-                  {order.status === "packing" && <Pressable disabled={busy} onPress={() => updateStatus(order, "out_for_delivery")} style={styles.primary}><Text style={styles.primaryText}>📦 Pick up crate / Start delivery</Text></Pressable>}
-                  {order.status === "out_for_delivery" && <Pressable disabled={busy} onPress={() => updateStatus(order, "delivered")} style={styles.primary}><Text style={styles.primaryText}>{order.paymentMethod === "cod" ? `Collect ${money(order.bill.grandTotalPaise)} & deliver` : "Confirm delivery"}</Text></Pressable>}
-                </View>
-              ))
-            }
-            <Pressable onPress={signOut} style={styles.secondary}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
-          </>
+          <View style={styles.toolbar}>
+            <Text style={styles.heading}>{activeTab === "orders" ? "Deliveries" : "Requests"}</Text>
+            <PartnerButton secondary label="Refresh" onPress={() => {
+              setError("");
+              refreshWorkspace(token).catch(e => setError(e.message));
+            }} />
+          </View>
         )}
-        {!!error && <Text style={styles.error}>{error}</Text>}
-        <Text style={styles.footer}>OMINO · ArcOrganization</Text>
+        {activeTab === "account" ? null : activeTab === "requests" ? (
+          requests.length === 0 ? <Text style={styles.empty}>No custom requests right now.</Text> :
+          requests.map(request => (
+            <View key={request.id} style={styles.order}>
+              <Text style={styles.requestBadge}>⚡ {request.status.toUpperCase()} · PIN {request.pincode}</Text>
+              <Text style={styles.address}>{request.description}</Text>
+              {request.imageDataUrl ? <Image source={{ uri: request.imageDataUrl }} style={styles.requestImage} resizeMode="contain" /> : null}
+              {!!request.addressLine && <Text style={styles.muted}>📍 {request.addressLine}</Text>}
+              {!!request.customerPhone && <Pressable accessibilityRole="button" onPress={() => Linking.openURL(`tel:${request.customerPhone}`)}><Text style={styles.link}>📞 {request.customerPhone}</Text></Pressable>}
+              <Text style={styles.muted}>{new Date(request.createdAt).toLocaleString()}</Text>
+              <View style={styles.requestActions}>
+                {request.status === "dispatched" && <PartnerButton disabled={busy || !online} onPress={() => updateRequest(request, "accept")} label={online ? "Accept request" : "Go online to accept"} />}
+                {request.status === "accepted" && <Pressable accessibilityRole="button" onPress={() => {
+                  setChatMessages([]);
+                  setChatDraft("");
+                  setChatRequestId(current => current === request.id ? null : request.id);
+                }} style={styles.secondary}><Text style={styles.secondaryText}>{chatRequestId === request.id ? "Close chat" : "Chat with customer"}</Text></Pressable>}
+                {request.status === "accepted" && <PartnerButton disabled={busy} onPress={() => updateRequest(request, "complete")} label="Mark completed" />}
+              </View>
+              {chatRequestId === request.id && request.status === "accepted" && (
+                <View style={styles.chatPanel}>
+                  <Text style={styles.chatHeading}>Customer chat</Text>
+                  <ScrollView style={styles.chatMessages} nestedScrollEnabled>
+                    {chatMessages.length === 0 ? <Text style={styles.muted}>No messages yet. Send an update to the customer.</Text> : chatMessages.map(item => (
+                      <View key={item.id} style={[styles.chatBubble, item.senderRole === "rider" ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
+                        <Text style={styles.chatSender}>{item.senderRole === "rider" ? "You" : item.senderRole === "admin" ? "OMINO support" : "Customer"}</Text>
+                        <Text style={styles.chatMessage}>{item.message}</Text>
+                        <Text style={styles.chatTime}>{new Date(item.createdAt).toLocaleTimeString()}</Text>
+                      </View>
+                    ))}
+                  </ScrollView>
+                  <View style={styles.chatComposer}>
+                    <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Message the customer…" placeholderTextColor={palette.muted} style={[styles.input, styles.chatInput]} multiline maxLength={1000} />
+                    <PartnerButton disabled={chatSending || !chatDraft.trim()} onPress={sendChatMessage} label={chatSending ? "Sending…" : "Send"} />
+                  </View>
+                </View>
+              )}
+            </View>
+          ))
+        ) : activeOrders.length === 0 ? <Text style={styles.empty}>No active deliveries right now.</Text> :
+          activeOrders.map(order => (
+            <View key={order.id} style={styles.order}>
+              <Text style={styles.orderTitle}>Order #{order.id.slice(0, 8)} · {order.customerName ?? "OMINO customer"}</Text>
+              <Text style={styles.muted}>{order.status.replaceAll("_", " ").toUpperCase()} · {order.paymentMethod.toUpperCase()} · {order.paymentStatus ?? "payment status unavailable"}</Text>
+              <Text style={styles.address}>{order.address.label ? `${order.address.label}: ` : ""}{[order.address.line1, order.address.line2, order.address.landmark, order.address.city, order.address.pincode].filter(Boolean).join(", ")}</Text>
+              {(order.items ?? []).map(item => <Text key={item.productId} style={styles.muted}>{item.emoji ?? "•"} {item.name} ({item.unit ?? "unit"}) × {item.quantity}</Text>)}
+              {!!order.customerPhone && <Pressable accessibilityRole="button" onPress={() => Linking.openURL(`tel:${order.customerPhone}`)}><Text style={styles.link}>📞 Call customer · {order.customerPhone}</Text></Pressable>}
+              <Pressable accessibilityRole="button" onPress={() => {
+                Linking.openURL(deliveryDirections(order.address, order.tracking?.customerCoords))
+                  .catch(() => Alert.alert("Could not open Maps", "Open your maps app and enter the delivery address."));
+              }}>
+                <Text style={styles.link}>🗺️ Navigate to customer</Text>
+              </Pressable>
+              <Text style={styles.amount}>{money(order.bill.grandTotalPaise)}</Text>
+              {(order.status === "placed" || (order.status === "packing" && order.merchantReady === false)) &&
+                <Text style={styles.gpsText}>Waiting for merchant items</Text>}
+              {order.status === "packing" && order.merchantReady !== false && <PartnerButton disabled={busy} onPress={() => updateStatus(order, "out_for_delivery")} label="📦 Pick up crate / Start delivery" />}
+              {order.status === "out_for_delivery" && <PartnerButton disabled={busy} onPress={() => updateStatus(order, "delivered")} label={order.paymentMethod === "cod" ? `Collect ${money(order.bill.grandTotalPaise)} & deliver` : "Confirm delivery"} />}
+            </View>
+          ))
+        }
       </ScrollView>
+      <PartnerNav current={activeTab} onSelect={setActiveTab} items={[
+        { id: "orders", label: `Deliveries (${activeOrders.length})` },
+        { id: "requests", label: `Requests (${requests.filter(r => !["completed", "cancelled"].includes(r.status)).length})` },
+        { id: "account", label: "Account" },
+      ]} />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F7F6FC" },
+  safe: { flex: 1, backgroundColor: palette.canvas },
   content: { flexGrow: 1, padding: 16, paddingBottom: 48, gap: 14 },
-  brand: { alignSelf: "flex-start", backgroundColor: "#17152B", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6, color: "#FFFFFF", fontSize: 15, fontWeight: "900", letterSpacing: 0.5, overflow: "hidden" },
+  brand: { backgroundColor: "#17152B", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, color: "#FFFFFF", fontSize: 15, fontWeight: "900", letterSpacing: 0.5, overflow: "hidden" },
   accent: { color: "#B7ADFF" },
-  sub: { color: "#706D83", fontSize: 12, marginTop: -8 },
-  panel: { backgroundColor: "#FFFFFF", borderRadius: 16, borderWidth: 1, borderColor: "#E8E5F2", padding: 18, gap: 14, marginTop: 12 },
-  heading: { color: "#14181F", fontSize: 19, fontWeight: "800" },
-  input: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 12, padding: 13, color: "#14181F" },
-  passwordRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  passwordInput: { flex: 1, minWidth: 0, width: undefined },
-  visibilityButton: { borderWidth: 1, borderColor: "#D4D4D8", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12 },
-  visibilityText: { color: "#6554D9", fontWeight: "900" },
-  primary: { backgroundColor: "#6554D9", borderRadius: 12, padding: 14, alignItems: "center", marginTop: 4 },
-  primaryText: { color: "#FFFFFF", fontWeight: "900" },
-  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  toolbarActions: { flexDirection: "row", gap: 12 },
-  gpsPanel: { backgroundColor: "#EFEDFF", borderColor: "#D7D1FF", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
-  gpsText: { color: "#5141C5", fontSize: 12, fontWeight: "800" },
-  gpsTime: { color: "#706D83", fontSize: 11 },
-  link: { color: "#6554D9", fontWeight: "800", fontSize: 12 },
-  muted: { color: "#706D83", fontSize: 12, marginTop: 4 },
-  order: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", borderRadius: 16, padding: 16, gap: 8 },
-  orderTitle: { color: "#14181F", fontSize: 17, fontWeight: "800" },
+  heading: { color: palette.ink, fontSize: 19, fontWeight: "800" },
+  input: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: palette.field, borderRadius: 12, padding: 13, color: palette.ink },
+  toolbar: { flexWrap: "wrap", flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  gpsPanel: { backgroundColor: palette.lavender, borderColor: "#D7D1FF", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
+  gpsText: { color: palette.iris, fontSize: 14, fontWeight: "800" },
+  gpsTime: { color: palette.muted, fontSize: 11 },
+  link: { padding: 13, minHeight: 48, backgroundColor: palette.lavender, borderRadius: 12, overflow: "hidden", textAlign: "center", color: palette.iris, fontWeight: "800", fontSize: 14 },
+  muted: { color: palette.muted, fontSize: 14, marginTop: 4 },
+  order: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: palette.divider, borderRadius: 16, padding: 16, gap: 8 },
+  orderTitle: { color: palette.ink, fontSize: 17, fontWeight: "800" },
   address: { color: "#52525B", lineHeight: 20 },
-  amount: { color: "#6554D9", fontSize: 20, fontWeight: "900" },
-  empty: { color: "#52525B", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E8E5F2", padding: 20, borderRadius: 16, textAlign: "center" },
-  tabs: { flexDirection: "row", gap: 8 },
-  tab: { flex: 1, padding: 11, borderRadius: 12, borderWidth: 1, borderColor: "#D4D4D8", alignItems: "center", backgroundColor: "#FFFFFF" },
-  tabActive: { backgroundColor: "#EFEDFF", borderColor: "#6554D9" },
-  tabText: { color: "#706D83", fontSize: 12, fontWeight: "800" },
-  tabTextActive: { color: "#6554D9" },
-  requestBadge: { color: "#6554D9", fontWeight: "900", fontSize: 11 },
-  requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: "#F7F6FC" },
-  requestActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  requestAccept: { backgroundColor: "#6554D9", borderRadius: 12, padding: 14, alignItems: "center" },
-  chatPanel: { backgroundColor: "#F7F6FC", borderRadius: 12, padding: 12, gap: 10, borderWidth: 1, borderColor: "#E8E5F2" },
-  chatHeading: { color: "#14181F", fontWeight: "900", fontSize: 14 },
+  amount: { color: palette.iris, fontSize: 20, fontWeight: "900" },
+  empty: { color: "#52525B", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: palette.divider, padding: 20, borderRadius: 16, textAlign: "center" },
+  requestBadge: { color: palette.iris, fontWeight: "900", fontSize: 11 },
+  requestImage: { width: "100%", height: 180, borderRadius: 12, backgroundColor: palette.canvas },
+  requestActions: { gap: 8 },
+  chatPanel: { backgroundColor: palette.canvas, borderRadius: 12, padding: 12, gap: 10, borderWidth: 1, borderColor: palette.divider },
+  chatHeading: { color: palette.ink, fontWeight: "900", fontSize: 14 },
   chatMessages: { maxHeight: 240 },
   chatBubble: { borderRadius: 10, padding: 10, marginBottom: 8, maxWidth: "92%" },
-  chatBubbleOwn: { backgroundColor: "#EFEDFF", alignSelf: "flex-end" },
-  chatBubbleOther: { backgroundColor: "#FFFFFF", alignSelf: "flex-start", borderWidth: 1, borderColor: "#E8E5F2" },
-  chatSender: { color: "#6554D9", fontSize: 10, fontWeight: "900", marginBottom: 3 },
-  chatMessage: { color: "#14181F", fontSize: 13, lineHeight: 18 },
-  chatTime: { color: "#706D83", fontSize: 9, marginTop: 4, textAlign: "right" },
+  chatBubbleOwn: { backgroundColor: palette.lavender, alignSelf: "flex-end" },
+  chatBubbleOther: { backgroundColor: "#FFFFFF", alignSelf: "flex-start", borderWidth: 1, borderColor: palette.divider },
+  chatSender: { color: palette.iris, fontSize: 10, fontWeight: "900", marginBottom: 3 },
+  chatMessage: { color: palette.ink, fontSize: 13, lineHeight: 18 },
+  chatTime: { color: palette.muted, fontSize: 12, marginTop: 4, textAlign: "right" },
   chatComposer: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
-  chatInput: { flex: 1, minHeight: 42, maxHeight: 100, textAlignVertical: "top" },
-  chatSend: { backgroundColor: "#6554D9", borderRadius: 10, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" },
-  secondary: { borderWidth: 1, borderColor: "#D4D4D8", padding: 13, borderRadius: 12, alignItems: "center", backgroundColor: "#FFFFFF" },
-  secondaryText: { color: "#14181F", fontWeight: "800" },
+  chatInput: { flex: 1, minHeight: 48, maxHeight: 100, textAlignVertical: "top" },
+  secondary: { minHeight: 48, borderWidth: 1, borderColor: palette.field, padding: 13, borderRadius: 12, alignItems: "center", backgroundColor: "#FFFFFF" },
+  secondaryText: { color: palette.ink, fontWeight: "800" },
   error: { color: "#B42318", backgroundColor: "#FEECEB", padding: 12, borderRadius: 10 },
-  footer: { color: "#706D83", textAlign: "center", marginTop: 22, fontSize: 11 },
 });

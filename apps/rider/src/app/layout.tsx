@@ -29,7 +29,7 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#F6F8FA] text-[#14181F]">
+      <body className="min-h-full flex flex-col">
         <NativePushRegistration />
         {children}
       </body>

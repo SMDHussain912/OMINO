@@ -26,6 +26,7 @@ export type Serviceability = {
 };
 
 export type Category = {
+  imageUrl?: string | null;
   id: string;
   slug: string;
   name: string;
@@ -83,6 +84,7 @@ export type ComboCrate = {
 };
 
 export type Banner = {
+  imageUrl?: string | null;
   id: string;
   title: string;
   subtitle: string;

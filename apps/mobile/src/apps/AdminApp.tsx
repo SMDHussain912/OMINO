@@ -2,7 +2,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Animated from "react-native-reanimated";
 import { enterPanel, LoadingMark } from "@/components/Motion";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { API_URL, mobileStorage } from "@/lib/api";
 import type { PartnerApplication, AdminServiceArea, Category, DynamicCoupon } from "@omino/shared";
@@ -21,7 +22,7 @@ type AdminOrder = {
 type AdminRider = { id: string; name: string; phone: string; vehicle: string; pincode: string; rating: number; isActive: boolean; createdAt: string };
 type AdminProduct = {
   id: string; name: string; brand: string; unit: string; pricePaise: number; mrpPaise: number;
-  categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
+  imageUrl?: string | null; categoryName?: string; isBestseller?: boolean; isDeal?: boolean;
 };
 type InventoryMovement = {
   id: string; productName: string; movementType: string; quantityDelta: number;
@@ -55,7 +56,8 @@ type Overview = {
   serviceAreas?: AdminServiceArea[];
   coupons?: DynamicCoupon[];
 };
-type AdminBanner = { id: string; title: string; subtitle: string; tint: string; emoji: string; sortOrder: number };
+type AdminCategory = Omit<Category, "children"> & { imageUrl?: string | null; children?: AdminCategory[] };
+type AdminBanner = { imageUrl?: string | null; id: string; title: string; subtitle: string; tint: string; emoji: string; sortOrder: number };
 type AdminSupplier = { id: string; name: string; phone: string; email: string; isActive: boolean };
 type PurchaseOrderItem = { id: string; productId: string; productName: string; unit: string; quantityOrdered: number; quantityReceived: number; unitCostPaise: number };
 type AdminPurchaseOrder = { id: string; supplierId: string; supplierName: string; status: "ordered" | "partially_received" | "received" | "cancelled"; reference: string; notes: string; totalCostPaise: number; createdAt: string; items: PurchaseOrderItem[] };
@@ -71,6 +73,11 @@ export default function AdminApp() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [manageCategories, setManageCategories] = useState(false);
+  const [categoryParent, setCategoryParent] = useState("");
+  const [categoryImage, setCategoryImage] = useState<string>();
+  const [bannerImage, setBannerImage] = useState<string>();
+  const [productEmoji, setProductEmoji] = useState("");
   const [newCategoryName, setNewCategoryName] = useState("");
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [token, setToken] = useState<string | null>(null);
@@ -82,7 +89,7 @@ export default function AdminApp() {
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [mrpDrafts, setMrpDrafts] = useState<Record<string, string>>({});
   const [savingProduct, setSavingProduct] = useState<string | null>(null);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [showProductForm, setShowProductForm] = useState(false);
   const [newProduct, setNewProduct] = useState({ name: "", brand: "", description: "", unit: "1 pc", tint: "#ECFDF3", price: "", mrp: "", categoryId: "", isBestseller: false, isDeal: false });
   const [riders, setRiders] = useState<AdminRider[]>([]);
@@ -95,13 +102,13 @@ export default function AdminApp() {
   const [riderSearch, setRiderSearch] = useState("");
   const [bannerTitle, setBannerTitle] = useState("");
   const [bannerSubtitle, setBannerSubtitle] = useState("");
-  const [bannerEmoji, setBannerEmoji] = useState("🧺");
+  const [bannerEmoji, setBannerEmoji] = useState("");
   const [bannerTint, setBannerTint] = useState("#1f4d3a");
   const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
   const [procurement, setProcurement] = useState<ProcurementData>({ suppliers: [], purchaseOrders: [] });
-  const [productImage, setProductImage] = useState<{ uri: string; base64: string; mimeType: string } | null>(null);
+  const [productImage, setProductImage] = useState<string>();
   const [supplierName, setSupplierName] = useState("");
   const [supplierPhone, setSupplierPhone] = useState("");
   const [supplierEmail, setSupplierEmail] = useState("");
@@ -203,7 +210,7 @@ export default function AdminApp() {
     const response = await fetch(`${API_URL}/categories`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Unable to load categories");
-    setCategories((data.categories ?? []) as Category[]);
+    setCategories((data.categories ?? []) as AdminCategory[]);
   }, []);
 
   async function createCategory() {
@@ -212,14 +219,30 @@ export default function AdminApp() {
     if (name.length < 2) { setError("Category name must contain at least 2 characters."); return; }
     setCreatingCategory(true); setError("");
     try {
-      const response = await fetch(`${API_URL}/admin/categories`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ name, tint: "#ECFDF3" }) });
+      const response = await fetch(`${API_URL}/admin/categories`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ name, parentId: categoryParent || null, imageDataUrl: categoryImage, tint: "#ECFDF3" }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.category?.id) throw new Error(data.error ?? "Unable to create category");
-      await loadCategories();
+      setCategoryImage(undefined);
       setNewProduct(current => ({ ...current, categoryId: data.category.id }));
       setNewCategoryName("");
+      await loadCategories();
     } catch (e) { setError(e instanceof Error ? e.message : "Category creation failed"); }
     finally { setCreatingCategory(false); }
+  }
+
+  async function replacePhoto(resource: "categories" | "products", id: string, imageDataUrl: string) {
+    if (!token) throw new Error("Sign in again to save this photo.");
+    const response = await fetch(`${API_URL}/admin/${resource}/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ imageDataUrl }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error ?? "Unable to save photo.");
+    }
+    if (resource === "categories") await loadCategories();
+    else await loadOverview(token);
   }
 
   function flattenCategories(items: Category[], parentPath = ""): Array<{ id: string; name: string }> {
@@ -246,14 +269,16 @@ export default function AdminApp() {
         body: JSON.stringify({
           name: newProduct.name.trim(), brand: newProduct.brand.trim(), description: newProduct.description.trim(),
           unit: newProduct.unit.trim(), tint: newProduct.tint,
-          pricePaise, mrpPaise, stock: 24, categoryId: newProduct.categoryId, imageDataUrl: productImage ? `data:${productImage.mimeType};base64,${productImage.base64}` : undefined, emoji: "🛒",
+          pricePaise, mrpPaise, stock: 24, categoryId: newProduct.categoryId,
+          imageDataUrl: productImage, emoji: productEmoji.trim() || undefined,
           isBestseller: newProduct.isBestseller, isDeal: newProduct.isDeal,
         }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to create product");
       setNewProduct({ name: "", brand: "", description: "", unit: "1 pc", tint: "#ECFDF3", price: "", mrp: "", categoryId: "", isBestseller: false, isDeal: false });
-      setProductImage(null);
+      setProductImage(undefined);
+      setProductEmoji("");
       setShowProductForm(false);
       await loadOverview(token);
       Alert.alert("Product added", "The product is now in your catalogue.");
@@ -370,23 +395,42 @@ export default function AdminApp() {
     ]);
   }
 
+  const [bannerVersions, setBannerVersions] = useState<Record<string, number>>({});
+  function savedBannerPhoto(banner?: AdminBanner) {
+    return banner && versionedPhoto(banner.imageUrl, bannerVersions[banner.id]);
+  }
+  const currentBannerPhoto = savedBannerPhoto(overview?.banners.find(b => b.id === editingBannerId));
+  const bannerPreview = bannerImage || currentBannerPhoto;
+
+  function resetBanner() {
+    setBannerImage(undefined);
+    setEditingBannerId(null);
+    setBannerTitle("");
+    setBannerSubtitle("");
+    setBannerEmoji("");
+    setBannerTint("#1f4d3a");
+  }
+
   async function saveBanner() {
     if (!token) return;
-    if (bannerTitle.trim().length < 2 || bannerSubtitle.trim().length < 2 || !/^#[0-9a-fA-F]{6}$/.test(bannerTint) || !bannerEmoji.trim()) {
-      setError("Enter a title, subtitle, emoji and a valid six-digit hex colour.");
+    if (bannerTitle.trim().length < 2 || bannerSubtitle.trim().length < 2 || !/^#[0-9a-fA-F]{6}$/.test(bannerTint)) {
+      setError("Enter a title, subtitle and a valid six-digit hex colour.");
       return;
     }
     setBusy(true); setError("");
     try {
-      const editing = editingBannerId ? overview?.banners.find(b => b.id === editingBannerId) : undefined;
       const response = await fetch(editingBannerId ? API_URL + "/admin/banners/" + editingBannerId : API_URL + "/admin/banners", {
         method: editingBannerId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-        body: JSON.stringify({ title: bannerTitle.trim(), subtitle: bannerSubtitle.trim(), emoji: bannerEmoji.trim(), tint: bannerTint, ...(editing ? { sortOrder: editing.sortOrder } : {}) }),
+        body: JSON.stringify({ title: bannerTitle.trim(), subtitle: bannerSubtitle.trim(), emoji: bannerEmoji.trim() || undefined, imageDataUrl: bannerImage, tint: bannerTint }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Unable to save banner");
-      setBannerTitle(""); setBannerSubtitle(""); setBannerEmoji("🧺"); setBannerTint("#1f4d3a"); setEditingBannerId(null);
+      if (editingBannerId && bannerImage) {
+        const version = Date.now();
+        setBannerVersions(previous => ({ ...previous, [editingBannerId]: version }));
+      }
+      resetBanner();
       await loadOverview(token);
     } catch (e) { setError(e instanceof Error ? e.message : "Banner save failed"); }
     finally { setBusy(false); }
@@ -394,7 +438,8 @@ export default function AdminApp() {
 
   function editBanner(banner: AdminBanner) {
     setEditingBannerId(banner.id); setBannerTitle(banner.title); setBannerSubtitle(banner.subtitle);
-    setBannerEmoji(banner.emoji); setBannerTint(banner.tint);
+    setBannerImage(undefined);
+    setBannerEmoji(banner.emoji ?? ""); setBannerTint(banner.tint);
   }
 
   async function deleteBanner(banner: AdminBanner) {
@@ -407,7 +452,7 @@ export default function AdminApp() {
           const response = await fetch(API_URL + "/admin/banners/" + banner.id, { method: "DELETE", headers: { Authorization: "Bearer " + token } });
           const data = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(data.error ?? "Unable to delete banner");
-          if (editingBannerId === banner.id) { setEditingBannerId(null); setBannerTitle(""); setBannerSubtitle(""); }
+          if (editingBannerId === banner.id) resetBanner();
           await loadOverview(token);
         } catch (e) { setError(e instanceof Error ? e.message : "Banner deletion failed"); }
         finally { setBusy(false); }
@@ -437,7 +482,9 @@ export default function AdminApp() {
 
   async function resolveClaim(claim: AdminClaim, status: "approved" | "rejected") {
     if (!token || claim.status !== "open") return;
-    const action = status === "approved" ? "approve this claim and credit the refund to the customer wallet?" : "reject this support claim?";
+    const action = status === "approved"
+      ? `Credit ${money(claim.amountPaise)} to the customer wallet for order #${claim.orderId.slice(0, 8)}?`
+      : `Reject the ${money(claim.amountPaise)} claim for order #${claim.orderId.slice(0, 8)}?`;
     Alert.alert(status === "approved" ? "Approve refund?" : "Reject claim?", action, [
       { text: "Go back", style: "cancel" },
       { text: status === "approved" ? "Approve & credit" : "Reject claim", style: status === "rejected" ? "destructive" : "default", onPress: () => { void (async () => {
@@ -551,13 +598,19 @@ export default function AdminApp() {
     ]);
   }
 
+  function canIssueRefund(row: RefundLedgerRow) {
+    return row.purpose === "order" && !!row.gatewayPaymentId && !row.gatewayRefundId &&
+      !row.walletCreditedAt && (row.paymentStatus === "paid" || row.paymentStatus === "refund_requested");
+  }
+
   async function issueRefund(row: RefundLedgerRow) {
-    if (!token) return;
+    if (!token || busy || refundBusyId || !canIssueRefund(row)) return;
+    const retry = row.paymentStatus === "refund_requested";
     const reason = (refundReasons[row.id] ?? "").trim();
     if (reason.length < 5) { setError("Enter a refund reason with at least 5 characters."); return; }
-    Alert.alert("Issue full refund?", `Send a full refund of ${money(row.amountPaise)} for ${row.orderId ? "order #" + row.orderId.slice(0, 8) : "this payment"} to ${row.customerName || row.customerPhone}? This sends a real refund request to Razorpay.`, [
+    Alert.alert(retry ? "Retry pending refund?" : "Issue full refund?", `${retry ? "Retry the same refund" : "Send a full refund"} of ${money(row.amountPaise)} for ${row.orderId ? "order #" + row.orderId.slice(0, 8) : "this payment"} to ${row.customerName || row.customerPhone}? This sends a real refund request to Razorpay.`, [
       { text: "Cancel", style: "cancel" },
-      { text: "Issue full refund", style: "destructive", onPress: () => { void (async () => {
+      { text: retry ? "Retry refund" : "Issue full refund", style: "destructive", onPress: () => { void (async () => {
         setRefundBusyId(row.id); setError("");
         try {
           const response = await fetch(API_URL + "/admin/payments/intents/" + encodeURIComponent(row.id) + "/refund", {
@@ -749,7 +802,16 @@ export default function AdminApp() {
     if (token) await fetch(`${API_URL}/admin/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
     await mobileStorage.setToken(null);
     setToken(null); setOverview(null); setPassword("");
+    setRefunds([]); setRefundReasons({}); setRefundSearch("");
   }
+
+  const claims = overview?.claims ?? [];
+  const query = refundSearch.trim().toLowerCase();
+  const visibleRefunds = activeTab === "refunds" ? refunds.filter(row => !query || [
+    row.id, row.orderId, row.customerName, row.customerPhone, row.gatewayOrderId, row.gatewayPaymentId,
+    row.gatewayRefundId, row.paymentStatus, row.gatewayRefundStatus, row.refundReason, row.refundAdminName,
+  ].some(value => value?.toLowerCase().includes(query))) : [];
+  const refundLocked = busy || refundBusyId !== null;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -876,6 +938,33 @@ export default function AdminApp() {
                     <Text style={styles.primaryText}>{showProductForm ? "Close form" : "+ Add product"}</Text>
                   </Pressable>
                 </View>
+                <Pressable onPress={() => setManageCategories(value => !value)} style={styles.secondary}>
+                  <Text style={styles.secondaryText}>{manageCategories ? "Close categories" : "Create & manage categories"}</Text>
+                </Pressable>
+                {manageCategories && (
+                  <View style={styles.categoryCreate}>
+                    <Text style={styles.orderTitle}>Create category</Text>
+                    <TextInput value={newCategoryName} onChangeText={setNewCategoryName} maxLength={60} placeholder="Category name" placeholderTextColor="#A1A1AA" style={styles.input} />
+                    <Text style={styles.fieldLabel}>Parent category</Text>
+                    <ScrollView horizontal>
+                      {[{ id: "", name: "None (main category)" }, ...categories].map(parent => (
+                        <Pressable key={parent.id} onPress={() => setCategoryParent(parent.id)} style={[styles.filter, categoryParent === parent.id && styles.filterActive]}>
+                          <Text style={[styles.filterText, categoryParent === parent.id && styles.filterTextActive]}>{parent.name}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                    <PhotoPicker label="category" value={categoryImage} onChange={setCategoryImage} disabled={creatingCategory} />
+                    <Pressable disabled={creatingCategory || newCategoryName.trim().length < 2} onPress={createCategory} style={styles.primary}>
+                      <Text style={styles.primaryText}>{creatingCategory ? "Creating…" : "Create category"}</Text>
+                    </Pressable>
+                    {categories.flatMap(parent => [parent, ...(parent.children ?? [])].map(category => (
+                      <View key={category.id} style={styles.panel}>
+                        <Text style={styles.fieldLabel}>{parent === category ? parent.name : parent.name + " / " + category.name}</Text>
+                        <ReplacePhoto label="category" current={category.imageUrl} save={image => replacePhoto("categories", category.id, image)} />
+                      </View>
+                    )))}
+                  </View>
+                )}
                 {showProductForm && (
                   <View style={styles.panel}>
                     <Text style={styles.orderTitle}>Create product</Text>
@@ -893,7 +982,7 @@ export default function AdminApp() {
                         </Pressable>
                       ))}
                     </View>
-                    {categoryOptions.length === 0 && <View style={styles.categoryCreate}><Text style={styles.muted}>No categories are available yet. Create one here to continue.</Text><TextInput value={newCategoryName} onChangeText={setNewCategoryName} placeholder="New category name" placeholderTextColor="#A1A1AA" style={styles.input} /><Pressable disabled={creatingCategory || newCategoryName.trim().length < 2} onPress={createCategory} style={[styles.secondary, (creatingCategory || newCategoryName.trim().length < 2) && { opacity: 0.5 }]}><Text style={styles.secondaryText}>{creatingCategory ? "Creating category..." : "Create category"}</Text></Pressable></View>}
+
                     <Text style={styles.fieldLabel}>Selling price (₹) and MRP (₹)</Text>
                     <View style={styles.productFields}>
                       <TextInput value={newProduct.price} onChangeText={v => setNewProduct(p => ({ ...p, price: v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1") }))} keyboardType="decimal-pad" placeholder="Selling price" placeholderTextColor="#A1A1AA" style={[styles.input, { flex: 1 }]} />
@@ -902,8 +991,8 @@ export default function AdminApp() {
                     <Text style={styles.fieldLabel}>Unit</Text>
                     <TextInput value={newProduct.unit} onChangeText={v => setNewProduct(p => ({ ...p, unit: v }))} placeholder="1 pc / 500 g" placeholderTextColor="#A1A1AA" style={styles.input} />
                     <Text style={styles.fieldLabel}>Product photo (optional)</Text>
-                    {productImage ? <Image source={{ uri: productImage.uri }} style={{ width: "100%", height: 190, borderRadius: 14 }} resizeMode="cover" /> : <View style={[styles.panel, { alignItems: "center" }]}><Text style={styles.muted}>No product photo selected</Text></View>}
-                    <Pressable disabled={busy} onPress={async () => { const permission = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!permission.granted) { setError("Allow photo library access to upload a product image."); return; } const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.72, base64: true }); if (!result.canceled && result.assets[0]?.base64) setProductImage({ uri: result.assets[0].uri, base64: result.assets[0].base64, mimeType: result.assets[0].mimeType ?? "image/jpeg" }); }} style={styles.secondary}><Text style={styles.secondaryText}>{productImage ? "Change photo" : "Choose photo"}</Text></Pressable>
+                    <PhotoPicker label="product" value={productImage} onChange={setProductImage} disabled={busy} />
+                    <TextInput value={productEmoji} onChangeText={setProductEmoji} maxLength={8} placeholder="Emoji (optional)" placeholderTextColor="#A1A1AA" style={styles.input} />
                     <View style={styles.actionRow}>
                       <Pressable onPress={() => setNewProduct(p => ({ ...p, isBestseller: !p.isBestseller }))} style={[styles.filter, newProduct.isBestseller && styles.filterActive]}><Text style={[styles.filterText, newProduct.isBestseller && styles.filterTextActive]}>Bestseller {newProduct.isBestseller ? "✓" : ""}</Text></Pressable>
                       <Pressable onPress={() => setNewProduct(p => ({ ...p, isDeal: !p.isDeal }))} style={[styles.filter, newProduct.isDeal && styles.filterActive]}><Text style={[styles.filterText, newProduct.isDeal && styles.filterTextActive]}>Deal {newProduct.isDeal ? "✓" : ""}</Text></Pressable>
@@ -916,10 +1005,11 @@ export default function AdminApp() {
                   <View key={product.id} style={styles.productCard}>
                     <View style={styles.orderTop}>
                       <View style={{ flex: 1 }}>
-                        <Image source={{ uri: `${API_URL}/products/${product.id}/image` }} style={{ width: 64, height: 64, borderRadius: 12 }} resizeMode="cover" /><Text style={styles.orderTitle}>{product.name}</Text>
+                        <Text style={styles.orderTitle}>{product.name}</Text>
                         <Text style={styles.muted}>{product.brand} · {product.unit}</Text>
                       </View>
                     </View>
+                    <ReplacePhoto label="product" current={product.imageUrl ?? `/products/${product.id}/image`} save={image => replacePhoto("products", product.id, image)} />
                     <View style={styles.productFields}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.fieldLabel}>Selling price (₹)</Text>
@@ -941,29 +1031,97 @@ export default function AdminApp() {
                 ))}
                 {!!overview?.products?.length && !overview.products.some(product => `${product.name} ${product.brand}`.toLowerCase().includes(productSearch.trim().toLowerCase())) && <Text style={styles.muted}>No products match “{productSearch.trim()}”. Try another name or brand.</Text>}{!overview?.products?.length && !busy && <Text style={styles.muted}>No products returned by the API.</Text>}
               </>
+            ) : activeTab === "support" ? (
+              <>
+                <Text style={styles.heading}>Support claims · {claims.filter(claim => claim.status === "open").length} open</Text>
+                <Text style={styles.sectionHint}>Approving a claim credits the customer’s wallet.</Text>
+                {claims.map(claim => (
+                  <View key={claim.id} style={styles.productCard}>
+                    <Text style={styles.orderTitle}>Order #{claim.orderId.slice(0, 8)} · {money(claim.amountPaise)}</Text>
+                    <Text style={styles.muted}>{claim.status.toUpperCase()} · {new Date(claim.createdAt).toLocaleString()}</Text>
+                    <Text style={styles.fieldLabel}>{claim.reason}</Text>
+                    <Text selectable style={styles.muted}>Customer {claim.userId}</Text>
+                    {claim.status === "open" && (
+                      <View style={styles.actionRow}>
+                        <Pressable disabled={busy} onPress={() => resolveClaim(claim, "approved")} style={styles.action}>
+                          <Text style={styles.actionText}>Approve & credit wallet</Text>
+                        </Pressable>
+                        <Pressable disabled={busy} onPress={() => resolveClaim(claim, "rejected")} style={styles.cancelAction}>
+                          <Text style={styles.cancelText}>Reject claim</Text>
+                        </Pressable>
+                      </View>
+                    )}
+                  </View>
+                ))}
+                {!claims.length && !busy && !error && <Text style={styles.muted}>No support claims.</Text>}
+              </>
+            ) : activeTab === "refunds" ? (
+              <>
+                <Text style={styles.heading}>Refund ledger · {visibleRefunds.length}</Text>
+                <TextInput value={refundSearch} onChangeText={setRefundSearch} autoCapitalize="none"
+                  placeholder="Search customer, order, payment or status" placeholderTextColor="#A1A1AA" style={styles.input} />
+                {visibleRefunds.map(row => {
+                  const reason = refundReasons[row.id] ?? "";
+                  const disabled = refundLocked || reason.trim().length < 5;
+                  return (
+                    <View key={row.id} style={styles.productCard}>
+                      <Text style={styles.orderTitle}>{row.customerName || row.customerPhone} · {money(row.amountPaise)}</Text>
+                      <Text selectable style={styles.muted}>{row.customerPhone} · {row.orderId ? "Order #" + row.orderId.slice(0, 8) : row.purpose}</Text>
+                      <Text style={styles.fieldLabel}>Payment · {row.paymentStatus}</Text>
+                      <Text selectable style={styles.muted}>Razorpay order {row.gatewayOrderId}</Text>
+                      {!!row.gatewayPaymentId && <Text selectable style={styles.muted}>Payment {row.gatewayPaymentId}</Text>}
+                      {!!row.walletCreditedAt && <Text style={styles.muted}>Wallet credited {new Date(row.walletCreditedAt).toLocaleString()}</Text>}
+                      {!!row.refundReason && <Text style={styles.muted}>Reason · {row.refundReason}</Text>}
+                      {!!row.refundAuditStatus && <Text style={styles.muted}>Audit · {row.refundAuditStatus} · {row.refundAdminName || "Unknown admin"}</Text>}
+                      {row.gatewayRefundId ? (
+                        <>
+                          <Text selectable style={styles.fieldLabel}>Refund {row.gatewayRefundId} · {row.gatewayRefundStatus || "Unknown"}</Text>
+                          {row.gatewayRefundAmountPaise != null && <Text style={styles.muted}>Refund amount · {money(row.gatewayRefundAmountPaise)}</Text>}
+                          {!!row.gatewayRefundUpdatedAt && <Text style={styles.muted}>Updated {new Date(row.gatewayRefundUpdatedAt).toLocaleString()}</Text>}
+                          <Pressable disabled={refundLocked} onPress={() => reconcileRefund(row)} style={styles.secondary}>
+                            <Text style={styles.secondaryText}>{refundBusyId === row.gatewayRefundId ? "Checking…" : "Reconcile with Razorpay"}</Text>
+                          </Pressable>
+                        </>
+                      ) : canIssueRefund(row) && (
+                        <>
+                          <TextInput value={reason} editable={!refundLocked} maxLength={500} multiline
+                            onChangeText={value => setRefundReasons(previous => ({ ...previous, [row.id]: value }))}
+                            placeholder="Refund reason (5–500 characters)" placeholderTextColor="#A1A1AA" style={styles.input} />
+                          <Pressable disabled={disabled} onPress={() => issueRefund(row)} style={[styles.cancelAction, disabled && { opacity: 0.5 }]}>
+                            <Text style={styles.cancelText}>{refundBusyId === row.id ? "Submitting…" : row.paymentStatus === "refund_requested" ? "Retry same refund request" : "Issue full refund"}</Text>
+                          </Pressable>
+                        </>
+                      )}
+                    </View>
+                  );
+                })}
+                {!visibleRefunds.length && !busy && !error && <Text style={styles.muted}>{query ? "No matching payments." : "No payments in the refund ledger."}</Text>}
+              </>
             ) : activeTab === "banners" ? (
               <>
-                <Text style={styles.sectionHint}>Manage homepage banners shown to customers. Updates flow through the existing home feed. The current banner model supports emoji and colour, not uploaded images.</Text>
+                <Text style={styles.sectionHint}>Manage homepage banners shown to customers.</Text>
                 <View style={styles.panel}>
                   <Text style={styles.orderTitle}>{editingBannerId ? "Edit homepage banner" : "Create homepage banner"}</Text>
                   <TextInput value={bannerTitle} onChangeText={setBannerTitle} placeholder="Banner title" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={60} />
                   <TextInput value={bannerSubtitle} onChangeText={setBannerSubtitle} placeholder="Banner subtitle" placeholderTextColor="#A1A1AA" style={styles.input} maxLength={100} />
                   <View style={styles.productFields}>
-                    <TextInput value={bannerEmoji} onChangeText={setBannerEmoji} placeholder="Emoji" placeholderTextColor="#A1A1AA" style={[styles.input, { flex: 1 }]} maxLength={8} />
+                    <TextInput value={bannerEmoji} onChangeText={setBannerEmoji} placeholder="Emoji (optional)" placeholderTextColor="#A1A1AA" style={[styles.input, { flex: 1 }]} maxLength={8} />
                     <TextInput value={bannerTint} onChangeText={setBannerTint} autoCapitalize="none" placeholder="#1f4d3a" placeholderTextColor="#A1A1AA" style={[styles.input, { flex: 1 }]} maxLength={7} />
                   </View>
+                  <PhotoPicker label="banner" value={bannerImage} onChange={setBannerImage} disabled={busy}
+                    current={currentBannerPhoto} />
                   <View style={[styles.bannerPreview, { backgroundColor: /^#[0-9a-fA-F]{6}$/.test(bannerTint) ? bannerTint : "#1f4d3a" }]}>
-                    <Text style={styles.bannerEmoji}>{bannerEmoji || "🧺"}</Text>
+                    {bannerPreview ? <Image source={{ uri: photoUrl(bannerPreview) }} style={{ width: 96, height: 64 }} contentFit="contain" /> : <Text style={styles.bannerEmoji}>{bannerEmoji || "🧺"}</Text>}
                     <View style={{ flex: 1 }}><Text style={styles.bannerTitle}>{bannerTitle || "Your banner title"}</Text><Text style={styles.bannerSubtitle}>{bannerSubtitle || "Your customer-facing message"}</Text></View>
                   </View>
                   <Pressable disabled={busy || bannerTitle.trim().length < 2 || bannerSubtitle.trim().length < 2} onPress={saveBanner} style={styles.primary}><Text style={styles.primaryText}>{editingBannerId ? "Save banner" : "Create banner"}</Text></Pressable>
-                  {editingBannerId && <Pressable onPress={() => { setEditingBannerId(null); setBannerTitle(""); setBannerSubtitle(""); setBannerEmoji("🧺"); setBannerTint("#1f4d3a"); }} style={styles.secondary}><Text style={styles.secondaryText}>Cancel editing</Text></Pressable>}
+                  {editingBannerId && <Pressable disabled={busy} onPress={resetBanner} style={styles.secondary}><Text style={styles.secondaryText}>Cancel editing</Text></Pressable>}
                 </View>
                 <View style={styles.grid}><Metric label="Homepage banners" value={String(overview?.banners?.length ?? 0)} /></View>
                 {[...(overview?.banners ?? [])].sort((a, b) => a.sortOrder - b.sortOrder).map((banner, index, ordered) => (
                   <View key={banner.id} style={styles.productCard}>
                     <View style={[styles.bannerPreview, { backgroundColor: banner.tint }]}>
-                      <Text style={styles.bannerEmoji}>{banner.emoji}</Text>
+                      {banner.imageUrl ? <Image source={{ uri: photoUrl(savedBannerPhoto(banner) || banner.imageUrl) }} style={{ width: 96, height: 64 }} contentFit="contain" /> : <Text style={styles.bannerEmoji}>{banner.emoji}</Text>}
                       <View style={{ flex: 1 }}><Text style={styles.bannerTitle}>{banner.title}</Text><Text style={styles.bannerSubtitle}>{banner.subtitle}</Text></View>
                     </View>
                     <Text style={styles.muted}>Display position {index + 1} · Sort order {banner.sortOrder}</Text>
@@ -1085,6 +1243,81 @@ export default function AdminApp() {
         <Text style={styles.footer}>Production app · OMINO · ArcOrganization</Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function versionedPhoto(current?: string | null, version?: number) {
+  return current && version && current.startsWith("/") ? current + (current.includes("?") ? "&" : "?") + "v=" + version : current;
+}
+
+function photoUrl(url: string) {
+  return url.startsWith("/") ? API_URL + url : url;
+}
+
+type PhotoProps = {
+  label: string;
+  current?: string | null;
+  value?: string;
+  disabled?: boolean;
+  onChange: (value?: string) => void;
+};
+
+function PhotoPicker({ label, current, value, disabled, onChange }: PhotoProps) {
+  const [picking, setPicking] = useState(false);
+  async function choose() {
+    setPicking(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"], allowsEditing: label !== "banner", aspect: [1, 1], quality: 0.72, base64: true,
+      });
+      if (result.canceled) return;
+      // Expo may transcode the original file. Identify the encoded bytes before declaring the MIME type.
+      const bytes = result.assets[0]?.base64 ?? "";
+      const format = bytes.startsWith("/9j/") ? "jpeg" : bytes.startsWith("iVBORw0KGgo") ? "png"
+        : bytes.startsWith("UklGR") && bytes.slice(11, 16) === "XRUJQ" ? "webp" : null;
+      if (!format) throw new Error("Choose a JPEG, PNG or WebP image.");
+      const image = `data:image/${format};base64,${bytes}`;
+      if (image.length > 1_500_000) throw new Error("Choose a smaller photo. The encoded upload limit is 1.5 MB.");
+      onChange(image);
+    } catch (err) {
+      Alert.alert("Cannot select photo", err instanceof Error ? err.message : "Try another image.");
+    } finally {
+      setPicking(false);
+    }
+  }
+  const preview = value || current;
+  return (
+    <View style={styles.actionRow}>
+      {preview && label !== "banner" && <Image source={{ uri: photoUrl(preview) }} style={{ width: 72, height: 72, borderRadius: 10 }} contentFit="contain" />}
+      <Pressable disabled={disabled || picking} onPress={choose} style={styles.secondary}>
+        <Text style={styles.secondaryText}>{picking ? "Preparing…" : (preview ? "Change " : "Choose ") + label + " photo"}</Text>
+      </Pressable>
+      {value && <Pressable disabled={disabled || picking} onPress={() => onChange()} style={styles.secondary}><Text style={styles.secondaryText}>Discard photo</Text></Pressable>}
+    </View>
+  );
+}
+
+function ReplacePhoto({ label, current, save }: Pick<PhotoProps, "label" | "current"> & { save: (value: string) => Promise<void> }) {
+  const [draft, setDraft] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [version, setVersion] = useState(0);
+  const url = versionedPhoto(current, version);
+  return (
+    <View>
+      <PhotoPicker label={label} current={url} value={draft} onChange={setDraft} disabled={saving} />
+      {draft && <Pressable disabled={saving} style={styles.action} onPress={async () => {
+        setSaving(true);
+        try {
+          await save(draft);
+          setVersion(Date.now());
+          setDraft(undefined);
+        } catch (err) {
+          Alert.alert("Cannot save photo", err instanceof Error ? err.message : "Try again.");
+        } finally {
+          setSaving(false);
+        }
+      }}><Text style={styles.actionText}>{saving ? "Saving…" : "Save photo"}</Text></Pressable>}
+    </View>
   );
 }
 

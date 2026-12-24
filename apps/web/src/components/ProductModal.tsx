@@ -1,5 +1,7 @@
 "use client";
 
+import { BadgeCheck, Heart, Snowflake, Star, Zap } from "lucide-react";
+import { Artwork, imageSource } from "@/components/Artwork";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
@@ -8,7 +10,7 @@ import {
   type Product,
   type ProductReview,
 } from "@omino/shared";
-import { api, API_URL } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useOmino } from "./OminoProvider";
 
 export function ProductModal({
@@ -109,7 +111,7 @@ export function ProductModal({
               className="rounded-full bg-white/90 px-2.5 py-1 text-sm shadow-sm hover:bg-white"
             >
               <span className={fav ? "text-rose-500" : "text-zinc-500"}>
-                {fav ? "♥" : "♡"}
+                <Heart size={18} fill={fav ? "currentColor" : "none"} />
               </span>
             </button>
             <button
@@ -122,14 +124,14 @@ export function ProductModal({
           </div>
           {product.imageUrl && !imgFailed ? (
             <img
-              src={`${API_URL}${product.imageUrl}`}
+              src={imageSource(product.imageUrl)}
               alt={product.name}
               onError={() => setImgFailed(true)}
               className="h-full w-full object-contain p-4"
             />
           ) : (
             <span role="img" aria-label={product.name} className="drop-shadow-md">
-              {product.emoji}
+              <Artwork item={product} size={96} fallbackOnly />
             </span>
           )}
         </div>
@@ -192,13 +194,13 @@ export function ProductModal({
 
           <div className="mt-4 grid grid-cols-3 gap-2 text-center text-[11px] font-bold text-[#14181F]">
             <div className="rounded-xl border border-[#E7ECF0] bg-[#F8FAFC] px-2 py-2">
-              ❄️ Cold-Chain
+              <Snowflake aria-hidden className="inline-block align-middle" size="1.1em" /> Cold-Chain
             </div>
             <div className="rounded-xl border border-[#E7ECF0] bg-[#F8FAFC] px-2 py-2">
-              ⚡ 10-Min Dispatch
+              <Zap aria-hidden className="inline-block align-middle" size="1.1em" /> 10-Min Dispatch
             </div>
             <div className="rounded-xl border border-[#E7ECF0] bg-[#F8FAFC] px-2 py-2">
-              ✅ Quality Checked
+              <BadgeCheck aria-hidden className="inline-block align-middle" size="1.1em" /> Quality Checked
             </div>
           </div>
 
@@ -251,7 +253,7 @@ export function ProductModal({
                 Customer Reviews ({reviews.length})
               </h3>
               <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-extrabold text-amber-700">
-                ★ {reviewAvg}
+                <Star aria-hidden className="inline-block align-middle" size="1.1em" fill="currentColor" /> {reviewAvg}
               </span>
             </div>
 
@@ -287,14 +289,14 @@ export function ProductModal({
                 <div className="flex gap-1">
                   {[1, 2, 3, 4, 5].map((s) => (
                     <button
-                      key={s}
+                      key={s} aria-label={`Rate ${s} out of 5`}
                       type="button"
                       onClick={() => setRatingInput(s)}
                       className={`text-base ${
                         s <= ratingInput ? "text-amber-400" : "text-zinc-300"
                       }`}
                     >
-                      ★
+                      <Star aria-hidden className="inline-block align-middle" size="1.1em" fill="currentColor" />
                     </button>
                   ))}
                 </div>
@@ -333,7 +335,7 @@ export function ProductModal({
                         {r.author}
                       </span>
                       <span className="font-bold text-amber-500">
-                        {"★".repeat(r.rating)}
+                        {Array.from({ length: r.rating }, (_, i) => <Star key={i} size={12} className="inline" fill="currentColor" />)}
                       </span>
                     </div>
                     {r.comment && (
@@ -367,7 +369,7 @@ export function ProductModal({
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xl"
                           style={{ backgroundColor: item.tint }}
                         >
-                          {item.emoji}
+                          <Artwork item={item} size={32} />
                         </span>
                         <div className="min-w-0">
                           <div className="truncate text-xs font-semibold text-zinc-900">

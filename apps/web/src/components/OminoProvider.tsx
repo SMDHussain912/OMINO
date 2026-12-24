@@ -478,14 +478,14 @@ export function OminoProvider({ children }: { children: React.ReactNode }) {
     async (input: PlaceOrderInput) => {
       const res = await api.placeOrder(input);
       setOrders((prev) => [res.order, ...prev]);
-      const [emptyCart, homeRes, meRes] = await Promise.all([
-        api.getCart(),
-        api.home(),
-        api.me().catch(() => null),
+      // Checkout has committed. A refresh failure must never invite another order.
+      setCart(null);
+      const [emptyCart, homeRes, meRes] = await Promise.allSettled([
+        api.getCart(), api.home(), api.me(),
       ]);
-      syncCart(emptyCart.cart);
-      setHome(homeRes);
-      if (meRes) setUser(meRes.user);
+      if (emptyCart.status === "fulfilled") syncCart(emptyCart.value.cart);
+      if (homeRes.status === "fulfilled") setHome(homeRes.value);
+      if (meRes.status === "fulfilled") setUser(meRes.value.user);
       showToast("Order placed!");
       return res.order;
     },

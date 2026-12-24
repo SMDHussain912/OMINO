@@ -16,6 +16,7 @@ import {
   adminBulkProductsSchema,
   adminBulkRidersSchema,
   adminCategoryInputSchema,
+  adminCategoryImageSchema,
   adminCouponInputSchema,
   adminLoginSchema,
   adminOrderStatusSchema,
@@ -92,6 +93,8 @@ import {
 import {
   bestsellers,
   categoryTree,
+  categoryFields,
+  bannerFields,
   comboCrates,
   deals,
   getProduct,
@@ -102,7 +105,7 @@ import {
 import { clearCart, ensureCart, mergeCarts, readCart, setCartItem } from "./lib/cart";
 import { hashValue, hashPassword, randomOtp, randomToken, verifyPassword } from "./lib/crypto";
 import { sendVerificationOtp, sendPasswordReset } from "./lib/email";
-import { sendFirebasePush } from "./lib/firebase-messaging";
+import { isFirebaseMessagingConfigured, sendFirebasePush } from "./lib/firebase-messaging";
 import { dispatchOtp } from "./lib/messaging";
 import {
   createRazorpayRefund,
@@ -112,7 +115,7 @@ import {
   verifyRazorpayWebhook,
 } from "./lib/payments";
 import { remainingEta, statusFromAge, trackingFromOrder } from "./lib/status";
-import { downloadDriveImage, uploadDriveImage } from "./lib/google-drive";
+import { driveImagesConfigured, downloadDriveImage, uploadDriveImage } from "./lib/google-drive";
 import { getChatMedia, isChatMediaConfigured, uploadChatMedia } from "./lib/chat-media";
 import { getVapidPublicKey, isAllowedPushEndpoint, savePushSubscription, removePushSubscription, sendPushToActor } from "./lib/web-push";
 
@@ -301,6 +304,13 @@ async function pushNotification(input: {
   });
 }
 
+// A committed order or request must survive failed device lookups and slow providers.
+function notifyAfterCommit(send: () => Promise<void>) {
+  const task = send().catch(() => console.warn("[notifications] Post-commit delivery failed"));
+  // Keep test cleanup deterministic. The long-running API can respond immediately.
+  if (process.env.NODE_ENV === "test") return task;
+}
+
 async function pushNotificationSafely(input: {
   userId: string | null;
   title: string;
@@ -311,15 +321,15 @@ async function pushNotificationSafely(input: {
   try {
     await pushNotification(input);
     if (input.userId) {
-      void sendFcmToActor("client", input.userId, input.title, input.body, {
+      await sendFcmToActor("client", input.userId, input.title, input.body, {
         type: input.type ?? "order",
         ...(input.orderId ? { orderId: input.orderId } : {}),
       });
     }
-  } catch (error) {
+  } catch {
     // The primary order/request/message write is already committed. A failed
     // notification must not turn that successful action into a misleading 500.
-    console.error("[notifications] Best-effort delivery failed:", error);
+    console.warn("[notifications] Best-effort delivery failed");
   }
 }
 
@@ -1187,8 +1197,7 @@ app.get("/art/:file", async (c) => {
     .from(products)
     .where(eq(products.slug, slug))
     .limit(1);
-  const emoji = prod?.emoji ?? "🛒";
-  const tint = prod?.tint ?? "#ECFDF3";
+  const tint = prod && /^#[0-9a-f]{6}$/i.test(prod.tint) ? prod.tint : "#ECFDF3";
   const brand = (prod?.brand ?? "OMINO").replace(/[<>&"]/g, "");
   const unit = (prod?.unit ?? "").replace(/[<>&"]/g, "");
 
@@ -1201,7 +1210,7 @@ app.get("/art/:file", async (c) => {
   </defs>
   <rect width="240" height="240" rx="28" fill="url(#g)"/>
   <circle cx="120" cy="110" r="68" fill="#ffffff" fill-opacity="0.55"/>
-  <text x="120" y="130" text-anchor="middle" font-size="84">${emoji}</text>
+  <path d="M81 93h78l7 59H74z M102 95V82a18 18 0 0 1 36 0v13" fill="none" stroke="#5141c5" stroke-width="6" stroke-linejoin="round"/>
   <rect x="16" y="190" width="96" height="28" rx="10" fill="#ffffff" fill-opacity="0.92"/>
   <text x="64" y="209" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#14181f">${brand}</text>
   ${unit ? `<rect x="148" y="190" width="76" height="28" rx="10" fill="#0c831f" fill-opacity="0.12"/><text x="186" y="209" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#0c831f">${unit}</text>` : ""}
@@ -1241,7 +1250,7 @@ app.get("/home", async (c) => {
   const pincodeQuery = c.req.query("pincode");
   const [bannerRows, categories, best, dealItems, combos, areaRows] =
     await Promise.all([
-      db.select().from(banners).orderBy(banners.sortOrder),
+      db.select(bannerFields).from(banners).orderBy(banners.sortOrder),
       categoryTree(),
       bestsellers(),
       deals(),
@@ -1281,6 +1290,7 @@ app.get("/home", async (c) => {
       subtitle: banner.subtitle,
       tint: banner.tint,
       emoji: banner.emoji,
+      imageUrl: banner.imageUrl,
     })),
     categories,
     combos,
@@ -1308,6 +1318,20 @@ app.get("/products/:id", async (c) => {
   const product = await getProduct(resourceId.parse(c.req.param("id")));
   if (!product) return c.json({ error: "Product not found" }, 404);
   return c.json({ product });
+});
+
+app.get("/catalog-images/:kind/:id", async (c) => {
+  const kind = c.req.param("kind");
+  if (kind !== "categories" && kind !== "banners") return c.notFound();
+  const table = kind === "categories" ? categories : banners;
+  const id = resourceId.parse(c.req.param("id"));
+  const [row] = await db.select({ image: table.imageDataUrl }).from(table).where(eq(table.id, id));
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(row?.image ?? "");
+  if (!match) return c.notFound();
+  return new Response(new Uint8Array(Buffer.from(match[2], "base64")), { headers: {
+    "Content-Type": match[1], "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "public, max-age=3600",
+  } });
 });
 
 app.get("/products/:id/image", async (c) => {
@@ -1587,24 +1611,26 @@ app.post("/orders", async (c) => {
     return order.id;
   });
 
-  await pushNotificationSafely({
-    userId: user.id,
-    title: "Order Confirmed 🎉",
-    body: `Order #${orderId.slice(0, 8)} is confirmed and arriving in ${area.etaMinutes} mins.`,
-    type: "order",
-    orderId,
+  await notifyAfterCommit(async () => {
+    await pushNotificationSafely({
+      userId: user.id,
+      title: "Order confirmed",
+      body: `Order #${orderId.slice(0, 8)} is confirmed and arriving in ${area.etaMinutes} mins.`,
+      type: "order",
+      orderId,
+    });
+    const merchantRecipients = await db.select({ merchantId: merchantOrderFulfillments.merchantId })
+      .from(merchantOrderFulfillments)
+      .where(eq(merchantOrderFulfillments.orderId, orderId));
+    await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
+      sendPushToActor("merchant", merchantId, { title: "New OMINO order", body: "A new customer order is waiting in your store.", url: "/", tag: "omino-new-order" })
+    ));
+    await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
+      sendFcmToActor("merchant", merchantId, "New OMINO order", "A new customer order is waiting in your store.", { type: "order", orderId, url: "/" })
+    ));
+    await sendFcmToAllAdmins("New customer order", `A new OMINO order #${orderId.slice(0, 8)} has been placed.`, { type: "order", orderId })
+      .catch((error) => console.warn("[fcm] admin order alert failed", error));
   });
-  const merchantRecipients = await db.select({ merchantId: merchantOrderFulfillments.merchantId })
-    .from(merchantOrderFulfillments)
-    .where(eq(merchantOrderFulfillments.orderId, orderId));
-  await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
-    sendPushToActor("merchant", merchantId, { title: "New OMINO order", body: "A new customer order is waiting in your store.", url: "/", tag: "omino-new-order" })
-  ));
-  await Promise.allSettled(merchantRecipients.map(({ merchantId }) =>
-    sendFcmToActor("merchant", merchantId, "New OMINO order", "A new customer order is waiting in your store.", { type: "order", orderId, url: "/" })
-  ));
-  await sendFcmToAllAdmins("New customer order", `A new OMINO order #${orderId.slice(0, 8)} has been placed.`, { type: "order", orderId })
-    .catch((error) => console.warn("[fcm] admin order alert failed", error));
 
   return c.json({ order: await serializeOrder(orderId) });
 });
@@ -2010,7 +2036,7 @@ app.get("/admin/overview", async (c) => {
         revenuePaise: sql<number>`coalesce(sum(${orders.grandTotalPaise}) filter (where ${orders.cancelledAt} is null and coalesce(${orders.statusOverride}, 'placed') <> 'cancelled'), 0)::double precision`,
       }).from(orders),
       categoryTree(),
-      db.select().from(banners).orderBy(banners.sortOrder),
+      db.select(bannerFields).from(banners).orderBy(banners.sortOrder),
       db.select().from(serviceAreas).orderBy(serviceAreas.pincode),
       db.select().from(coupons).orderBy(desc(coupons.createdAt)),
       db.select().from(supportClaims).orderBy(desc(supportClaims.createdAt)),
@@ -2115,13 +2141,23 @@ app.post("/admin/categories", async (c) => {
     .values({
       slug,
       name: body.name,
+      imageDataUrl: body.imageDataUrl,
       emoji: "",
       tint: body.tint,
       parentId: body.parentId ?? null,
       sortOrder: 0,
     })
-    .returning();
+    .returning(categoryFields);
   return c.json({ category: created });
+});
+
+app.patch("/admin/categories/:id", async (c) => {
+  await requireAdmin(c);
+  const body = adminCategoryImageSchema.parse(await c.req.json());
+  const [category] = await db.update(categories).set(body)
+    .where(eq(categories.id, resourceId.parse(c.req.param("id")))).returning(categoryFields);
+  if (!category) return c.json({ error: "Category not found" }, 404);
+  return c.json({ category });
 });
 
 app.get("/admin/merchants", async (c) => {
@@ -2191,7 +2227,7 @@ app.post("/admin/products", async (c) => {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-  const imageDriveFileId = body.imageDataUrl
+  const imageDriveFileId = body.imageDataUrl && driveImagesConfigured()
     ? await uploadDriveImage(body.imageDataUrl, `${slug}.jpg`)
     : null;
   const created = await db.transaction(async (tx) => {
@@ -2207,7 +2243,7 @@ app.post("/admin/products", async (c) => {
           `${body.brand} ${body.name}, packed for a ${body.unit} kitchen run.`,
         emoji: body.emoji,
         tint: body.tint,
-        imageDataUrl: null,
+        imageDataUrl: imageDriveFileId ? null : body.imageDataUrl,
         imageDriveFileId,
         pricePaise: body.pricePaise,
         mrpPaise: body.mrpPaise,
@@ -2312,7 +2348,7 @@ app.patch("/admin/products/:id", async (c) => {
   }
   if (body.isDeal !== undefined) productUpdates.isDeal = body.isDeal;
   if (body.imageDataUrl !== undefined) {
-    if (body.imageDataUrl) {
+    if (body.imageDataUrl && driveImagesConfigured()) {
       productUpdates.imageDriveFileId = await uploadDriveImage(
         body.imageDataUrl,
         `product-${productId}.jpg`,
@@ -2320,7 +2356,7 @@ app.patch("/admin/products/:id", async (c) => {
       productUpdates.imageDataUrl = null;
     } else {
       productUpdates.imageDriveFileId = null;
-      productUpdates.imageDataUrl = null;
+      productUpdates.imageDataUrl = body.imageDataUrl;
     }
   }
 
@@ -2482,14 +2518,14 @@ app.post("/admin/banners", async (c) => {
   const [created] = await db
     .insert(banners)
     .values({ ...body, sortOrder: (latest?.sortOrder ?? 0) + 10 })
-    .returning();
+    .returning(bannerFields);
   return c.json({ banner: created });
 });
 
 app.patch("/admin/banners/:id", async (c) => {
   await requireAdmin(c);
   const body = adminBannerPatchSchema.parse(await c.req.json());
-  const [updated] = await db.update(banners).set(body).where(eq(banners.id, resourceId.parse(c.req.param("id")))).returning();
+  const [updated] = await db.update(banners).set(body).where(eq(banners.id, resourceId.parse(c.req.param("id")))).returning(bannerFields);
   if (!updated) return c.json({ error: "Banner not found" }, 404);
   return c.json({ banner: updated });
 });
@@ -2786,6 +2822,7 @@ async function removeFcmDevice(c: { req: { json: () => Promise<unknown> } }, act
   return { ok: true as const };
 }
 async function sendFcmToActor(actorType: "client" | "admin" | "rider" | "merchant", actorId: string, title: string, body: string, data: Record<string, string> = {}) {
+  if (!isFirebaseMessagingConfigured()) return;
   const devices = await db.select({ token: fcmDevices.token }).from(fcmDevices)
     .where(and(eq(fcmDevices.actorType, actorType), eq(fcmDevices.actorId, actorId)));
   await Promise.allSettled(devices.map(async ({ token }) => {
@@ -3388,37 +3425,39 @@ app.post("/requests", async (c) => {
     })
     .returning();
 
-  if (user) {
-    await pushNotificationSafely({
-      userId: user.id,
-      title: `Broadcast to ${nearbyRiders.length} Nearby Riders`,
-      body: `Your request "${body.description.slice(0, 50)}" was sent to nearby OMINO delivery partners.`,
-      type: "order",
-    });
-  }
-  await sendFcmToAllAdmins("New custom request", `A customer submitted a custom request in ${body.pincode}.`, { type: "custom_request" })
-    .catch((error) => console.warn("[fcm] admin custom-request alert failed", error));
-  if (nearbyRiders.length > 0) {
-    const riderRecipients = await db.select({ id: riders.id }).from(riders)
-      .where(and(
-        eq(riders.isActive, true),
-        eq(riders.isOnline, true),
-        eq(riders.pincode, body.pincode),
-      ))
-      .orderBy(desc(riders.createdAt))
-      .limit(nearbyRiders.length);
-    await Promise.allSettled(riderRecipients.map(({ id }) =>
-      sendPushToActor("rider", id, {
-        title: "New nearby custom request",
-        body: `A customer in ${body.pincode} needs help. Open Custom Requests to respond.`,
-        url: "/",
-        tag: "omino-custom-request",
-      })
-    ));
-    await Promise.allSettled(riderRecipients.map(({ id }) =>
-      sendFcmToActor("rider", id, "New nearby custom request", `A customer in ${body.pincode} needs help. Open Custom Requests to respond.`, { type: "custom_request", url: "/" })
-    ));
-  }
+  await notifyAfterCommit(async () => {
+    if (user) {
+      await pushNotificationSafely({
+        userId: user.id,
+        title: `Broadcast to ${nearbyRiders.length} Nearby Riders`,
+        body: `Your request "${body.description.slice(0, 50)}" was sent to nearby OMINO delivery partners.`,
+        type: "order",
+      });
+    }
+    await sendFcmToAllAdmins("New custom request", `A customer submitted a custom request in ${body.pincode}.`, { type: "custom_request" })
+      .catch((error) => console.warn("[fcm] admin custom-request alert failed", error));
+    if (nearbyRiders.length > 0) {
+      const riderRecipients = await db.select({ id: riders.id }).from(riders)
+        .where(and(
+          eq(riders.isActive, true),
+          eq(riders.isOnline, true),
+          eq(riders.pincode, body.pincode),
+        ))
+        .orderBy(desc(riders.createdAt))
+        .limit(nearbyRiders.length);
+      await Promise.allSettled(riderRecipients.map(({ id }) =>
+        sendPushToActor("rider", id, {
+          title: "New nearby custom request",
+          body: `A customer in ${body.pincode} needs help. Open Custom Requests to respond.`,
+          url: "/",
+          tag: "omino-custom-request",
+        })
+      ));
+      await Promise.allSettled(riderRecipients.map(({ id }) =>
+        sendFcmToActor("rider", id, "New nearby custom request", `A customer in ${body.pincode} needs help. Open Custom Requests to respond.`, { type: "custom_request", url: "/" })
+      ));
+    }
+  });
 
   return c.json({
     request: serializeCustomRequest(created),

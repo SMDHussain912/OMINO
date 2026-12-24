@@ -1,3 +1,4 @@
+import { Artwork, Icon } from "@/components/Artwork";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -149,7 +150,7 @@ export default function BrowseScreen() {
           </View>
         </View>
         <View style={styles.searchWrap}>
-          <Text style={styles.searchIcon}>🔍</Text>
+          <View style={styles.searchIcon}><Icon name="Search" size={16} color="#71717A" /></View>
           <TextInput
             value={query}
             onChangeText={setQuery}
@@ -189,7 +190,7 @@ export default function BrowseScreen() {
         <View style={{ flex: 1 }}>
           <View style={styles.titleRow}>
             <Text style={styles.pageTitle} numberOfLines={1}>
-              {selectedParent?.emoji} {selectedParent?.name ?? "Categories"}
+              {selectedParent && <Artwork item={selectedParent} size={20} />} {selectedParent?.name ?? "Categories"}
             </Text>
             <Pressable onPress={() => setSortOpen((v) => !v)} style={styles.sortBtn}>
               <Text style={styles.sortBtnText}>
@@ -233,7 +234,7 @@ export default function BrowseScreen() {
                           style={[styles.railItem, active && styles.railItemActive]}
                         >
                           <View style={[styles.railIcon, { backgroundColor: cat.tint }]}>
-                            <Text style={{ fontSize: 19 }}>{cat.emoji}</Text>
+                            <Artwork item={cat} size={26} />
                           </View>
                           <Text
                             numberOfLines={2}
@@ -357,7 +358,7 @@ const styles = StyleSheet.create({
   },
   loginBtnText: { fontSize: 12, fontWeight: "700", color: OminoTheme.title },
   searchWrap: { flexDirection: "row", alignItems: "center" },
-  searchIcon: { position: "absolute", left: 12, fontSize: 14, color: "#A1A1AA", zIndex: 1 },
+  searchIcon: { position: "absolute", left: 12, zIndex: 1 },
   searchInput: {
     flex: 1,
     borderRadius: 12,

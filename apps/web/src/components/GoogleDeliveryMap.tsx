@@ -80,12 +80,12 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
         if (cancelled) return;
         destinationMarker = new maps.Marker({
           map, position: point, title: "Delivery destination",
-          label: { text: "📍", fontSize: "18px" }, zIndex: 3,
+          zIndex: 3,
         });
         if (origin) {
           originMarker = new maps.Marker({
             map, position: origin, title: live ? "Delivery rider" : "OMINO store",
-            label: { text: live ? "🛵" : "S", fontSize: "18px" }, zIndex: 2,
+            label: { text: live ? "R" : "S", color: "white", fontWeight: "bold" }, zIndex: 2,
           });
           directionsRenderer = new maps.DirectionsRenderer({
             map, suppressMarkers: true, preserveViewport: false,
@@ -118,7 +118,7 @@ export function GoogleDeliveryMap({ origin, destination, destinationAddress, liv
         if (origin) {
           originMarker = new maps.Marker({
             map, position: origin, title: live ? "Delivery rider" : "OMINO store",
-            label: { text: live ? "🛵" : "S", fontSize: "18px" }, zIndex: 2,
+            label: { text: live ? "R" : "S", color: "white", fontWeight: "bold" }, zIndex: 2,
           });
           map.setCenter(origin);
           map.setZoom(15);
